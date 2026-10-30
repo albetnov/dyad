@@ -9,6 +9,7 @@ import (
 	mcpgo "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/albetnov/dyad/internal/core"
+	"github.com/albetnov/dyad/internal/decision"
 	"github.com/albetnov/dyad/internal/task"
 )
 
@@ -29,6 +30,55 @@ type executionBundleView struct {
 	Parent   *taskView  `json:"parent,omitempty" jsonschema:"parent task, when present"`
 	Children []taskView `json:"children" jsonschema:"direct child tasks ordered by task ID"`
 	Markdown string     `json:"markdown" jsonschema:"prompt-ready Markdown rendering of the bundle"`
+}
+
+type raiseDecisionRequestInput struct {
+	Title             string   `json:"title" jsonschema:"decision title"`
+	Context           string   `json:"context,omitempty" jsonschema:"background context"`
+	OptionsConsidered []string `json:"options_considered,omitempty" jsonschema:"options considered before deciding"`
+	Decision          string   `json:"decision" jsonschema:"chosen decision"`
+	Consequences      string   `json:"consequences,omitempty" jsonschema:"expected consequences"`
+	PathScopes        []string `json:"path_scopes,omitempty" jsonschema:"relative path scopes or globs this decision applies to"`
+}
+
+type listDecisionsInput struct {
+	Status string `json:"status,omitempty" jsonschema:"optional status filter: proposed, accepted, rejected, superseded"`
+}
+
+type listDecisionsOutput struct {
+	Decisions []decisionView `json:"decisions" jsonschema:"decisions in the current project"`
+}
+
+type getDecisionInput struct {
+	DecisionID string `json:"decision_id" jsonschema:"decision identifier such as DEC-1"`
+}
+
+type updateDecisionStatusInput struct {
+	DecisionID string `json:"decision_id" jsonschema:"decision identifier such as DEC-1"`
+	Status     string `json:"status" jsonschema:"new status: accepted or rejected"`
+}
+
+type supersedeDecisionInput struct {
+	DecisionID   string `json:"decision_id" jsonschema:"decision to mark as superseded"`
+	SupersededBy string `json:"superseded_by" jsonschema:"accepted replacement decision identifier"`
+}
+
+type decisionView struct {
+	ID                string   `json:"id" jsonschema:"decision identifier"`
+	ProjectID         string   `json:"project_id" jsonschema:"project identifier"`
+	Title             string   `json:"title" jsonschema:"decision title"`
+	Context           string   `json:"context,omitempty" jsonschema:"background context"`
+	OptionsConsidered []string `json:"options_considered" jsonschema:"options considered before deciding"`
+	Decision          string   `json:"decision" jsonschema:"chosen decision"`
+	Consequences      string   `json:"consequences,omitempty" jsonschema:"expected consequences"`
+	PathScopes        []string `json:"path_scopes" jsonschema:"relative path scopes or globs"`
+	Status            string   `json:"status" jsonschema:"decision status"`
+	SupersedesID      string   `json:"supersedes_id,omitempty" jsonschema:"decision superseded by this one"`
+	SupersededByID    string   `json:"superseded_by_id,omitempty" jsonschema:"replacement decision"`
+	DecidedAt         string   `json:"decided_at,omitempty" jsonschema:"acceptance or rejection timestamp"`
+	SupersededAt      string   `json:"superseded_at,omitempty" jsonschema:"supersession timestamp"`
+	CreatedAt         string   `json:"created_at" jsonschema:"creation timestamp"`
+	UpdatedAt         string   `json:"updated_at" jsonschema:"last update timestamp"`
 }
 
 type claimTaskInput struct {
@@ -421,6 +471,131 @@ func (s *Server) updateTaskStatus(ctx context.Context, _ *mcpgo.CallToolRequest,
 		return nil, taskView{}, toolError(err)
 	}
 	return nil, newTaskView(updated), nil
+}
+
+func (s *Server) raiseDecisionRequest(ctx context.Context, _ *mcpgo.CallToolRequest, input raiseDecisionRequestInput) (*mcpgo.CallToolResult, decisionView, error) {
+	created, err := s.decisions.Create(ctx, decision.CreateInput{
+		ProjectID:         s.projectID,
+		Title:             input.Title,
+		Context:           input.Context,
+		OptionsConsidered: input.OptionsConsidered,
+		Decision:          input.Decision,
+		Consequences:      input.Consequences,
+		PathScopes:        input.PathScopes,
+	})
+	if err != nil {
+		return nil, decisionView{}, toolError(err)
+	}
+	return nil, newDecisionView(created), nil
+}
+
+func (s *Server) listDecisions(ctx context.Context, _ *mcpgo.CallToolRequest, input listDecisionsInput) (*mcpgo.CallToolResult, listDecisionsOutput, error) {
+	var status *decision.Status
+	if strings.TrimSpace(input.Status) != "" {
+		parsed, err := decision.ParseStatus(input.Status)
+		if err != nil {
+			return nil, listDecisionsOutput{}, toolError(err)
+		}
+		status = &parsed
+	}
+
+	decisions, err := s.decisions.List(ctx, decision.ListInput{
+		ProjectID: s.projectID,
+		Status:    status,
+	})
+	if err != nil {
+		return nil, listDecisionsOutput{}, toolError(err)
+	}
+
+	views := make([]decisionView, 0, len(decisions))
+	for _, d := range decisions {
+		views = append(views, newDecisionView(d))
+	}
+	return nil, listDecisionsOutput{Decisions: views}, nil
+}
+
+func (s *Server) getDecision(ctx context.Context, _ *mcpgo.CallToolRequest, input getDecisionInput) (*mcpgo.CallToolResult, decisionView, error) {
+	decisionID, err := core.ParseDecisionID(input.DecisionID)
+	if err != nil {
+		return nil, decisionView{}, toolError(err)
+	}
+
+	found, err := s.decisions.Get(ctx, decisionID)
+	if err != nil {
+		return nil, decisionView{}, toolError(err)
+	}
+	return nil, newDecisionView(found), nil
+}
+
+func (s *Server) updateDecisionStatus(ctx context.Context, _ *mcpgo.CallToolRequest, input updateDecisionStatusInput) (*mcpgo.CallToolResult, decisionView, error) {
+	decisionID, err := core.ParseDecisionID(input.DecisionID)
+	if err != nil {
+		return nil, decisionView{}, toolError(err)
+	}
+	status, err := decision.ParseStatus(input.Status)
+	if err != nil {
+		return nil, decisionView{}, toolError(err)
+	}
+
+	var updated decision.Decision
+	switch status {
+	case decision.StatusAccepted:
+		updated, err = s.decisions.Accept(ctx, decisionID)
+	case decision.StatusRejected:
+		updated, err = s.decisions.Reject(ctx, decisionID)
+	default:
+		err = fmt.Errorf("%w: status %s requires the supersede_decision tool", core.ErrInvalidInput, status)
+	}
+	if err != nil {
+		return nil, decisionView{}, toolError(err)
+	}
+	return nil, newDecisionView(updated), nil
+}
+
+func (s *Server) supersedeDecision(ctx context.Context, _ *mcpgo.CallToolRequest, input supersedeDecisionInput) (*mcpgo.CallToolResult, decisionView, error) {
+	decisionID, err := core.ParseDecisionID(input.DecisionID)
+	if err != nil {
+		return nil, decisionView{}, toolError(err)
+	}
+	supersededBy, err := core.ParseDecisionID(input.SupersededBy)
+	if err != nil {
+		return nil, decisionView{}, toolError(err)
+	}
+
+	updated, err := s.decisions.Supersede(ctx, decisionID, supersededBy)
+	if err != nil {
+		return nil, decisionView{}, toolError(err)
+	}
+	return nil, newDecisionView(updated), nil
+}
+
+func newDecisionView(d decision.Decision) decisionView {
+	view := decisionView{
+		ID:                d.ID.String(),
+		ProjectID:         d.ProjectID.String(),
+		Title:             d.Title,
+		Context:           d.Context,
+		OptionsConsidered: append([]string{}, d.OptionsConsidered...),
+		Decision:          d.Decision,
+		Consequences:      d.Consequences,
+		PathScopes:        append([]string{}, d.PathScopes...),
+		Status:            d.Status.String(),
+		CreatedAt:         d.CreatedAt.UTC().Format(time.RFC3339Nano),
+		UpdatedAt:         d.UpdatedAt.UTC().Format(time.RFC3339Nano),
+	}
+	if d.SupersedesID != nil {
+		view.SupersedesID = d.SupersedesID.String()
+	}
+	if d.SupersededByID != nil {
+		view.SupersededByID = d.SupersededByID.String()
+	}
+	if d.DecidedAt != nil {
+		view.DecidedAt = d.DecidedAt.UTC().Format(time.RFC3339Nano)
+	}
+	if d.SupersededAt != nil {
+		view.SupersededAt = d.SupersededAt.UTC().Format(time.RFC3339Nano)
+	}
+	return view
 }
 
 func newExecutionBundleView(bundle task.ExecutionBundle) executionBundleView {

@@ -12,6 +12,7 @@ import (
 	"gorm.io/gorm/logger"
 
 	"github.com/albetnov/dyad/internal/core"
+	"github.com/albetnov/dyad/internal/decision"
 	"github.com/albetnov/dyad/internal/store/sqlite"
 	"github.com/albetnov/dyad/internal/task"
 )
@@ -40,7 +41,8 @@ func newTestServer(t *testing.T) (*Server, *task.Service) {
 	})
 
 	service := task.NewService(sqlite.NewTaskRepository(db.Gorm), testClock())
-	return New(core.ProjectID(1), service, nil), service
+	decisionService := decision.NewService(sqlite.NewDecisionRepository(db.Gorm), testClock())
+	return New(core.ProjectID(1), service, decisionService, nil), service
 }
 
 func connectTestClient(t *testing.T, server *Server) *mcpgo.ClientSession {
@@ -125,6 +127,8 @@ func TestServerListsTools(t *testing.T) {
 		"update_task", "update_tasks",
 		"update_task_status",
 		"delete_task", "delete_tasks",
+		"raise_decision_request", "list_decisions", "get_decision",
+		"update_decision_status", "supersede_decision",
 	} {
 		if !names[name] {
 			t.Fatalf("tool %q not registered; got %+v", name, names)
@@ -456,6 +460,110 @@ func TestTaskExecutionBundleTool(t *testing.T) {
 	}
 	if !strings.Contains(toolText(t, missing), "not found") {
 		t.Fatalf("missing bundle error = %q, want not found", toolText(t, missing))
+	}
+}
+
+func TestDecisionTools(t *testing.T) {
+	server, _ := newTestServer(t)
+	session := connectTestClient(t, server)
+
+	created := callTool[decisionView](t, session, "raise_decision_request", map[string]any{
+		"title":              "Use SQLite",
+		"context":            "Local-first storage",
+		"options_considered": []string{"Postgres", "DuckDB"},
+		"decision":           "Use embedded SQLite",
+		"consequences":       "No database server",
+		"path_scopes":        []string{"internal/store/**"},
+	})
+	if created.ID != "DEC-1" || created.Status != string(decision.StatusProposed) {
+		t.Fatalf("created = %+v", created)
+	}
+	if len(created.OptionsConsidered) != 2 || len(created.PathScopes) != 1 {
+		t.Fatalf("created context = %+v", created)
+	}
+
+	accepted := callTool[decisionView](t, session, "update_decision_status", map[string]any{
+		"decision_id": created.ID,
+		"status":      "accepted",
+	})
+	if accepted.Status != string(decision.StatusAccepted) || accepted.DecidedAt == "" {
+		t.Fatalf("accepted = %+v", accepted)
+	}
+
+	replacement := callTool[decisionView](t, session, "raise_decision_request", map[string]any{
+		"title":       "Use SQLite WAL",
+		"decision":    "Enable WAL",
+		"path_scopes": []string{"internal/store/**"},
+	})
+	replacement = callTool[decisionView](t, session, "update_decision_status", map[string]any{
+		"decision_id": replacement.ID,
+		"status":      "accepted",
+	})
+
+	superseded := callTool[decisionView](t, session, "supersede_decision", map[string]any{
+		"decision_id":   created.ID,
+		"superseded_by": replacement.ID,
+	})
+	if superseded.Status != string(decision.StatusSuperseded) || superseded.SupersededByID != replacement.ID {
+		t.Fatalf("superseded = %+v", superseded)
+	}
+
+	reloaded := callTool[decisionView](t, session, "get_decision", map[string]any{
+		"decision_id": replacement.ID,
+	})
+	if reloaded.SupersedesID != created.ID {
+		t.Fatalf("replacement supersedes = %q, want %q", reloaded.SupersedesID, created.ID)
+	}
+
+	listed := callTool[listDecisionsOutput](t, session, "list_decisions", map[string]any{
+		"status": "accepted",
+	})
+	if len(listed.Decisions) != 1 || listed.Decisions[0].ID != replacement.ID {
+		t.Fatalf("accepted decisions = %+v", listed.Decisions)
+	}
+}
+
+func TestDecisionToolsRejectInvalidInput(t *testing.T) {
+	server, _ := newTestServer(t)
+	session := connectTestClient(t, server)
+
+	result, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
+		Name: "raise_decision_request",
+		Arguments: map[string]any{
+			"title":       "Invalid scope",
+			"decision":    "Decision",
+			"path_scopes": []string{"/absolute"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CallTool() protocol error = %v", err)
+	}
+	if !result.IsError {
+		t.Fatal("raise_decision_request IsError = false, want true")
+	}
+	if !strings.Contains(toolText(t, result), "invalid input") {
+		t.Fatalf("tool error = %q, want invalid input", toolText(t, result))
+	}
+
+	created := callTool[decisionView](t, session, "raise_decision_request", map[string]any{
+		"title":    "Proposed",
+		"decision": "Decision",
+	})
+	result, err = session.CallTool(context.Background(), &mcpgo.CallToolParams{
+		Name: "update_decision_status",
+		Arguments: map[string]any{
+			"decision_id": created.ID,
+			"status":      "superseded",
+		},
+	})
+	if err != nil {
+		t.Fatalf("CallTool() protocol error = %v", err)
+	}
+	if !result.IsError {
+		t.Fatal("update_decision_status superseded IsError = false, want true")
+	}
+	if !strings.Contains(toolText(t, result), "supersede_decision") {
+		t.Fatalf("tool error = %q, want supersede guidance", toolText(t, result))
 	}
 }
 

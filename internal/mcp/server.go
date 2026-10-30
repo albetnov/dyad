@@ -11,6 +11,7 @@ import (
 	mcpgo "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/albetnov/dyad/internal/core"
+	"github.com/albetnov/dyad/internal/decision"
 	"github.com/albetnov/dyad/internal/task"
 )
 
@@ -19,21 +20,25 @@ Claim metadata is self-reported and advisory. It never blocks an update.
 Use task IDs such as TSK-1. Use create_task, update_task, update_task_status,
 and delete_task for one task, or create_tasks, update_tasks, and delete_tasks
 for batches with per-item results. Use get_task_execution_bundle for prompt-ready
-task context including parent and child tasks.`
+task context including parent and child tasks. Use raise_decision_request,
+list_decisions, get_decision, update_decision_status, and supersede_decision
+for architectural decision records.`
 
 // Server is Dyad's MCP adapter.
 type Server struct {
 	projectID core.ProjectID
 	tasks     *task.Service
+	decisions *decision.Service
 	sessionID string
 	sdk       *mcpgo.Server
 }
 
 // New constructs the MCP server and registers its tools.
-func New(projectID core.ProjectID, tasks *task.Service, logger *slog.Logger) *Server {
+func New(projectID core.ProjectID, tasks *task.Service, decisions *decision.Service, logger *slog.Logger) *Server {
 	s := &Server{
 		projectID: projectID,
 		tasks:     tasks,
+		decisions: decisions,
 		sessionID: newSessionID(),
 	}
 
@@ -97,6 +102,31 @@ func New(projectID core.ProjectID, tasks *task.Service, logger *slog.Logger) *Se
 		Name:        "delete_tasks",
 		Description: "Delete multiple leaf tasks in input order. Returns one result per input item and allows partial success.",
 	}, s.deleteTasks)
+
+	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+		Name:        "raise_decision_request",
+		Description: "Create a proposed architectural decision record with context, considered options, consequences, and path scopes.",
+	}, s.raiseDecisionRequest)
+
+	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+		Name:        "list_decisions",
+		Description: "List decision records in the current project, optionally filtered by lifecycle status.",
+	}, s.listDecisions)
+
+	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+		Name:        "get_decision",
+		Description: "Return one decision record by identifier.",
+	}, s.getDecision)
+
+	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+		Name:        "update_decision_status",
+		Description: "Accept or reject a proposed decision. Accepted decisions can only be superseded.",
+	}, s.updateDecisionStatus)
+
+	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+		Name:        "supersede_decision",
+		Description: "Mark an accepted decision as superseded by another accepted decision.",
+	}, s.supersedeDecision)
 
 	return s
 }
