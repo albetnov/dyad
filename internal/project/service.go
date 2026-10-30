@@ -1,0 +1,87 @@
+package project
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"github.com/albetnov/dyad/internal/core"
+)
+
+// RegisterInput describes a project registration request.
+type RegisterInput struct {
+	// Path is the directory to register. An empty path uses the current
+	// working directory.
+	Path string
+
+	// Name overrides the derived directory name. An empty name preserves the
+	// existing project name when the project is already registered.
+	Name string
+}
+
+// Service implements project registration and resolution.
+type Service struct {
+	repo Repository
+}
+
+// NewService constructs a project service.
+func NewService(repo Repository) *Service {
+	return &Service{repo: repo}
+}
+
+// Register registers the repository containing input.Path. It is idempotent
+// for the same root path.
+func (s *Service) Register(ctx context.Context, input RegisterInput) (Project, error) {
+	root, err := FindRoot(input.Path)
+	if err != nil {
+		return Project{}, err
+	}
+
+	name := strings.TrimSpace(input.Name)
+	existing, err := s.repo.ByRootPath(ctx, root)
+	switch {
+	case err == nil:
+		if name == "" || name == existing.Name {
+			return existing, nil
+		}
+		existing.Name = name
+		return s.repo.Upsert(ctx, existing)
+	case !errors.Is(err, core.ErrNotFound):
+		return Project{}, err
+	}
+
+	if name == "" {
+		name = DefaultName(root)
+	}
+	return s.repo.Upsert(ctx, Project{Name: name, RootPath: root})
+}
+
+// Resolve finds the registered project containing path. It walks up from the
+// normalized path until it finds a registered root.
+func (s *Service) Resolve(ctx context.Context, path string) (Project, error) {
+	abs, err := NormalizePath(path)
+	if err != nil {
+		return Project{}, err
+	}
+
+	current := abs
+	for {
+		project, err := s.repo.ByRootPath(ctx, current)
+		if err == nil {
+			return project, nil
+		}
+		if !errors.Is(err, core.ErrNotFound) {
+			return Project{}, err
+		}
+
+		parent := filepath.Dir(current)
+		if parent == current {
+			break
+		}
+		current = parent
+	}
+
+	return Project{}, fmt.Errorf("%w: no registered project contains %s", core.ErrNotFound, abs)
+}
