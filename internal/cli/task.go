@@ -20,6 +20,7 @@ type TaskDeps struct {
 	UpdateStatus func(context.Context, task.UpdateStatusInput) (task.Task, error)
 	UpdateInfo   func(context.Context, task.UpdateInfoInput) (task.Task, error)
 	Delete       func(context.Context, core.TaskID) error
+	Bundle       func(context.Context, core.TaskID) (task.ExecutionBundle, error)
 }
 
 func newTaskCommand(deps Deps) *cobra.Command {
@@ -38,6 +39,7 @@ func newTaskCommand(deps Deps) *cobra.Command {
 		newTaskUpdateCommand(deps),
 		newTaskEditCommand(deps),
 		newTaskDeleteCommand(deps),
+		newTaskBundleCommand(deps),
 	)
 	return cmd
 }
@@ -77,4 +79,12 @@ func parseRequiredStatus(value string) (task.Status, error) {
 		return "", fmt.Errorf("%w: --status is required", core.ErrInvalidInput)
 	}
 	return task.ParseStatus(value)
+}
+
+func acceptanceCriteriaFromText(values []string) []task.AcceptanceCriterion {
+	criteria := make([]task.AcceptanceCriterion, 0, len(values))
+	for _, value := range values {
+		criteria = append(criteria, task.AcceptanceCriterion{Text: value})
+	}
+	return criteria
 }

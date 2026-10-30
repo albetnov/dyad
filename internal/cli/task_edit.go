@@ -12,18 +12,23 @@ import (
 
 func newTaskEditCommand(deps Deps) *cobra.Command {
 	var (
-		title       string
-		description string
-		parentValue string
-		clearParent bool
-		asJSON      bool
+		title           string
+		description     string
+		parentValue     string
+		pathScopes      []string
+		acceptance      []string
+		clearParent     bool
+		clearPathScopes bool
+		clearAcceptance bool
+		asJSON          bool
 	)
 
 	cmd := &cobra.Command{
 		Use:   "edit TSK-n [TSK-n...]",
-		Short: "Update one or more tasks' titles, descriptions, or parents",
-		Long: "Update editable task metadata. Lifecycle status and claim metadata are not changed; " +
-			"use task update for status transitions. Multiple IDs apply the same metadata changes to each task.",
+		Short: "Update one or more tasks' metadata",
+		Long: "Update titles, descriptions, parents, path scopes, or acceptance criteria. " +
+			"Lifecycle status and claim metadata are not changed; use task update for status transitions. " +
+			"Multiple IDs apply the same metadata changes to each task.",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			input := task.UpdateInfoInput{}
@@ -34,6 +39,31 @@ func newTaskEditCommand(deps Deps) *cobra.Command {
 			}
 			if cmd.Flags().Changed("description") {
 				input.Description = &description
+				changed = true
+			}
+			if clearPathScopes && cmd.Flags().Changed("path-scope") {
+				return fmt.Errorf("%w: --path-scope and --clear-path-scopes cannot be used together", core.ErrInvalidInput)
+			}
+			if cmd.Flags().Changed("path-scope") {
+				input.PathScopes = &pathScopes
+				changed = true
+			}
+			if clearPathScopes {
+				empty := []string{}
+				input.PathScopes = &empty
+				changed = true
+			}
+			if clearAcceptance && cmd.Flags().Changed("acceptance") {
+				return fmt.Errorf("%w: --acceptance and --clear-acceptance cannot be used together", core.ErrInvalidInput)
+			}
+			if cmd.Flags().Changed("acceptance") {
+				criteria := acceptanceCriteriaFromText(acceptance)
+				input.AcceptanceCriteria = &criteria
+				changed = true
+			}
+			if clearAcceptance {
+				empty := []task.AcceptanceCriterion{}
+				input.AcceptanceCriteria = &empty
 				changed = true
 			}
 			if clearParent && cmd.Flags().Changed("parent") {
@@ -56,7 +86,7 @@ func newTaskEditCommand(deps Deps) *cobra.Command {
 				changed = true
 			}
 			if !changed {
-				return fmt.Errorf("%w: at least one of --title, --description, --parent, or --clear-parent is required", core.ErrInvalidInput)
+				return fmt.Errorf("%w: at least one task field or clear flag is required", core.ErrInvalidInput)
 			}
 
 			if len(args) == 1 {
@@ -96,8 +126,12 @@ func newTaskEditCommand(deps Deps) *cobra.Command {
 
 	cmd.Flags().StringVar(&title, "title", "", "new task title")
 	cmd.Flags().StringVar(&description, "description", "", "new task description; an empty value clears it")
+	cmd.Flags().StringArrayVar(&pathScopes, "path-scope", nil, "relative path scope or glob (repeatable)")
+	cmd.Flags().StringArrayVar(&acceptance, "acceptance", nil, "acceptance criterion text (repeatable)")
 	cmd.Flags().StringVar(&parentValue, "parent", "", "new parent task ID; an empty value clears the parent")
 	cmd.Flags().BoolVar(&clearParent, "clear-parent", false, "remove the parent task")
+	cmd.Flags().BoolVar(&clearPathScopes, "clear-path-scopes", false, "remove all path scopes")
+	cmd.Flags().BoolVar(&clearAcceptance, "clear-acceptance", false, "remove all acceptance criteria")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print machine-readable JSON")
 
 	return cmd

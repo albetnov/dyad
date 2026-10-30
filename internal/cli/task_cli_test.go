@@ -74,6 +74,49 @@ func TestTaskAddCommand(t *testing.T) {
 	}
 }
 
+func TestTaskAddStructuredContext(t *testing.T) {
+	var got task.AddInput
+	deps := Deps{
+		Tasks: TaskDeps{
+			Add: func(_ context.Context, input task.AddInput) (task.Task, error) {
+				got = input
+				created := sampleTask()
+				created.PathScopes = []string{"src/**", "tests/*.go"}
+				created.AcceptanceCriteria = []task.AcceptanceCriterion{
+					{Text: "Tests pass"},
+					{Text: "Docs updated", Satisfied: true},
+				}
+				return created, nil
+			},
+		},
+	}
+
+	out, _, err := execute(t, deps, "task", "add", "Context", "--path-scope", "src/**",
+		"--path-scope", "tests/*.go", "--acceptance", "Tests pass", "--acceptance", "Docs updated", "--json")
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if len(got.PathScopes) != 2 || got.PathScopes[0] != "src/**" || got.PathScopes[1] != "tests/*.go" {
+		t.Fatalf("PathScopes = %v", got.PathScopes)
+	}
+	if len(got.AcceptanceCriteria) != 2 || got.AcceptanceCriteria[0].Text != "Tests pass" {
+		t.Fatalf("AcceptanceCriteria = %+v", got.AcceptanceCriteria)
+	}
+
+	var output taskOutput
+	if err := json.Unmarshal([]byte(out), &output); err != nil {
+		t.Fatalf("decode JSON %q: %v", out, err)
+	}
+	if len(output.PathScopes) != 2 || output.PathScopes[1] != "tests/*.go" {
+		t.Fatalf("output PathScopes = %v", output.PathScopes)
+	}
+	if len(output.AcceptanceCriteria) != 2 ||
+		output.AcceptanceCriteria[0].Text != "Tests pass" ||
+		!output.AcceptanceCriteria[1].Satisfied {
+		t.Fatalf("output AcceptanceCriteria = %+v", output.AcceptanceCriteria)
+	}
+}
+
 func TestTaskListCommand(t *testing.T) {
 	var got task.ListInput
 	deps := Deps{
@@ -226,7 +269,8 @@ func TestTaskEditCommand(t *testing.T) {
 		},
 	}
 
-	out, _, err := execute(t, deps, "task", "edit", "TSK-4", "--title", "Renamed", "--description", "New details", "--parent", "TSK-2", "--json")
+	out, _, err := execute(t, deps, "task", "edit", "TSK-4", "--title", "Renamed", "--description", "New details",
+		"--parent", "TSK-2", "--path-scope", "src/**", "--path-scope", "tests/*.go", "--acceptance", "Tests pass", "--json")
 	if err != nil {
 		t.Fatalf("Execute() error = %v", err)
 	}
@@ -238,6 +282,12 @@ func TestTaskEditCommand(t *testing.T) {
 	}
 	if got.Description == nil || *got.Description != "New details" {
 		t.Fatalf("Description = %v, want New details", got.Description)
+	}
+	if got.PathScopes == nil || len(*got.PathScopes) != 2 || (*got.PathScopes)[0] != "src/**" {
+		t.Fatalf("PathScopes = %v", got.PathScopes)
+	}
+	if got.AcceptanceCriteria == nil || len(*got.AcceptanceCriteria) != 1 || (*got.AcceptanceCriteria)[0].Text != "Tests pass" {
+		t.Fatalf("AcceptanceCriteria = %v", got.AcceptanceCriteria)
 	}
 	if got.ParentID == nil || *got.ParentID != core.TaskID(2) {
 		t.Fatalf("ParentID = %v, want TSK-2", got.ParentID)
@@ -287,6 +337,98 @@ func TestTaskEditClearParent(t *testing.T) {
 				t.Fatalf("ParentID = %v, want nil", got.ParentID)
 			}
 		})
+	}
+}
+
+func TestTaskEditClearStructuredContext(t *testing.T) {
+	var got task.UpdateInfoInput
+	deps := Deps{
+		Tasks: TaskDeps{
+			UpdateInfo: func(_ context.Context, input task.UpdateInfoInput) (task.Task, error) {
+				got = input
+				return sampleTask(), nil
+			},
+		},
+	}
+
+	_, _, err := execute(t, deps, "task", "edit", "TSK-1", "--clear-path-scopes", "--clear-acceptance")
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if got.PathScopes == nil || len(*got.PathScopes) != 0 {
+		t.Fatalf("PathScopes = %v, want non-nil empty", got.PathScopes)
+	}
+	if got.AcceptanceCriteria == nil || len(*got.AcceptanceCriteria) != 0 {
+		t.Fatalf("AcceptanceCriteria = %v, want non-nil empty", got.AcceptanceCriteria)
+	}
+}
+
+func TestTaskBundleCommand(t *testing.T) {
+	parent := sampleTask()
+	parent.ID = core.TaskID(2)
+	parent.Title = "Parent task"
+	child := sampleTask()
+	child.ID = core.TaskID(3)
+	child.Title = "Child task"
+
+	var gotID core.TaskID
+	deps := Deps{
+		Tasks: TaskDeps{
+			Bundle: func(_ context.Context, id core.TaskID) (task.ExecutionBundle, error) {
+				gotID = id
+				return task.ExecutionBundle{
+					Task:     sampleTask(),
+					Parent:   &parent,
+					Children: []task.Task{child},
+				}, nil
+			},
+		},
+	}
+
+	out, _, err := execute(t, deps, "task", "bundle", "TSK-1")
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if gotID != 1 {
+		t.Fatalf("Bundle ID = %v, want 1", gotID)
+	}
+	for _, want := range []string{"# TSK-1 — Implement ledger", "Parent task", "Child task", "Path scopes", "Acceptance criteria"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("output %q missing %q", out, want)
+		}
+	}
+
+	out, _, err = execute(t, deps, "task", "bundle", "TSK-1", "--json")
+	if err != nil {
+		t.Fatalf("Execute(json) error = %v", err)
+	}
+	var output executionBundleOutput
+	if err := json.Unmarshal([]byte(out), &output); err != nil {
+		t.Fatalf("decode JSON %q: %v", out, err)
+	}
+	if output.Task.ID != "TSK-1" || output.Parent == nil || output.Parent.ID != "TSK-2" {
+		t.Fatalf("bundle output = %+v", output)
+	}
+	if len(output.Children) != 1 || output.Children[0].ID != "TSK-3" {
+		t.Fatalf("bundle children = %+v", output.Children)
+	}
+	if !strings.Contains(output.Markdown, "# TSK-1") {
+		t.Fatalf("bundle markdown = %q", output.Markdown)
+	}
+}
+
+func TestTaskBundleErrorPropagates(t *testing.T) {
+	deps := Deps{
+		Tasks: TaskDeps{
+			Bundle: func(_ context.Context, _ core.TaskID) (task.ExecutionBundle, error) {
+				return task.ExecutionBundle{}, core.ErrNotFound
+			},
+		},
+	}
+
+	_, _, err := execute(t, deps, "task", "bundle", "TSK-1")
+	if !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("Execute() error = %v, want ErrNotFound", err)
 	}
 }
 
@@ -348,7 +490,8 @@ func TestTaskAddBulk(t *testing.T) {
 		},
 	}
 
-	out, _, err := execute(t, deps, "task", "add", "First", "Second", "--description", "Shared", "--json")
+	out, _, err := execute(t, deps, "task", "add", "First", "Second", "--description", "Shared",
+		"--path-scope", "src/**", "--acceptance", "Tests pass", "--json")
 	if err != nil {
 		t.Fatalf("Execute() error = %v", err)
 	}
@@ -358,6 +501,12 @@ func TestTaskAddBulk(t *testing.T) {
 	for _, input := range inputs {
 		if input.Description != "Shared" {
 			t.Fatalf("Description = %q, want Shared", input.Description)
+		}
+		if len(input.PathScopes) != 1 || input.PathScopes[0] != "src/**" {
+			t.Fatalf("PathScopes = %v", input.PathScopes)
+		}
+		if len(input.AcceptanceCriteria) != 1 || input.AcceptanceCriteria[0].Text != "Tests pass" {
+			t.Fatalf("AcceptanceCriteria = %+v", input.AcceptanceCriteria)
 		}
 	}
 
@@ -443,6 +592,8 @@ func TestTaskCommandsValidateFlags(t *testing.T) {
 		{name: "invalid status", args: []string{"task", "list", "--status", "finished"}},
 		{name: "edit no fields", args: []string{"task", "edit", "TSK-1"}},
 		{name: "edit conflicting parent flags", args: []string{"task", "edit", "TSK-1", "--parent", "TSK-2", "--clear-parent"}},
+		{name: "edit conflicting path scope flags", args: []string{"task", "edit", "TSK-1", "--path-scope", "src/**", "--clear-path-scopes"}},
+		{name: "edit conflicting acceptance flags", args: []string{"task", "edit", "TSK-1", "--acceptance", "Tests pass", "--clear-acceptance"}},
 		{name: "delete invalid task id", args: []string{"task", "delete", "not-a-task"}},
 	}
 

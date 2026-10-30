@@ -2,11 +2,13 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
 
 	"github.com/spf13/cobra"
 
+	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/project"
 )
 
@@ -16,17 +18,31 @@ type RegisterFunc func(context.Context, project.RegisterInput) (project.Project,
 // MCPFunc runs the MCP stdio server.
 type MCPFunc func(context.Context) error
 
+// UninstallOptions selects what an uninstall removes.
+type UninstallOptions struct {
+	RemoveBinary bool
+	ClearConfig  bool
+}
+
+// UninstallFunc removes the selected Dyad installation pieces.
+type UninstallFunc func(context.Context, UninstallOptions) error
+
 // Deps carries the adapters and streams used by the command tree.
 type Deps struct {
-	Register RegisterFunc
-	Tasks    TaskDeps
-	MCP      MCPFunc
-	Out      io.Writer
-	Err      io.Writer
+	Register  RegisterFunc
+	Tasks     TaskDeps
+	MCP       MCPFunc
+	Uninstall UninstallFunc
+	In        io.Reader
+	Out       io.Writer
+	Err       io.Writer
 }
 
 // NewRootCommand builds the Dyad command tree.
 func NewRootCommand(deps Deps) *cobra.Command {
+	if deps.In == nil {
+		deps.In = os.Stdin
+	}
 	if deps.Out == nil {
 		deps.Out = os.Stdout
 	}
@@ -34,17 +50,32 @@ func NewRootCommand(deps Deps) *cobra.Command {
 		deps.Err = os.Stderr
 	}
 
+	var (
+		uninstall bool
+		clear     bool
+	)
+
 	root := &cobra.Command{
 		Use:           "dyad",
 		Short:         "Local-first project tracker for humans and agents",
+		Args:          cobra.NoArgs,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if clear && !uninstall {
+				return fmt.Errorf("%w: --clear requires --uninstall", core.ErrInvalidInput)
+			}
+			if uninstall {
+				return runUninstall(cmd, deps, clear)
+			}
 			return cmd.Help()
 		},
 	}
+	root.SetIn(deps.In)
 	root.SetOut(deps.Out)
 	root.SetErr(deps.Err)
+	root.Flags().BoolVar(&uninstall, "uninstall", false, "remove the dyad binary and all local data")
+	root.Flags().BoolVar(&clear, "clear", false, "skip the uninstall confirmation prompt")
 	root.AddCommand(newRegisterCommand(deps))
 	root.AddCommand(newTaskCommand(deps))
 	root.AddCommand(newMCPCommand(deps))

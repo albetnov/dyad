@@ -18,21 +18,28 @@ type projectOutput struct {
 	RootPath string `json:"root_path"`
 }
 
+type acceptanceCriterionOutput struct {
+	Text      string `json:"text"`
+	Satisfied bool   `json:"satisfied"`
+}
+
 type taskOutput struct {
-	ID               string `json:"id"`
-	ProjectID        string `json:"project_id"`
-	ParentID         string `json:"parent_id,omitempty"`
-	Title            string `json:"title"`
-	Description      string `json:"description,omitempty"`
-	Status           string `json:"status"`
-	ClaimedBy        string `json:"claimed_by,omitempty"`
-	ClaimedByHarness string `json:"claimed_by_harness,omitempty"`
-	ClaimedByModel   string `json:"claimed_by_model,omitempty"`
-	ClaimedBySession string `json:"claimed_by_session,omitempty"`
-	ClaimedAt        string `json:"claimed_at,omitempty"`
-	LastSummary      string `json:"last_summary,omitempty"`
-	CreatedAt        string `json:"created_at"`
-	UpdatedAt        string `json:"updated_at"`
+	ID                 string                      `json:"id"`
+	ProjectID          string                      `json:"project_id"`
+	ParentID           string                      `json:"parent_id,omitempty"`
+	Title              string                      `json:"title"`
+	Description        string                      `json:"description,omitempty"`
+	PathScopes         []string                    `json:"path_scopes"`
+	AcceptanceCriteria []acceptanceCriterionOutput `json:"acceptance_criteria"`
+	Status             string                      `json:"status"`
+	ClaimedBy          string                      `json:"claimed_by,omitempty"`
+	ClaimedByHarness   string                      `json:"claimed_by_harness,omitempty"`
+	ClaimedByModel     string                      `json:"claimed_by_model,omitempty"`
+	ClaimedBySession   string                      `json:"claimed_by_session,omitempty"`
+	ClaimedAt          string                      `json:"claimed_at,omitempty"`
+	LastSummary        string                      `json:"last_summary,omitempty"`
+	CreatedAt          string                      `json:"created_at"`
+	UpdatedAt          string                      `json:"updated_at"`
 }
 
 type deleteTaskOutput struct {
@@ -54,6 +61,13 @@ type bulkTaskOutcome struct {
 	Task    task.Task
 	Deleted bool
 	Err     error
+}
+
+type executionBundleOutput struct {
+	Task     taskOutput   `json:"task"`
+	Parent   *taskOutput  `json:"parent,omitempty"`
+	Children []taskOutput `json:"children"`
+	Markdown string       `json:"markdown"`
 }
 
 func writeProject(w io.Writer, p project.Project, asJSON bool) error {
@@ -163,6 +177,29 @@ func writeBulkTasks(w io.Writer, results []bulkTaskOutcome, asJSON bool) error {
 	return nil
 }
 
+func writeBundle(w io.Writer, bundle task.ExecutionBundle, asJSON bool) error {
+	if !asJSON {
+		_, err := fmt.Fprintln(w, bundle.Markdown())
+		return err
+	}
+
+	children := make([]taskOutput, 0, len(bundle.Children))
+	for _, child := range bundle.Children {
+		children = append(children, taskToOutput(child))
+	}
+
+	output := executionBundleOutput{
+		Task:     taskToOutput(bundle.Task),
+		Children: children,
+		Markdown: bundle.Markdown(),
+	}
+	if bundle.Parent != nil {
+		parent := taskToOutput(*bundle.Parent)
+		output.Parent = &parent
+	}
+	return writeJSON(w, output)
+}
+
 func bulkTaskError(results []bulkTaskOutcome) error {
 	var first error
 	failed := 0
@@ -182,15 +219,25 @@ func bulkTaskError(results []bulkTaskOutcome) error {
 }
 
 func taskToOutput(t task.Task) taskOutput {
+	criteria := make([]acceptanceCriterionOutput, 0, len(t.AcceptanceCriteria))
+	for _, criterion := range t.AcceptanceCriteria {
+		criteria = append(criteria, acceptanceCriterionOutput{
+			Text:      criterion.Text,
+			Satisfied: criterion.Satisfied,
+		})
+	}
+
 	output := taskOutput{
-		ID:          t.ID.String(),
-		ProjectID:   t.ProjectID.String(),
-		Title:       t.Title,
-		Description: t.Description,
-		Status:      t.Status.String(),
-		LastSummary: t.LastSummary,
-		CreatedAt:   t.CreatedAt.UTC().Format(time.RFC3339Nano),
-		UpdatedAt:   t.UpdatedAt.UTC().Format(time.RFC3339Nano),
+		ID:                 t.ID.String(),
+		ProjectID:          t.ProjectID.String(),
+		Title:              t.Title,
+		Description:        t.Description,
+		PathScopes:         append([]string{}, t.PathScopes...),
+		AcceptanceCriteria: criteria,
+		Status:             t.Status.String(),
+		LastSummary:        t.LastSummary,
+		CreatedAt:          t.CreatedAt.UTC().Format(time.RFC3339Nano),
+		UpdatedAt:          t.UpdatedAt.UTC().Format(time.RFC3339Nano),
 	}
 	if t.ParentID != nil {
 		output.ParentID = t.ParentID.String()

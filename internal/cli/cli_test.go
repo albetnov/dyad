@@ -142,6 +142,135 @@ func TestMCPCommandErrorPropagates(t *testing.T) {
 	}
 }
 
+func TestUninstallCommand(t *testing.T) {
+	tests := []struct {
+		name             string
+		args             []string
+		input            string
+		wantCalled       bool
+		wantOptions      UninstallOptions
+		wantBinaryPrompt bool
+		wantConfigPrompt bool
+		wantOut          string
+		wantErrOut       string
+	}{
+		{
+			name:             "binary and config confirmed",
+			args:             []string{"--uninstall"},
+			input:            "y\ny\n",
+			wantCalled:       true,
+			wantOptions:      UninstallOptions{RemoveBinary: true, ClearConfig: true},
+			wantBinaryPrompt: true,
+			wantConfigPrompt: true,
+			wantOut:          "Dyad uninstalled.\n",
+		},
+		{
+			name:             "binary confirmed config declined",
+			args:             []string{"--uninstall"},
+			input:            "y\nn\n",
+			wantCalled:       true,
+			wantOptions:      UninstallOptions{RemoveBinary: true, ClearConfig: false},
+			wantBinaryPrompt: true,
+			wantConfigPrompt: true,
+			wantOut:          "Dyad binary removed; config retained.\n",
+		},
+		{
+			name:             "binary cancelled",
+			args:             []string{"--uninstall"},
+			input:            "n\n",
+			wantBinaryPrompt: true,
+			wantErrOut:       "Uninstall cancelled.",
+		},
+		{
+			name:             "clear skips config prompt",
+			args:             []string{"--uninstall", "--clear"},
+			input:            "y\n",
+			wantCalled:       true,
+			wantOptions:      UninstallOptions{RemoveBinary: true, ClearConfig: true},
+			wantBinaryPrompt: true,
+			wantOut:          "Dyad uninstalled.\n",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			called := false
+			var gotOptions UninstallOptions
+			deps := Deps{
+				In: strings.NewReader(tt.input),
+				Uninstall: func(_ context.Context, options UninstallOptions) error {
+					called = true
+					gotOptions = options
+					return nil
+				},
+			}
+
+			out, errOut, err := execute(t, deps, tt.args...)
+			if err != nil {
+				t.Fatalf("Execute() error = %v", err)
+			}
+			if called != tt.wantCalled {
+				t.Fatalf("Uninstall called = %v, want %v", called, tt.wantCalled)
+			}
+			if gotOptions != tt.wantOptions {
+				t.Fatalf("Uninstall options = %+v, want %+v", gotOptions, tt.wantOptions)
+			}
+			if out != tt.wantOut {
+				t.Fatalf("stdout = %q, want %q", out, tt.wantOut)
+			}
+			if strings.Contains(errOut, "Remove the Dyad binary?") != tt.wantBinaryPrompt {
+				t.Fatalf("stderr = %q, want binary prompt = %v", errOut, tt.wantBinaryPrompt)
+			}
+			if strings.Contains(errOut, "Delete all local Dyad config") != tt.wantConfigPrompt {
+				t.Fatalf("stderr = %q, want config prompt = %v", errOut, tt.wantConfigPrompt)
+			}
+			if tt.wantErrOut != "" && !strings.Contains(errOut, tt.wantErrOut) {
+				t.Fatalf("stderr = %q, want %q", errOut, tt.wantErrOut)
+			}
+		})
+	}
+}
+
+func TestUninstallClearRequiresUninstall(t *testing.T) {
+	_, _, err := execute(t, Deps{In: strings.NewReader("")}, "--clear")
+	if !errors.Is(err, core.ErrInvalidInput) {
+		t.Fatalf("Execute() error = %v, want ErrInvalidInput", err)
+	}
+}
+
+func TestUninstallRejectsSubcommand(t *testing.T) {
+	called := false
+	deps := Deps{
+		In: strings.NewReader("y\n"),
+		Uninstall: func(_ context.Context, _ UninstallOptions) error {
+			called = true
+			return nil
+		},
+	}
+
+	_, _, err := execute(t, deps, "--uninstall", "task", "list")
+	if err == nil {
+		t.Fatal("Execute() error = nil, want error")
+	}
+	if called {
+		t.Fatal("Uninstall was called with a subcommand")
+	}
+}
+
+func TestUninstallErrorPropagates(t *testing.T) {
+	deps := Deps{
+		In: strings.NewReader("y\n"),
+		Uninstall: func(_ context.Context, _ UninstallOptions) error {
+			return errors.New("uninstall failed")
+		},
+	}
+
+	_, _, err := execute(t, deps, "--uninstall", "--clear")
+	if err == nil || !strings.Contains(err.Error(), "uninstall failed") {
+		t.Fatalf("Execute() error = %v, want uninstall failed", err)
+	}
+}
+
 func TestRegisterErrorPropagates(t *testing.T) {
 	deps := Deps{
 		Register: func(_ context.Context, _ project.RegisterInput) (project.Project, error) {
