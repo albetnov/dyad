@@ -14,4 +14,7 @@ var (
 
 	// ErrInvalidTransition reports a status change that the domain forbids.
 	ErrInvalidTransition = errors.New("invalid status transition")
+
+	// ErrForbidden reports that the actor is not allowed to change the task.
+	ErrForbidden = errors.New("forbidden")
 )
