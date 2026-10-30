@@ -13,10 +13,14 @@ import (
 // RegisterFunc registers a project.
 type RegisterFunc func(context.Context, project.RegisterInput) (project.Project, error)
 
+// MCPFunc runs the MCP stdio server.
+type MCPFunc func(context.Context) error
+
 // Deps carries the adapters and streams used by the command tree.
 type Deps struct {
 	Register RegisterFunc
 	Tasks    TaskDeps
+	MCP      MCPFunc
 	Out      io.Writer
 	Err      io.Writer
 }
@@ -43,6 +47,7 @@ func NewRootCommand(deps Deps) *cobra.Command {
 	root.SetErr(deps.Err)
 	root.AddCommand(newRegisterCommand(deps))
 	root.AddCommand(newTaskCommand(deps))
+	root.AddCommand(newMCPCommand(deps))
 
 	return root
 }

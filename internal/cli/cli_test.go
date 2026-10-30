@@ -102,6 +102,46 @@ func TestHelpDoesNotRegister(t *testing.T) {
 	}
 }
 
+func TestMCPCommandDispatches(t *testing.T) {
+	called := false
+	deps := Deps{
+		MCP: func(_ context.Context) error {
+			called = true
+			return nil
+		},
+	}
+
+	out, errOut, err := execute(t, deps, "mcp")
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if !called {
+		t.Fatal("MCP handler was not called")
+	}
+	if out != "" {
+		t.Fatalf("stdout = %q, want empty", out)
+	}
+	if errOut != "" {
+		t.Fatalf("stderr = %q, want empty", errOut)
+	}
+}
+
+func TestMCPCommandErrorPropagates(t *testing.T) {
+	deps := Deps{
+		MCP: func(_ context.Context) error {
+			return errors.New("mcp failed")
+		},
+	}
+
+	_, _, err := execute(t, deps, "mcp")
+	if err == nil {
+		t.Fatal("Execute() error = nil, want error")
+	}
+	if !strings.Contains(err.Error(), "mcp failed") {
+		t.Fatalf("Execute() error = %v", err)
+	}
+}
+
 func TestRegisterErrorPropagates(t *testing.T) {
 	deps := Deps{
 		Register: func(_ context.Context, _ project.RegisterInput) (project.Project, error) {
