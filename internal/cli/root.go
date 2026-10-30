@@ -16,6 +16,7 @@ type RegisterFunc func(context.Context, project.RegisterInput) (project.Project,
 // Deps carries the adapters and streams used by the command tree.
 type Deps struct {
 	Register RegisterFunc
+	Tasks    TaskDeps
 	Out      io.Writer
 	Err      io.Writer
 }
@@ -41,6 +42,7 @@ func NewRootCommand(deps Deps) *cobra.Command {
 	root.SetOut(deps.Out)
 	root.SetErr(deps.Err)
 	root.AddCommand(newRegisterCommand(deps))
+	root.AddCommand(newTaskCommand(deps))
 
 	return root
 }

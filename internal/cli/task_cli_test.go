@@ -1,0 +1,210 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/albetnov/dyad/internal/core"
+	"github.com/albetnov/dyad/internal/task"
+)
+
+var cliTestNow = time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
+
+func sampleTask() task.Task {
+	claimedBy := "agent-a"
+	return task.Task{
+		ID:          core.TaskID(1),
+		ProjectID:   core.ProjectID(1),
+		Title:       "Implement ledger",
+		Description: "Details",
+		Status:      task.StatusInProgress,
+		ClaimedBy:   &claimedBy,
+		LastSummary: "ready",
+		CreatedAt:   cliTestNow,
+		UpdatedAt:   cliTestNow,
+	}
+}
+
+func TestTaskAddCommand(t *testing.T) {
+	var got task.AddInput
+	deps := Deps{
+		Tasks: TaskDeps{
+			Add: func(_ context.Context, input task.AddInput) (task.Task, error) {
+				got = input
+				return sampleTask(), nil
+			},
+		},
+	}
+
+	out, errOut, err := execute(t, deps, "task", "add", "Implement ledger", "--description", "Details", "--parent", "TSK-2", "--json")
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if errOut != "" {
+		t.Fatalf("stderr = %q, want empty", errOut)
+	}
+	if got.Title != "Implement ledger" || got.Description != "Details" {
+		t.Fatalf("AddInput = %+v", got)
+	}
+	if got.ParentID == nil || *got.ParentID != core.TaskID(2) {
+		t.Fatalf("ParentID = %v, want TSK-2", got.ParentID)
+	}
+
+	var output taskOutput
+	if err := json.Unmarshal([]byte(out), &output); err != nil {
+		t.Fatalf("decode JSON %q: %v", out, err)
+	}
+	if output.ID != "TSK-1" || output.Status != "in_progress" || output.ClaimedBy != "agent-a" {
+		t.Fatalf("output = %+v", output)
+	}
+}
+
+func TestTaskListCommand(t *testing.T) {
+	var got task.ListInput
+	deps := Deps{
+		Tasks: TaskDeps{
+			List: func(_ context.Context, input task.ListInput) ([]task.Task, error) {
+				got = input
+				return []task.Task{sampleTask()}, nil
+			},
+		},
+	}
+
+	out, _, err := execute(t, deps, "task", "list", "--status", "in_progress", "--json")
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if got.Status == nil || *got.Status != task.StatusInProgress {
+		t.Fatalf("Status filter = %v, want in_progress", got.Status)
+	}
+
+	var outputs []taskOutput
+	if err := json.Unmarshal([]byte(out), &outputs); err != nil {
+		t.Fatalf("decode JSON %q: %v", out, err)
+	}
+	if len(outputs) != 1 || outputs[0].ID != "TSK-1" {
+		t.Fatalf("outputs = %+v", outputs)
+	}
+}
+
+func TestTaskListEmptyJSON(t *testing.T) {
+	deps := Deps{
+		Tasks: TaskDeps{
+			List: func(_ context.Context, _ task.ListInput) ([]task.Task, error) {
+				return nil, nil
+			},
+		},
+	}
+
+	out, _, err := execute(t, deps, "task", "list", "--json")
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if strings.TrimSpace(out) != "[]" {
+		t.Fatalf("output = %q, want []", out)
+	}
+}
+
+func TestTaskListHumanOutput(t *testing.T) {
+	deps := Deps{
+		Tasks: TaskDeps{
+			List: func(_ context.Context, _ task.ListInput) ([]task.Task, error) {
+				return []task.Task{sampleTask()}, nil
+			},
+		},
+	}
+
+	out, _, err := execute(t, deps, "task", "list")
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	for _, want := range []string{"ID", "STATUS", "CLAIMED BY", "TITLE", "TSK-1", "in_progress", "agent-a", "Implement ledger"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("output %q missing %q", out, want)
+		}
+	}
+}
+
+func TestTaskClaimCommand(t *testing.T) {
+	var got task.ClaimInput
+	deps := Deps{
+		Tasks: TaskDeps{
+			Claim: func(_ context.Context, input task.ClaimInput) (task.Task, error) {
+				got = input
+				return sampleTask(), nil
+			},
+		},
+	}
+
+	_, _, err := execute(t, deps, "task", "claim", "TSK-3", "--agent", "agent-a")
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if got.TaskID != 3 || got.AgentID != "agent-a" {
+		t.Fatalf("ClaimInput = %+v", got)
+	}
+}
+
+func TestTaskClaimErrorPropagates(t *testing.T) {
+	deps := Deps{
+		Tasks: TaskDeps{
+			Claim: func(_ context.Context, _ task.ClaimInput) (task.Task, error) {
+				return task.Task{}, core.ErrConflict
+			},
+		},
+	}
+
+	_, _, err := execute(t, deps, "task", "claim", "TSK-1", "--agent", "agent-a")
+	if !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("Execute() error = %v, want ErrConflict", err)
+	}
+}
+
+func TestTaskUpdateCommand(t *testing.T) {
+	var got task.UpdateStatusInput
+	deps := Deps{
+		Tasks: TaskDeps{
+			UpdateStatus: func(_ context.Context, input task.UpdateStatusInput) (task.Task, error) {
+				got = input
+				return sampleTask(), nil
+			},
+		},
+	}
+
+	_, _, err := execute(t, deps, "task", "update", "TSK-4", "--status", "awaiting_review", "--actor", "agent-a", "--summary", "ready")
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if got.TaskID != 4 || got.Status != task.StatusAwaitingReview || got.Actor != "agent-a" || got.Summary != "ready" {
+		t.Fatalf("UpdateStatusInput = %+v", got)
+	}
+}
+
+func TestTaskCommandsValidateFlags(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+	}{
+		{name: "claim missing agent", args: []string{"task", "claim", "TSK-1"}},
+		{name: "update missing status", args: []string{"task", "update", "TSK-1", "--actor", "agent-a"}},
+		{name: "update missing actor", args: []string{"task", "update", "TSK-1", "--status", "done"}},
+		{name: "invalid task id", args: []string{"task", "claim", "not-a-task", "--agent", "agent-a"}},
+		{name: "invalid status", args: []string{"task", "list", "--status", "finished"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, _, err := execute(t, Deps{}, tt.args...)
+			if err == nil {
+				t.Fatal("Execute() error = nil, want error")
+			}
+			if !errors.Is(err, core.ErrInvalidInput) {
+				t.Fatalf("Execute() error = %v, want ErrInvalidInput", err)
+			}
+		})
+	}
+}

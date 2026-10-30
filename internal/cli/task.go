@@ -1,0 +1,76 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/albetnov/dyad/internal/core"
+	"github.com/albetnov/dyad/internal/task"
+)
+
+// TaskDeps carries the task use cases used by the CLI. The app fills in the
+// current project before calling the service.
+type TaskDeps struct {
+	Add          func(context.Context, task.AddInput) (task.Task, error)
+	List         func(context.Context, task.ListInput) ([]task.Task, error)
+	Claim        func(context.Context, task.ClaimInput) (task.Task, error)
+	UpdateStatus func(context.Context, task.UpdateStatusInput) (task.Task, error)
+}
+
+func newTaskCommand(deps Deps) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "task",
+		Short: "Create and manage tasks in the current project",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return cmd.Help()
+		},
+	}
+
+	cmd.AddCommand(
+		newTaskAddCommand(deps),
+		newTaskListCommand(deps),
+		newTaskClaimCommand(deps),
+		newTaskUpdateCommand(deps),
+	)
+	return cmd
+}
+
+func parseTaskIDArg(value string) (core.TaskID, error) {
+	id, err := core.ParseTaskID(value)
+	if err != nil {
+		return 0, fmt.Errorf("invalid task id: %w", err)
+	}
+	return id, nil
+}
+
+func parseParentID(value string) (*core.TaskID, error) {
+	if strings.TrimSpace(value) == "" {
+		return nil, nil
+	}
+	id, err := parseTaskIDArg(value)
+	if err != nil {
+		return nil, err
+	}
+	return &id, nil
+}
+
+func parseOptionalStatus(value string) (*task.Status, error) {
+	if strings.TrimSpace(value) == "" {
+		return nil, nil
+	}
+	status, err := task.ParseStatus(value)
+	if err != nil {
+		return nil, err
+	}
+	return &status, nil
+}
+
+func parseRequiredStatus(value string) (task.Status, error) {
+	if strings.TrimSpace(value) == "" {
+		return "", fmt.Errorf("%w: --status is required", core.ErrInvalidInput)
+	}
+	return task.ParseStatus(value)
+}
