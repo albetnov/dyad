@@ -8,6 +8,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	mcpgo "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/albetnov/dyad/internal/project"
 )
@@ -195,6 +198,99 @@ func TestTaskCommandsAllowCrossProjectAccess(t *testing.T) {
 	}
 	if updated.Status != "awaiting_review" {
 		t.Fatalf("cross-project update = %+v", updated)
+	}
+}
+
+func TestRunMCPWiring(t *testing.T) {
+	configRoot := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", configRoot)
+
+	repoRoot := t.TempDir()
+	if err := os.Mkdir(filepath.Join(repoRoot, ".git"), 0o755); err != nil {
+		t.Fatalf("create .git directory: %v", err)
+	}
+	t.Chdir(repoRoot)
+
+	var out, errOut bytes.Buffer
+	application, err := New(&out, &errOut)
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	if err := application.Run(context.Background(), []string{"register"}); err != nil {
+		t.Fatalf("register error = %v", err)
+	}
+	if err := application.Run(context.Background(), []string{"task", "add", "MCP task"}); err != nil {
+		t.Fatalf("add task error = %v", err)
+	}
+
+	serverTransport, clientTransport := mcpgo.NewInMemoryTransports()
+	runErr := make(chan error, 1)
+	go func() {
+		runErr <- application.runMCPTransport(context.Background(), serverTransport)
+	}()
+
+	client := mcpgo.NewClient(&mcpgo.Implementation{
+		Name:    "test-harness",
+		Version: "1.0",
+	}, nil)
+	session, err := client.Connect(context.Background(), clientTransport, nil)
+	if err != nil {
+		t.Fatalf("connect MCP client: %v", err)
+	}
+
+	tools, err := session.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("ListTools() error = %v", err)
+	}
+	names := make(map[string]bool)
+	for _, tool := range tools.Tools {
+		names[tool.Name] = true
+	}
+	for _, name := range []string{"list_tasks", "claim_task", "update_task_status"} {
+		if !names[name] {
+			t.Fatalf("tool %q not registered", name)
+		}
+	}
+
+	claim, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
+		Name: "claim_task",
+		Arguments: map[string]any{
+			"task_id":  "TSK-1",
+			"agent_id": "agent-a",
+		},
+	})
+	if err != nil {
+		t.Fatalf("claim_task() error = %v", err)
+	}
+	if claim.IsError {
+		t.Fatalf("claim_task() tool error = %v", claim.Content)
+	}
+
+	update, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
+		Name: "update_task_status",
+		Arguments: map[string]any{
+			"task_id": "TSK-1",
+			"status":  "awaiting_review",
+			"summary": "wired",
+		},
+	})
+	if err != nil {
+		t.Fatalf("update_task_status() error = %v", err)
+	}
+	if update.IsError {
+		t.Fatalf("update_task_status() tool error = %v", update.Content)
+	}
+
+	if err := session.Close(); err != nil {
+		t.Fatalf("close MCP session: %v", err)
+	}
+	select {
+	case err := <-runErr:
+		if err != nil {
+			t.Fatalf("runMCPTransport() error = %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("MCP server did not stop after client disconnect")
 	}
 }
 

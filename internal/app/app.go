@@ -4,11 +4,15 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
+
+	mcpgo "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/albetnov/dyad/internal/cli"
 	"github.com/albetnov/dyad/internal/config"
 	"github.com/albetnov/dyad/internal/core"
+	dyadmcp "github.com/albetnov/dyad/internal/mcp"
 	"github.com/albetnov/dyad/internal/project"
 	"github.com/albetnov/dyad/internal/store/sqlite"
 	"github.com/albetnov/dyad/internal/task"
@@ -54,6 +58,7 @@ func (a *App) Run(ctx context.Context, args []string) error {
 			Claim:        a.claimTask,
 			UpdateStatus: a.updateTaskStatus,
 		},
+		MCP: a.runMCP,
 		Out: a.out,
 		Err: a.errOut,
 	})
@@ -114,6 +119,32 @@ func (a *App) updateTaskStatus(ctx context.Context, input task.UpdateStatusInput
 
 	service := task.NewService(sqlite.NewTaskRepository(db.Gorm), a.clock)
 	return service.UpdateStatus(ctx, input)
+}
+
+func (a *App) runMCP(ctx context.Context) error {
+	return a.runMCPTransport(ctx, &mcpgo.StdioTransport{})
+}
+
+func (a *App) runMCPTransport(ctx context.Context, transport mcpgo.Transport) error {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+
+	projectService := project.NewService(sqlite.NewProjectRepository(db.Gorm))
+	currentProject, err := projectService.Resolve(ctx, "")
+	if err != nil {
+		return fmt.Errorf("resolve project: %w", err)
+	}
+
+	taskService := task.NewService(sqlite.NewTaskRepository(db.Gorm), a.clock)
+	logger := slog.New(slog.NewTextHandler(a.errOut, &slog.HandlerOptions{
+		Level: slog.LevelInfo,
+	}))
+
+	server := dyadmcp.New(currentProject.ID, taskService, logger)
+	return server.Run(ctx, transport)
 }
 
 func (a *App) openDB(ctx context.Context) (*sqlite.DB, error) {
