@@ -175,6 +175,21 @@ func TestCreateValidation(t *testing.T) {
 	}
 }
 
+func TestCreateAccepted(t *testing.T) {
+	service, _ := newTestService()
+	created, err := service.CreateAccepted(context.Background(), CreateInput{
+		ProjectID: 1,
+		Title:     "Accepted immediately",
+		Decision:  "Do it",
+	})
+	if err != nil {
+		t.Fatalf("CreateAccepted() error = %v", err)
+	}
+	if created.Status != StatusAccepted || created.DecidedAt == nil {
+		t.Fatalf("CreateAccepted() = %+v", created)
+	}
+}
+
 func TestLifecycle(t *testing.T) {
 	service, _ := newTestService()
 	proposed := createTestDecision(t, service, 1, "Accept me")

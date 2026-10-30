@@ -84,6 +84,19 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (Decision, erro
 	return created, nil
 }
 
+// CreateAccepted creates a decision and immediately accepts it.
+func (s *Service) CreateAccepted(ctx context.Context, input CreateInput) (Decision, error) {
+	created, err := s.Create(ctx, input)
+	if err != nil {
+		return Decision{}, err
+	}
+	accepted, err := s.Accept(ctx, created.ID)
+	if err != nil {
+		return Decision{}, fmt.Errorf("accept created decision: %w", err)
+	}
+	return accepted, nil
+}
+
 // Get returns a single decision.
 func (s *Service) Get(ctx context.Context, id core.DecisionID) (Decision, error) {
 	if !id.Valid() {
