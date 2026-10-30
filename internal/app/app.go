@@ -16,6 +16,7 @@ import (
 	"github.com/albetnov/dyad/internal/decision"
 	dyadmcp "github.com/albetnov/dyad/internal/mcp"
 	"github.com/albetnov/dyad/internal/project"
+	"github.com/albetnov/dyad/internal/question"
 	"github.com/albetnov/dyad/internal/store/sqlite"
 	"github.com/albetnov/dyad/internal/task"
 )
@@ -74,6 +75,12 @@ func (a *App) Run(ctx context.Context, args []string) error {
 			Accept:    a.acceptDecision,
 			Reject:    a.rejectDecision,
 			Supersede: a.supersedeDecision,
+		},
+		Questions: cli.QuestionDeps{
+			Create:  a.createQuestion,
+			List:    a.listQuestions,
+			Get:     a.getQuestion,
+			Resolve: a.resolveQuestion,
 		},
 		MCP:       a.runMCP,
 		Uninstall: a.uninstall,
@@ -251,6 +258,64 @@ func (a *App) supersedeDecision(ctx context.Context, id, supersededBy core.Decis
 	return service.Supersede(ctx, id, supersededBy)
 }
 
+func (a *App) createQuestion(ctx context.Context, input question.CreateInput) (question.Question, error) {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return question.Question{}, err
+	}
+	defer db.Close()
+
+	currentProject, err := a.resolveProject(ctx, db)
+	if err != nil {
+		return question.Question{}, err
+	}
+	input.ProjectID = currentProject.ID
+
+	return a.questionService(db).Create(ctx, input)
+}
+
+func (a *App) listQuestions(ctx context.Context, input question.ListInput) ([]question.Question, error) {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+
+	currentProject, err := a.resolveProject(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	input.ProjectID = currentProject.ID
+
+	return a.questionService(db).List(ctx, input)
+}
+
+func (a *App) getQuestion(ctx context.Context, id core.QuestionID) (question.Question, error) {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return question.Question{}, err
+	}
+	defer db.Close()
+
+	return a.questionService(db).Get(ctx, id)
+}
+
+func (a *App) resolveQuestion(ctx context.Context, input question.ResolveInput) (question.Resolution, error) {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return question.Resolution{}, err
+	}
+	defer db.Close()
+
+	return a.questionService(db).Resolve(ctx, input)
+}
+
+func (a *App) questionService(db *sqlite.DB) *question.Service {
+	taskService := task.NewService(sqlite.NewTaskRepository(db.Gorm), a.clock)
+	decisionService := decision.NewService(sqlite.NewDecisionRepository(db.Gorm), a.clock)
+	return question.NewService(sqlite.NewQuestionRepository(db.Gorm), taskService, decisionService, a.clock)
+}
+
 func (a *App) uninstall(ctx context.Context, options cli.UninstallOptions) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -293,11 +358,12 @@ func (a *App) runMCPTransport(ctx context.Context, transport mcpgo.Transport) er
 
 	taskService := task.NewService(sqlite.NewTaskRepository(db.Gorm), a.clock)
 	decisionService := decision.NewService(sqlite.NewDecisionRepository(db.Gorm), a.clock)
+	questionService := question.NewService(sqlite.NewQuestionRepository(db.Gorm), taskService, decisionService, a.clock)
 	logger := slog.New(slog.NewTextHandler(a.errOut, &slog.HandlerOptions{
 		Level: slog.LevelInfo,
 	}))
 
-	server := dyadmcp.New(currentProject.ID, taskService, decisionService, logger)
+	server := dyadmcp.New(currentProject.ID, taskService, decisionService, questionService, logger)
 	return server.Run(ctx, transport)
 }
 

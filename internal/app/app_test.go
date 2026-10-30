@@ -15,6 +15,19 @@ import (
 	"github.com/albetnov/dyad/internal/project"
 )
 
+type questionJSON struct {
+	ID                   string   `json:"id"`
+	ProjectID            string   `json:"project_id"`
+	TaskID               string   `json:"task_id"`
+	PathScopes           []string `json:"path_scopes"`
+	Question             string   `json:"question"`
+	Context              string   `json:"context"`
+	Priority             string   `json:"priority"`
+	Status               string   `json:"status"`
+	ResolutionDecisionID string   `json:"resolution_decision_id"`
+	ResolvedAt           string   `json:"resolved_at"`
+}
+
 type decisionJSON struct {
 	ID                string   `json:"id"`
 	ProjectID         string   `json:"project_id"`
@@ -444,6 +457,79 @@ func TestRunDecisionLifecycleEndToEnd(t *testing.T) {
 	}
 }
 
+func TestRunQuestionLifecycleEndToEnd(t *testing.T) {
+	configRoot := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", configRoot)
+
+	repoRoot := t.TempDir()
+	if err := os.Mkdir(filepath.Join(repoRoot, ".git"), 0o755); err != nil {
+		t.Fatalf("create .git directory: %v", err)
+	}
+	t.Chdir(repoRoot)
+
+	var out, errOut bytes.Buffer
+	application, err := New(&out, &errOut)
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+
+	run := func(args ...string) string {
+		t.Helper()
+		out.Reset()
+		errOut.Reset()
+		if err := application.Run(context.Background(), args); err != nil {
+			t.Fatalf("Run(%v) error = %v, stderr = %q", args, err, errOut.String())
+		}
+		return out.String()
+	}
+
+	run("register")
+	run("task", "add", "Auth work")
+	addOut := run("question", "add", "--question", "Should tokens rotate?", "--context", "Security review",
+		"--task", "TSK-1", "--path-scope", "src/auth/**", "--priority", "high", "--json")
+	var created questionJSON
+	if err := json.Unmarshal([]byte(addOut), &created); err != nil {
+		t.Fatalf("decode question add output %q: %v", addOut, err)
+	}
+	if created.ID != "Q-1" || created.Status != "open" || created.Priority != "high" || created.TaskID != "TSK-1" {
+		t.Fatalf("created question = %+v", created)
+	}
+
+	openOut := run("question", "list", "--status", "open", "--json")
+	var open []questionJSON
+	if err := json.Unmarshal([]byte(openOut), &open); err != nil {
+		t.Fatalf("decode question list output %q: %v", openOut, err)
+	}
+	if len(open) != 1 || open[0].ID != created.ID {
+		t.Fatalf("open questions = %+v", open)
+	}
+
+	resolveOut := run("question", "resolve", created.ID, "--decision", "Rotate refresh tokens",
+		"--consequences", "Requires token storage", "--json")
+	var resolution struct {
+		Question questionJSON `json:"question"`
+		Decision decisionJSON `json:"decision"`
+	}
+	if err := json.Unmarshal([]byte(resolveOut), &resolution); err != nil {
+		t.Fatalf("decode question resolve output %q: %v", resolveOut, err)
+	}
+	if resolution.Question.Status != "resolved" || resolution.Question.ResolutionDecisionID != resolution.Decision.ID {
+		t.Fatalf("resolution = %+v", resolution)
+	}
+	if resolution.Decision.Status != "accepted" {
+		t.Fatalf("promoted decision = %+v", resolution.Decision)
+	}
+
+	decisionOut := run("decision", "list", "--status", "accepted", "--json")
+	var decisions []decisionJSON
+	if err := json.Unmarshal([]byte(decisionOut), &decisions); err != nil {
+		t.Fatalf("decode decision list output %q: %v", decisionOut, err)
+	}
+	if len(decisions) != 1 || decisions[0].ID != resolution.Decision.ID {
+		t.Fatalf("accepted decisions = %+v", decisions)
+	}
+}
+
 func TestRunMCPWiring(t *testing.T) {
 	configRoot := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configRoot)
@@ -499,6 +585,7 @@ func TestRunMCPWiring(t *testing.T) {
 		"delete_task", "delete_tasks",
 		"raise_decision_request", "list_decisions", "get_decision",
 		"update_decision_status", "supersede_decision",
+		"raise_open_question", "list_questions", "get_question", "resolve_open_question",
 	} {
 		if !names[name] {
 			t.Fatalf("tool %q not registered", name)
