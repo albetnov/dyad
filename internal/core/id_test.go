@@ -58,6 +58,24 @@ func TestParseTaskID(t *testing.T) {
 	}
 }
 
+func TestDecisionID(t *testing.T) {
+	t.Parallel()
+
+	if got := DecisionID(7).String(); got != "DEC-7" {
+		t.Fatalf("DecisionID(7).String() = %q, want %q", got, "DEC-7")
+	}
+	got, err := ParseDecisionID("dec-12")
+	if err != nil {
+		t.Fatalf("ParseDecisionID() error = %v", err)
+	}
+	if got != 12 {
+		t.Fatalf("ParseDecisionID() = %v, want 12", got)
+	}
+	if _, err := ParseDecisionID("TSK-1"); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("ParseDecisionID(TSK-1) error = %v, want ErrInvalidInput", err)
+	}
+}
+
 func TestParseProjectID(t *testing.T) {
 	t.Parallel()
 

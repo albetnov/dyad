@@ -50,6 +50,28 @@ func ParseTaskID(value string) (TaskID, error) {
 	return TaskID(n), nil
 }
 
+// DecisionID is the typed identifier for an architectural decision.
+type DecisionID int64
+
+// String returns the human-readable decision identifier.
+func (id DecisionID) String() string {
+	return fmt.Sprintf("DEC-%d", int64(id))
+}
+
+// Valid reports whether the identifier is positive.
+func (id DecisionID) Valid() bool {
+	return id > 0
+}
+
+// ParseDecisionID parses "DEC-12" or "12".
+func ParseDecisionID(value string) (DecisionID, error) {
+	n, err := parsePrefixedID(value, "DEC")
+	if err != nil {
+		return 0, fmt.Errorf("parse decision id: %w", err)
+	}
+	return DecisionID(n), nil
+}
+
 func parsePrefixedID(value, prefix string) (int64, error) {
 	value = strings.TrimSpace(value)
 	if value == "" {
