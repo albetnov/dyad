@@ -13,6 +13,7 @@ import (
 	"github.com/albetnov/dyad/internal/cli"
 	"github.com/albetnov/dyad/internal/config"
 	"github.com/albetnov/dyad/internal/core"
+	"github.com/albetnov/dyad/internal/decision"
 	dyadmcp "github.com/albetnov/dyad/internal/mcp"
 	"github.com/albetnov/dyad/internal/project"
 	"github.com/albetnov/dyad/internal/store/sqlite"
@@ -65,6 +66,14 @@ func (a *App) Run(ctx context.Context, args []string) error {
 			UpdateInfo:   a.updateTaskInfo,
 			Delete:       a.deleteTask,
 			Bundle:       a.taskBundle,
+		},
+		Decisions: cli.DecisionDeps{
+			Create:    a.createDecision,
+			List:      a.listDecisions,
+			Get:       a.getDecision,
+			Accept:    a.acceptDecision,
+			Reject:    a.rejectDecision,
+			Supersede: a.supersedeDecision,
 		},
 		MCP:       a.runMCP,
 		Uninstall: a.uninstall,
@@ -164,6 +173,84 @@ func (a *App) taskBundle(ctx context.Context, id core.TaskID) (task.ExecutionBun
 	return service.Bundle(ctx, id)
 }
 
+func (a *App) createDecision(ctx context.Context, input decision.CreateInput) (decision.Decision, error) {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return decision.Decision{}, err
+	}
+	defer db.Close()
+
+	currentProject, err := a.resolveProject(ctx, db)
+	if err != nil {
+		return decision.Decision{}, err
+	}
+	input.ProjectID = currentProject.ID
+
+	service := decision.NewService(sqlite.NewDecisionRepository(db.Gorm), a.clock)
+	return service.Create(ctx, input)
+}
+
+func (a *App) listDecisions(ctx context.Context, input decision.ListInput) ([]decision.Decision, error) {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+
+	currentProject, err := a.resolveProject(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	input.ProjectID = currentProject.ID
+
+	service := decision.NewService(sqlite.NewDecisionRepository(db.Gorm), a.clock)
+	return service.List(ctx, input)
+}
+
+func (a *App) getDecision(ctx context.Context, id core.DecisionID) (decision.Decision, error) {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return decision.Decision{}, err
+	}
+	defer db.Close()
+
+	service := decision.NewService(sqlite.NewDecisionRepository(db.Gorm), a.clock)
+	return service.Get(ctx, id)
+}
+
+func (a *App) acceptDecision(ctx context.Context, id core.DecisionID) (decision.Decision, error) {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return decision.Decision{}, err
+	}
+	defer db.Close()
+
+	service := decision.NewService(sqlite.NewDecisionRepository(db.Gorm), a.clock)
+	return service.Accept(ctx, id)
+}
+
+func (a *App) rejectDecision(ctx context.Context, id core.DecisionID) (decision.Decision, error) {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return decision.Decision{}, err
+	}
+	defer db.Close()
+
+	service := decision.NewService(sqlite.NewDecisionRepository(db.Gorm), a.clock)
+	return service.Reject(ctx, id)
+}
+
+func (a *App) supersedeDecision(ctx context.Context, id, supersededBy core.DecisionID) (decision.Decision, error) {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return decision.Decision{}, err
+	}
+	defer db.Close()
+
+	service := decision.NewService(sqlite.NewDecisionRepository(db.Gorm), a.clock)
+	return service.Supersede(ctx, id, supersededBy)
+}
+
 func (a *App) uninstall(ctx context.Context, options cli.UninstallOptions) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -205,11 +292,12 @@ func (a *App) runMCPTransport(ctx context.Context, transport mcpgo.Transport) er
 	}
 
 	taskService := task.NewService(sqlite.NewTaskRepository(db.Gorm), a.clock)
+	decisionService := decision.NewService(sqlite.NewDecisionRepository(db.Gorm), a.clock)
 	logger := slog.New(slog.NewTextHandler(a.errOut, &slog.HandlerOptions{
 		Level: slog.LevelInfo,
 	}))
 
-	server := dyadmcp.New(currentProject.ID, taskService, logger)
+	server := dyadmcp.New(currentProject.ID, taskService, decisionService, logger)
 	return server.Run(ctx, transport)
 }
 
@@ -240,11 +328,10 @@ func (a *App) openTaskRuntime(ctx context.Context) (*taskRuntime, error) {
 		return nil, err
 	}
 
-	projectService := project.NewService(sqlite.NewProjectRepository(db.Gorm))
-	currentProject, err := projectService.Resolve(ctx, "")
+	currentProject, err := a.resolveProject(ctx, db)
 	if err != nil {
 		_ = db.Close()
-		return nil, fmt.Errorf("resolve project: %w", err)
+		return nil, err
 	}
 
 	return &taskRuntime{
@@ -252,6 +339,15 @@ func (a *App) openTaskRuntime(ctx context.Context) (*taskRuntime, error) {
 		project: currentProject,
 		service: task.NewService(sqlite.NewTaskRepository(db.Gorm), a.clock),
 	}, nil
+}
+
+func (a *App) resolveProject(ctx context.Context, db *sqlite.DB) (project.Project, error) {
+	projectService := project.NewService(sqlite.NewProjectRepository(db.Gorm))
+	currentProject, err := projectService.Resolve(ctx, "")
+	if err != nil {
+		return project.Project{}, fmt.Errorf("resolve project: %w", err)
+	}
+	return currentProject, nil
 }
 
 func (r *taskRuntime) Close() error {

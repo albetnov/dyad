@@ -15,6 +15,21 @@ import (
 	"github.com/albetnov/dyad/internal/project"
 )
 
+type decisionJSON struct {
+	ID                string   `json:"id"`
+	ProjectID         string   `json:"project_id"`
+	Title             string   `json:"title"`
+	Context           string   `json:"context"`
+	OptionsConsidered []string `json:"options_considered"`
+	Decision          string   `json:"decision"`
+	Consequences      string   `json:"consequences"`
+	PathScopes        []string `json:"path_scopes"`
+	Status            string   `json:"status"`
+	SupersedesID      string   `json:"supersedes_id"`
+	SupersededByID    string   `json:"superseded_by_id"`
+	DecidedAt         string   `json:"decided_at"`
+}
+
 type taskJSON struct {
 	ID                 string   `json:"id"`
 	ProjectID          string   `json:"project_id"`
@@ -358,6 +373,77 @@ func TestTaskCommandsAllowCrossProjectAccess(t *testing.T) {
 	}
 }
 
+func TestRunDecisionLifecycleEndToEnd(t *testing.T) {
+	configRoot := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", configRoot)
+
+	repoRoot := t.TempDir()
+	if err := os.Mkdir(filepath.Join(repoRoot, ".git"), 0o755); err != nil {
+		t.Fatalf("create .git directory: %v", err)
+	}
+	t.Chdir(repoRoot)
+
+	var out, errOut bytes.Buffer
+	application, err := New(&out, &errOut)
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+
+	run := func(args ...string) string {
+		t.Helper()
+		out.Reset()
+		errOut.Reset()
+		if err := application.Run(context.Background(), args); err != nil {
+			t.Fatalf("Run(%v) error = %v, stderr = %q", args, err, errOut.String())
+		}
+		return out.String()
+	}
+
+	run("register")
+	addOut := run("decision", "add", "--title", "Use SQLite", "--decision", "Use embedded SQLite",
+		"--path-scope", "internal/store/**", "--json")
+	var created decisionJSON
+	if err := json.Unmarshal([]byte(addOut), &created); err != nil {
+		t.Fatalf("decode add output %q: %v", addOut, err)
+	}
+	if created.ID != "DEC-1" || created.Status != "proposed" {
+		t.Fatalf("created decision = %+v", created)
+	}
+
+	acceptOut := run("decision", "accept", created.ID, "--json")
+	var accepted decisionJSON
+	if err := json.Unmarshal([]byte(acceptOut), &accepted); err != nil {
+		t.Fatalf("decode accept output %q: %v", acceptOut, err)
+	}
+	if accepted.Status != "accepted" {
+		t.Fatalf("accepted decision = %+v", accepted)
+	}
+
+	replacementOut := run("decision", "add", "--title", "Use WAL", "--decision", "Enable WAL", "--json")
+	var replacement decisionJSON
+	if err := json.Unmarshal([]byte(replacementOut), &replacement); err != nil {
+		t.Fatalf("decode replacement output %q: %v", replacementOut, err)
+	}
+	run("decision", "accept", replacement.ID)
+	supersededOut := run("decision", "supersede", created.ID, "--by", replacement.ID, "--json")
+	var superseded decisionJSON
+	if err := json.Unmarshal([]byte(supersededOut), &superseded); err != nil {
+		t.Fatalf("decode supersede output %q: %v", supersededOut, err)
+	}
+	if superseded.Status != "superseded" || superseded.SupersededByID != replacement.ID {
+		t.Fatalf("superseded decision = %+v", superseded)
+	}
+
+	listOut := run("decision", "list", "--status", "accepted", "--json")
+	var listed []decisionJSON
+	if err := json.Unmarshal([]byte(listOut), &listed); err != nil {
+		t.Fatalf("decode list output %q: %v", listOut, err)
+	}
+	if len(listed) != 1 || listed[0].ID != replacement.ID {
+		t.Fatalf("accepted decisions = %+v", listed)
+	}
+}
+
 func TestRunMCPWiring(t *testing.T) {
 	configRoot := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configRoot)
@@ -411,6 +497,8 @@ func TestRunMCPWiring(t *testing.T) {
 		"update_task", "update_tasks",
 		"update_task_status",
 		"delete_task", "delete_tasks",
+		"raise_decision_request", "list_decisions", "get_decision",
+		"update_decision_status", "supersede_decision",
 	} {
 		if !names[name] {
 			t.Fatalf("tool %q not registered", name)
