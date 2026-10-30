@@ -83,7 +83,32 @@ dyad register
 
 This registers `$PWD` in `~/.config/dyad/dyad.db` without writing any files to your repository.
 
-### 3. Launch the TUI
+### 3. Track Tasks from the CLI
+
+```bash
+# Create a task (task create is an alias for task add)
+dyad task add "Implement OAuth middleware" --description "Acceptance notes in Markdown"
+dyad task list --status in_progress
+
+# Record advisory claim metadata
+dyad task claim TSK-1 --agent claude --harness "Claude Code" --model claude-3-7-sonnet
+
+# Advance the lifecycle
+dyad task update TSK-1 --status awaiting_review --summary "Ready for review"
+
+# Edit metadata without changing status or claim data
+dyad task edit TSK-1 --title "Implement OAuth 2.1 middleware" --description "Updated notes"
+dyad task edit TSK-1 --parent TSK-2
+dyad task edit TSK-1 --clear-parent
+
+# Delete a leaf task; tasks with children must be reparented or deleted first
+dyad task delete TSK-3
+
+```
+
+Add `--json` to any task command for machine-readable output.
+
+### 4. Launch the TUI
 
 ```bash
 # Auto-detects project based on current working directory
@@ -123,11 +148,22 @@ Navigate to **MCP Settings** and add a new stdio server:
 
 ## 🤖 Available MCP Tools for Agents
 
+### Implemented tools
+
+| MCP Tool | Description & Agent Protocol |
+| --- | --- |
+| `list_tasks` | Lists tasks in the resolved project, optionally filtered by status. |
+| `create_task` | Creates an unassigned task, optionally attached to a parent task. |
+| `claim_task` | Records self-reported claimant metadata for an `agent_id`. Duplicate claims are allowed and do not block updates. |
+| `update_task` | Updates title, description, or parent metadata without changing lifecycle status or claim data. |
+| `update_task_status` | Advances task status and records a summary. Claim identity is not an authorization gate. |
+| `delete_task` | Deletes a leaf task. Tasks with children must be reparented or deleted first. |
+
+### Planned tools
+
 | MCP Tool | Description & Agent Protocol |
 | --- | --- |
 | `get_task_execution_bundle` | Fetches task spec, path scopes, linked ADRs, and blocking open questions in a single prompt bundle. |
-| `claim_task` | Records self-reported claimant metadata for an `agent_id`. Duplicate claims are allowed and do not block updates. |
-| `update_task_status` | Updates progress, attaches execution logs, and links partial completion rationale. |
 | `raise_open_question` | Flags technical ambiguity and links it to specific file paths (`path_scopes`). |
 | `raise_decision_request` | Proposes or records an Architectural Decision Record (ADR) to establish project boundaries. |
 | `declare_release` | Registers a milestone release with Git commit metadata. |
