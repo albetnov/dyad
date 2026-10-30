@@ -20,6 +20,17 @@ type listTasksOutput struct {
 	Tasks []taskView `json:"tasks" jsonschema:"tasks in the current project"`
 }
 
+type getTaskExecutionBundleInput struct {
+	TaskID string `json:"task_id" jsonschema:"task identifier such as TSK-1"`
+}
+
+type executionBundleView struct {
+	Task     taskView   `json:"task" jsonschema:"the requested task with structured context"`
+	Parent   *taskView  `json:"parent,omitempty" jsonschema:"parent task, when present"`
+	Children []taskView `json:"children" jsonschema:"direct child tasks ordered by task ID"`
+	Markdown string     `json:"markdown" jsonschema:"prompt-ready Markdown rendering of the bundle"`
+}
+
 type claimTaskInput struct {
 	TaskID  string `json:"task_id" jsonschema:"task identifier such as TSK-1"`
 	AgentID string `json:"agent_id,omitempty" jsonschema:"self-reported agent label"`
@@ -27,18 +38,29 @@ type claimTaskInput struct {
 	Model   string `json:"model,omitempty" jsonschema:"self-reported model name"`
 }
 
+type acceptanceCriterionInput struct {
+	Text      string `json:"text" jsonschema:"acceptance criterion text"`
+	Satisfied bool   `json:"satisfied,omitempty" jsonschema:"whether the criterion is satisfied"`
+}
+
 type createTaskInput struct {
-	Title       string `json:"title" jsonschema:"task title"`
-	Description string `json:"description,omitempty" jsonschema:"task description"`
-	ParentID    string `json:"parent_id,omitempty" jsonschema:"optional parent task identifier such as TSK-1"`
+	Title              string                     `json:"title" jsonschema:"task title"`
+	Description        string                     `json:"description,omitempty" jsonschema:"task description"`
+	ParentID           string                     `json:"parent_id,omitempty" jsonschema:"optional parent task identifier such as TSK-1"`
+	PathScopes         []string                   `json:"path_scopes,omitempty" jsonschema:"relative path scopes or globs"`
+	AcceptanceCriteria []acceptanceCriterionInput `json:"acceptance_criteria,omitempty" jsonschema:"structured acceptance criteria"`
 }
 
 type updateTaskInput struct {
-	TaskID      string  `json:"task_id" jsonschema:"task identifier such as TSK-1"`
-	Title       *string `json:"title,omitempty" jsonschema:"new task title"`
-	Description *string `json:"description,omitempty" jsonschema:"new task description; empty string clears it"`
-	ParentID    *string `json:"parent_id,omitempty" jsonschema:"new parent task identifier; empty string clears the parent"`
-	ClearParent bool    `json:"clear_parent,omitempty" jsonschema:"clear the parent task; cannot be combined with a non-empty parent_id"`
+	TaskID                  string                      `json:"task_id" jsonschema:"task identifier such as TSK-1"`
+	Title                   *string                     `json:"title,omitempty" jsonschema:"new task title"`
+	Description             *string                     `json:"description,omitempty" jsonschema:"new task description; empty string clears it"`
+	ParentID                *string                     `json:"parent_id,omitempty" jsonschema:"new parent task identifier; empty string clears the parent"`
+	PathScopes              *[]string                   `json:"path_scopes,omitempty" jsonschema:"replacement relative path scopes or globs"`
+	AcceptanceCriteria      *[]acceptanceCriterionInput `json:"acceptance_criteria,omitempty" jsonschema:"replacement acceptance criteria"`
+	ClearParent             bool                        `json:"clear_parent,omitempty" jsonschema:"clear the parent task; cannot be combined with a non-empty parent_id"`
+	ClearPathScopes         bool                        `json:"clear_path_scopes,omitempty" jsonschema:"clear all path scopes; cannot be combined with path_scopes"`
+	ClearAcceptanceCriteria bool                        `json:"clear_acceptance_criteria,omitempty" jsonschema:"clear all acceptance criteria; cannot be combined with acceptance_criteria"`
 }
 
 type updateTaskStatusInput struct {
@@ -80,21 +102,28 @@ type bulkTasksOutput struct {
 	Results []bulkTaskResult `json:"results" jsonschema:"one result per input item"`
 }
 
+type acceptanceCriterionView struct {
+	Text      string `json:"text" jsonschema:"acceptance criterion text"`
+	Satisfied bool   `json:"satisfied" jsonschema:"whether the criterion is satisfied"`
+}
+
 type taskView struct {
-	ID               string `json:"id" jsonschema:"task identifier"`
-	ProjectID        string `json:"project_id" jsonschema:"project identifier"`
-	ParentID         string `json:"parent_id,omitempty" jsonschema:"parent task identifier"`
-	Title            string `json:"title" jsonschema:"task title"`
-	Description      string `json:"description,omitempty" jsonschema:"task description"`
-	Status           string `json:"status" jsonschema:"task status"`
-	ClaimedBy        string `json:"claimed_by,omitempty" jsonschema:"self-reported claimant label"`
-	ClaimedByHarness string `json:"claimed_by_harness,omitempty" jsonschema:"self-reported harness"`
-	ClaimedByModel   string `json:"claimed_by_model,omitempty" jsonschema:"self-reported model"`
-	ClaimedBySession string `json:"claimed_by_session,omitempty" jsonschema:"session identifier for audit metadata"`
-	ClaimedAt        string `json:"claimed_at,omitempty" jsonschema:"claim timestamp"`
-	LastSummary      string `json:"last_summary,omitempty" jsonschema:"last status update summary"`
-	CreatedAt        string `json:"created_at" jsonschema:"creation timestamp"`
-	UpdatedAt        string `json:"updated_at" jsonschema:"last update timestamp"`
+	ID                 string                    `json:"id" jsonschema:"task identifier"`
+	ProjectID          string                    `json:"project_id" jsonschema:"project identifier"`
+	ParentID           string                    `json:"parent_id,omitempty" jsonschema:"parent task identifier"`
+	Title              string                    `json:"title" jsonschema:"task title"`
+	Description        string                    `json:"description,omitempty" jsonschema:"task description"`
+	PathScopes         []string                  `json:"path_scopes" jsonschema:"relative path scopes or globs"`
+	AcceptanceCriteria []acceptanceCriterionView `json:"acceptance_criteria" jsonschema:"structured acceptance criteria"`
+	Status             string                    `json:"status" jsonschema:"task status"`
+	ClaimedBy          string                    `json:"claimed_by,omitempty" jsonschema:"self-reported claimant label"`
+	ClaimedByHarness   string                    `json:"claimed_by_harness,omitempty" jsonschema:"self-reported harness"`
+	ClaimedByModel     string                    `json:"claimed_by_model,omitempty" jsonschema:"self-reported model"`
+	ClaimedBySession   string                    `json:"claimed_by_session,omitempty" jsonschema:"session identifier for audit metadata"`
+	ClaimedAt          string                    `json:"claimed_at,omitempty" jsonschema:"claim timestamp"`
+	LastSummary        string                    `json:"last_summary,omitempty" jsonschema:"last status update summary"`
+	CreatedAt          string                    `json:"created_at" jsonschema:"creation timestamp"`
+	UpdatedAt          string                    `json:"updated_at" jsonschema:"last update timestamp"`
 }
 
 func (s *Server) createTask(ctx context.Context, _ *mcpgo.CallToolRequest, input createTaskInput) (*mcpgo.CallToolResult, taskView, error) {
@@ -108,15 +137,28 @@ func (s *Server) createTask(ctx context.Context, _ *mcpgo.CallToolRequest, input
 	}
 
 	created, err := s.tasks.Add(ctx, task.AddInput{
-		ProjectID:   s.projectID,
-		ParentID:    parentID,
-		Title:       input.Title,
-		Description: input.Description,
+		ProjectID:          s.projectID,
+		ParentID:           parentID,
+		Title:              input.Title,
+		Description:        input.Description,
+		PathScopes:         input.PathScopes,
+		AcceptanceCriteria: acceptanceCriteriaFromInput(input.AcceptanceCriteria),
 	})
 	if err != nil {
 		return nil, taskView{}, toolError(err)
 	}
 	return nil, newTaskView(created), nil
+}
+
+func acceptanceCriteriaFromInput(values []acceptanceCriterionInput) []task.AcceptanceCriterion {
+	criteria := make([]task.AcceptanceCriterion, 0, len(values))
+	for _, value := range values {
+		criteria = append(criteria, task.AcceptanceCriterion{
+			Text:      value.Text,
+			Satisfied: value.Satisfied,
+		})
+	}
+	return criteria
 }
 
 func (s *Server) updateTask(ctx context.Context, _ *mcpgo.CallToolRequest, input updateTaskInput) (*mcpgo.CallToolResult, taskView, error) {
@@ -142,6 +184,7 @@ func updateInfoInput(input updateTaskInput) (task.UpdateInfoInput, error) {
 		TaskID:      taskID,
 		Title:       input.Title,
 		Description: input.Description,
+		PathScopes:  input.PathScopes,
 		ClearParent: input.ClearParent,
 	}
 	if input.ParentID != nil {
@@ -157,6 +200,24 @@ func updateInfoInput(input updateTaskInput) (task.UpdateInfoInput, error) {
 			}
 			update.ParentID = &parsed
 		}
+	}
+	if input.ClearPathScopes {
+		if input.PathScopes != nil {
+			return task.UpdateInfoInput{}, fmt.Errorf("%w: path scopes and clear path scopes are mutually exclusive", core.ErrInvalidInput)
+		}
+		empty := []string{}
+		update.PathScopes = &empty
+	}
+	if input.AcceptanceCriteria != nil {
+		criteria := acceptanceCriteriaFromInput(*input.AcceptanceCriteria)
+		update.AcceptanceCriteria = &criteria
+	}
+	if input.ClearAcceptanceCriteria {
+		if input.AcceptanceCriteria != nil {
+			return task.UpdateInfoInput{}, fmt.Errorf("%w: acceptance criteria and clear acceptance criteria are mutually exclusive", core.ErrInvalidInput)
+		}
+		empty := []task.AcceptanceCriterion{}
+		update.AcceptanceCriteria = &empty
 	}
 	return update, nil
 }
@@ -193,10 +254,12 @@ func (s *Server) createTasks(ctx context.Context, _ *mcpgo.CallToolRequest, inpu
 		}
 
 		created, err := s.tasks.Add(ctx, task.AddInput{
-			ProjectID:   s.projectID,
-			ParentID:    parentID,
-			Title:       item.Title,
-			Description: item.Description,
+			ProjectID:          s.projectID,
+			ParentID:           parentID,
+			Title:              item.Title,
+			Description:        item.Description,
+			PathScopes:         item.PathScopes,
+			AcceptanceCriteria: acceptanceCriteriaFromInput(item.AcceptanceCriteria),
 		})
 		if err != nil {
 			results[index].Error = toolError(err).Error()
@@ -290,6 +353,26 @@ func (s *Server) listTasks(ctx context.Context, _ *mcpgo.CallToolRequest, input 
 	return nil, listTasksOutput{Tasks: views}, nil
 }
 
+func (s *Server) getTaskExecutionBundle(ctx context.Context, _ *mcpgo.CallToolRequest, input getTaskExecutionBundleInput) (*mcpgo.CallToolResult, executionBundleView, error) {
+	taskID, err := core.ParseTaskID(input.TaskID)
+	if err != nil {
+		return nil, executionBundleView{}, toolError(err)
+	}
+
+	bundle, err := s.tasks.Bundle(ctx, taskID)
+	if err != nil {
+		return nil, executionBundleView{}, toolError(err)
+	}
+
+	view := newExecutionBundleView(bundle)
+	result := &mcpgo.CallToolResult{
+		Content: []mcpgo.Content{
+			&mcpgo.TextContent{Text: view.Markdown},
+		},
+	}
+	return result, view, nil
+}
+
 func (s *Server) claimTask(ctx context.Context, req *mcpgo.CallToolRequest, input claimTaskInput) (*mcpgo.CallToolResult, taskView, error) {
 	taskID, err := core.ParseTaskID(input.TaskID)
 	if err != nil {
@@ -340,20 +423,48 @@ func (s *Server) updateTaskStatus(ctx context.Context, _ *mcpgo.CallToolRequest,
 	return nil, newTaskView(updated), nil
 }
 
+func newExecutionBundleView(bundle task.ExecutionBundle) executionBundleView {
+	children := make([]taskView, 0, len(bundle.Children))
+	for _, child := range bundle.Children {
+		children = append(children, newTaskView(child))
+	}
+
+	view := executionBundleView{
+		Task:     newTaskView(bundle.Task),
+		Children: children,
+		Markdown: bundle.Markdown(),
+	}
+	if bundle.Parent != nil {
+		parent := newTaskView(*bundle.Parent)
+		view.Parent = &parent
+	}
+	return view
+}
+
 func newTaskView(t task.Task) taskView {
+	criteria := make([]acceptanceCriterionView, 0, len(t.AcceptanceCriteria))
+	for _, criterion := range t.AcceptanceCriteria {
+		criteria = append(criteria, acceptanceCriterionView{
+			Text:      criterion.Text,
+			Satisfied: criterion.Satisfied,
+		})
+	}
+
 	view := taskView{
-		ID:               t.ID.String(),
-		ProjectID:        t.ProjectID.String(),
-		Title:            t.Title,
-		Description:      t.Description,
-		Status:           t.Status.String(),
-		ClaimedBy:        stringValue(t.ClaimedBy),
-		ClaimedByHarness: stringValue(t.ClaimedByHarness),
-		ClaimedByModel:   stringValue(t.ClaimedByModel),
-		ClaimedBySession: stringValue(t.ClaimedBySession),
-		LastSummary:      t.LastSummary,
-		CreatedAt:        t.CreatedAt.UTC().Format(time.RFC3339Nano),
-		UpdatedAt:        t.UpdatedAt.UTC().Format(time.RFC3339Nano),
+		ID:                 t.ID.String(),
+		ProjectID:          t.ProjectID.String(),
+		Title:              t.Title,
+		Description:        t.Description,
+		PathScopes:         append([]string{}, t.PathScopes...),
+		AcceptanceCriteria: criteria,
+		Status:             t.Status.String(),
+		ClaimedBy:          stringValue(t.ClaimedBy),
+		ClaimedByHarness:   stringValue(t.ClaimedByHarness),
+		ClaimedByModel:     stringValue(t.ClaimedByModel),
+		ClaimedBySession:   stringValue(t.ClaimedBySession),
+		LastSummary:        t.LastSummary,
+		CreatedAt:          t.CreatedAt.UTC().Format(time.RFC3339Nano),
+		UpdatedAt:          t.UpdatedAt.UTC().Format(time.RFC3339Nano),
 	}
 	if t.ParentID != nil {
 		view.ParentID = t.ParentID.String()

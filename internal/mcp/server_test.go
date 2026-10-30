@@ -120,6 +120,7 @@ func TestServerListsTools(t *testing.T) {
 	for _, name := range []string{
 		"create_task", "create_tasks",
 		"list_tasks",
+		"get_task_execution_bundle",
 		"claim_task",
 		"update_task", "update_tasks",
 		"update_task_status",
@@ -306,13 +307,171 @@ func TestTaskManagementTools(t *testing.T) {
 	}
 }
 
+func TestStructuredTaskContextTools(t *testing.T) {
+	server, _ := newTestServer(t)
+	session := connectTestClient(t, server)
+
+	created := callTool[taskView](t, session, "create_task", map[string]any{
+		"title":       "Structured context",
+		"path_scopes": []string{"src/**", "tests/*.go"},
+		"acceptance_criteria": []map[string]any{
+			{"text": "Tests pass"},
+			{"text": "Docs updated", "satisfied": true},
+		},
+	})
+	if len(created.PathScopes) != 2 || created.PathScopes[0] != "src/**" || created.PathScopes[1] != "tests/*.go" {
+		t.Fatalf("create path_scopes = %v", created.PathScopes)
+	}
+	if len(created.AcceptanceCriteria) != 2 ||
+		created.AcceptanceCriteria[0].Text != "Tests pass" ||
+		created.AcceptanceCriteria[0].Satisfied ||
+		!created.AcceptanceCriteria[1].Satisfied {
+		t.Fatalf("create acceptance_criteria = %+v", created.AcceptanceCriteria)
+	}
+
+	updated := callTool[taskView](t, session, "update_task", map[string]any{
+		"task_id":     created.ID,
+		"path_scopes": []string{"docs/**"},
+		"acceptance_criteria": []map[string]any{
+			{"text": "New criterion", "satisfied": true},
+		},
+	})
+	if len(updated.PathScopes) != 1 || updated.PathScopes[0] != "docs/**" {
+		t.Fatalf("update path_scopes = %v", updated.PathScopes)
+	}
+	if len(updated.AcceptanceCriteria) != 1 ||
+		updated.AcceptanceCriteria[0].Text != "New criterion" ||
+		!updated.AcceptanceCriteria[0].Satisfied {
+		t.Fatalf("update acceptance_criteria = %+v", updated.AcceptanceCriteria)
+	}
+
+	cleared := callTool[taskView](t, session, "update_task", map[string]any{
+		"task_id":                   created.ID,
+		"clear_path_scopes":         true,
+		"clear_acceptance_criteria": true,
+	})
+	if len(cleared.PathScopes) != 0 || len(cleared.AcceptanceCriteria) != 0 {
+		t.Fatalf("cleared structured context = %+v", cleared)
+	}
+
+	result, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
+		Name: "update_task",
+		Arguments: map[string]any{
+			"task_id":     created.ID,
+			"path_scopes": []string{"/absolute"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CallTool() protocol error = %v", err)
+	}
+	if !result.IsError {
+		t.Fatal("update_task invalid path scope IsError = false, want true")
+	}
+	if !strings.Contains(toolText(t, result), "invalid input") {
+		t.Fatalf("tool error = %q, want invalid input", toolText(t, result))
+	}
+}
+
+func TestTaskExecutionBundleTool(t *testing.T) {
+	server, service := newTestServer(t)
+	parent, err := service.Add(context.Background(), task.AddInput{
+		ProjectID: 1,
+		Title:     "Parent",
+	})
+	if err != nil {
+		t.Fatalf("Add(parent) error = %v", err)
+	}
+	child, err := service.Add(context.Background(), task.AddInput{
+		ProjectID:          1,
+		ParentID:           &parent.ID,
+		Title:              "Child",
+		Description:        "Child details",
+		PathScopes:         []string{"src/**"},
+		AcceptanceCriteria: []task.AcceptanceCriterion{{Text: "Tests pass"}},
+	})
+	if err != nil {
+		t.Fatalf("Add(child) error = %v", err)
+	}
+	if _, err := service.Claim(context.Background(), task.ClaimInput{
+		TaskID: child.ID,
+		Agent:  task.AgentInfo{Label: "agent-a", Harness: "OpenCode"},
+	}); err != nil {
+		t.Fatalf("Claim() error = %v", err)
+	}
+
+	session := connectTestClient(t, server)
+	result, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
+		Name:      "get_task_execution_bundle",
+		Arguments: map[string]any{"task_id": child.ID.String()},
+	})
+	if err != nil {
+		t.Fatalf("CallTool() protocol error = %v", err)
+	}
+	if result.IsError {
+		t.Fatalf("get_task_execution_bundle tool error = %s", toolText(t, result))
+	}
+
+	data, err := json.Marshal(result.StructuredContent)
+	if err != nil {
+		t.Fatalf("marshal structured content: %v", err)
+	}
+	var bundle executionBundleView
+	if err := json.Unmarshal(data, &bundle); err != nil {
+		t.Fatalf("unmarshal structured content %s: %v", data, err)
+	}
+	if bundle.Task.ID != child.ID.String() {
+		t.Fatalf("bundle task = %+v", bundle.Task)
+	}
+	if bundle.Parent == nil || bundle.Parent.ID != parent.ID.String() {
+		t.Fatalf("bundle parent = %+v", bundle.Parent)
+	}
+	if len(bundle.Children) != 0 {
+		t.Fatalf("bundle children = %+v, want empty", bundle.Children)
+	}
+	if len(bundle.Task.PathScopes) != 1 || bundle.Task.PathScopes[0] != "src/**" {
+		t.Fatalf("bundle path scopes = %v", bundle.Task.PathScopes)
+	}
+	if len(bundle.Task.AcceptanceCriteria) != 1 || bundle.Task.AcceptanceCriteria[0].Text != "Tests pass" {
+		t.Fatalf("bundle acceptance criteria = %+v", bundle.Task.AcceptanceCriteria)
+	}
+	if bundle.Task.ClaimedBy != "agent-a" {
+		t.Fatalf("bundle claimed_by = %q", bundle.Task.ClaimedBy)
+	}
+	text := toolText(t, result)
+	if !strings.Contains(text, "# "+child.ID.String()) ||
+		!strings.Contains(text, "src/**") ||
+		!strings.Contains(text, "[self-reported]") {
+		t.Fatalf("bundle markdown = %q", text)
+	}
+
+	missing, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
+		Name:      "get_task_execution_bundle",
+		Arguments: map[string]any{"task_id": "TSK-99"},
+	})
+	if err != nil {
+		t.Fatalf("CallTool(missing) protocol error = %v", err)
+	}
+	if !missing.IsError {
+		t.Fatal("get_task_execution_bundle missing IsError = false, want true")
+	}
+	if !strings.Contains(toolText(t, missing), "not found") {
+		t.Fatalf("missing bundle error = %q, want not found", toolText(t, missing))
+	}
+}
+
 func TestBulkTaskTools(t *testing.T) {
 	server, _ := newTestServer(t)
 	session := connectTestClient(t, server)
 
 	created := callTool[bulkTasksOutput](t, session, "create_tasks", map[string]any{
 		"tasks": []map[string]any{
-			{"title": "Bulk one"},
+			{
+				"title":       "Bulk one",
+				"path_scopes": []string{"src/**"},
+				"acceptance_criteria": []map[string]any{
+					{"text": "Tests pass"},
+				},
+			},
 			{"title": "Bulk two", "description": "second"},
 		},
 	})
@@ -325,10 +484,23 @@ func TestBulkTaskTools(t *testing.T) {
 	if created.Results[0].ID != "TSK-1" || created.Results[1].ID != "TSK-2" {
 		t.Fatalf("create_tasks ids = %+v", created.Results)
 	}
+	if len(created.Results[0].Task.PathScopes) != 1 || created.Results[0].Task.PathScopes[0] != "src/**" {
+		t.Fatalf("create_tasks path scopes = %+v", created.Results[0].Task)
+	}
+	if len(created.Results[0].Task.AcceptanceCriteria) != 1 {
+		t.Fatalf("create_tasks acceptance criteria = %+v", created.Results[0].Task)
+	}
 
 	updated := callTool[bulkTasksOutput](t, session, "update_tasks", map[string]any{
 		"updates": []map[string]any{
-			{"task_id": "TSK-1", "title": "Renamed one"},
+			{
+				"task_id":     "TSK-1",
+				"title":       "Renamed one",
+				"path_scopes": []string{"docs/**"},
+				"acceptance_criteria": []map[string]any{
+					{"text": "Bulk criterion", "satisfied": true},
+				},
+			},
 			{"task_id": "TSK-2", "description": "updated second"},
 		},
 	})
@@ -337,6 +509,12 @@ func TestBulkTaskTools(t *testing.T) {
 	}
 	if updated.Results[0].Task.Title != "Renamed one" {
 		t.Fatalf("first update = %+v", updated.Results[0].Task)
+	}
+	if len(updated.Results[0].Task.PathScopes) != 1 || updated.Results[0].Task.PathScopes[0] != "docs/**" {
+		t.Fatalf("first update path scopes = %+v", updated.Results[0].Task)
+	}
+	if len(updated.Results[0].Task.AcceptanceCriteria) != 1 || !updated.Results[0].Task.AcceptanceCriteria[0].Satisfied {
+		t.Fatalf("first update acceptance criteria = %+v", updated.Results[0].Task)
 	}
 	if updated.Results[1].Task.Description != "updated second" {
 		t.Fatalf("second update = %+v", updated.Results[1].Task)

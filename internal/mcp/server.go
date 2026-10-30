@@ -18,7 +18,8 @@ const serverInstructions = `Dyad is a local project task ledger.
 Claim metadata is self-reported and advisory. It never blocks an update.
 Use task IDs such as TSK-1. Use create_task, update_task, update_task_status,
 and delete_task for one task, or create_tasks, update_tasks, and delete_tasks
-for batches with per-item results.`
+for batches with per-item results. Use get_task_execution_bundle for prompt-ready
+task context including parent and child tasks.`
 
 // Server is Dyad's MCP adapter.
 type Server struct {
@@ -61,6 +62,11 @@ func New(projectID core.ProjectID, tasks *task.Service, logger *slog.Logger) *Se
 		Name:        "list_tasks",
 		Description: "List tasks in the current Dyad project. Optionally filter by status.",
 	}, s.listTasks)
+
+	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+		Name:        "get_task_execution_bundle",
+		Description: "Return a prompt-ready execution bundle for a task, including metadata, path scopes, acceptance criteria, claim data, parent, and direct children.",
+	}, s.getTaskExecutionBundle)
 
 	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
 		Name:        "claim_task",
