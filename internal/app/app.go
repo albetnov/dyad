@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -20,10 +21,12 @@ import (
 
 // App is the composition root for the Dyad binary.
 type App struct {
-	paths  config.Paths
-	clock  core.Clock
-	out    io.Writer
-	errOut io.Writer
+	paths      config.Paths
+	clock      core.Clock
+	in         io.Reader
+	out        io.Writer
+	errOut     io.Writer
+	executable func() (string, error)
 }
 
 // New constructs the application without opening the database.
@@ -41,10 +44,12 @@ func New(out, errOut io.Writer) (*App, error) {
 	}
 
 	return &App{
-		paths:  paths,
-		clock:  core.SystemClock{},
-		out:    out,
-		errOut: errOut,
+		paths:      paths,
+		clock:      core.SystemClock{},
+		in:         os.Stdin,
+		out:        out,
+		errOut:     errOut,
+		executable: os.Executable,
 	}, nil
 }
 
@@ -59,10 +64,13 @@ func (a *App) Run(ctx context.Context, args []string) error {
 			UpdateStatus: a.updateTaskStatus,
 			UpdateInfo:   a.updateTaskInfo,
 			Delete:       a.deleteTask,
+			Bundle:       a.taskBundle,
 		},
-		MCP: a.runMCP,
-		Out: a.out,
-		Err: a.errOut,
+		MCP:       a.runMCP,
+		Uninstall: a.uninstall,
+		In:        a.in,
+		Out:       a.out,
+		Err:       a.errOut,
 	})
 	root.SetArgs(args)
 	return root.ExecuteContext(ctx)
@@ -143,6 +151,40 @@ func (a *App) deleteTask(ctx context.Context, id core.TaskID) error {
 
 	service := task.NewService(sqlite.NewTaskRepository(db.Gorm), a.clock)
 	return service.Delete(ctx, id)
+}
+
+func (a *App) taskBundle(ctx context.Context, id core.TaskID) (task.ExecutionBundle, error) {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return task.ExecutionBundle{}, err
+	}
+	defer db.Close()
+
+	service := task.NewService(sqlite.NewTaskRepository(db.Gorm), a.clock)
+	return service.Bundle(ctx, id)
+}
+
+func (a *App) uninstall(ctx context.Context, options cli.UninstallOptions) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	if options.RemoveBinary {
+		executable, err := a.executable()
+		if err != nil {
+			return fmt.Errorf("resolve executable: %w", err)
+		}
+		if err := os.Remove(executable); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("remove binary %s: %w", executable, err)
+		}
+	}
+
+	if options.ClearConfig {
+		if err := os.RemoveAll(a.paths.ConfigDir); err != nil {
+			return fmt.Errorf("remove config directory %s: %w", a.paths.ConfigDir, err)
+		}
+	}
+	return nil
 }
 
 func (a *App) runMCP(ctx context.Context) error {

@@ -16,11 +16,16 @@ import (
 )
 
 type taskJSON struct {
-	ID               string `json:"id"`
-	ProjectID        string `json:"project_id"`
-	ParentID         string `json:"parent_id"`
-	Title            string `json:"title"`
-	Description      string `json:"description"`
+	ID                 string   `json:"id"`
+	ProjectID          string   `json:"project_id"`
+	ParentID           string   `json:"parent_id"`
+	Title              string   `json:"title"`
+	Description        string   `json:"description"`
+	PathScopes         []string `json:"path_scopes"`
+	AcceptanceCriteria []struct {
+		Text      string `json:"text"`
+		Satisfied bool   `json:"satisfied"`
+	} `json:"acceptance_criteria"`
 	Status           string `json:"status"`
 	ClaimedBy        string `json:"claimed_by"`
 	ClaimedByHarness string `json:"claimed_by_harness"`
@@ -100,13 +105,20 @@ func TestRunTaskLifecycleEndToEnd(t *testing.T) {
 
 	run("register")
 
-	addOut := run("task", "add", "Implement ledger", "--description", "Details", "--json")
+	addOut := run("task", "add", "Implement ledger", "--description", "Details",
+		"--path-scope", "src/**", "--acceptance", "Tests pass", "--json")
 	var created taskJSON
 	if err := json.Unmarshal([]byte(addOut), &created); err != nil {
 		t.Fatalf("decode add output %q: %v", addOut, err)
 	}
 	if created.ID != "TSK-1" || created.Status != "unassigned" || created.Title != "Implement ledger" {
 		t.Fatalf("created task = %+v", created)
+	}
+	if len(created.PathScopes) != 1 || created.PathScopes[0] != "src/**" {
+		t.Fatalf("created path scopes = %v", created.PathScopes)
+	}
+	if len(created.AcceptanceCriteria) != 1 || created.AcceptanceCriteria[0].Text != "Tests pass" {
+		t.Fatalf("created acceptance criteria = %+v", created.AcceptanceCriteria)
 	}
 
 	listOut := run("task", "list", "--json")
@@ -148,7 +160,8 @@ func TestRunTaskLifecycleEndToEnd(t *testing.T) {
 		t.Fatalf("filtered tasks = %+v", filtered)
 	}
 
-	editOut := run("task", "edit", created.ID, "--title", "Renamed ledger", "--description", "Updated details", "--json")
+	editOut := run("task", "edit", created.ID, "--title", "Renamed ledger", "--description", "Updated details",
+		"--path-scope", "docs/**", "--acceptance", "Docs updated", "--json")
 	var editedInfo taskJSON
 	if err := json.Unmarshal([]byte(editOut), &editedInfo); err != nil {
 		t.Fatalf("decode edit output %q: %v", editOut, err)
@@ -156,8 +169,34 @@ func TestRunTaskLifecycleEndToEnd(t *testing.T) {
 	if editedInfo.Title != "Renamed ledger" || editedInfo.Description != "Updated details" {
 		t.Fatalf("edited task = %+v", editedInfo)
 	}
+	if len(editedInfo.PathScopes) != 1 || editedInfo.PathScopes[0] != "docs/**" {
+		t.Fatalf("edited path scopes = %v", editedInfo.PathScopes)
+	}
+	if len(editedInfo.AcceptanceCriteria) != 1 || editedInfo.AcceptanceCriteria[0].Text != "Docs updated" {
+		t.Fatalf("edited acceptance criteria = %+v", editedInfo.AcceptanceCriteria)
+	}
 	if editedInfo.Status != "awaiting_review" || editedInfo.LastSummary != "ready" {
 		t.Fatalf("edit changed lifecycle data = %+v", editedInfo)
+	}
+
+	bundleOut := run("task", "bundle", created.ID, "--json")
+	var bundle struct {
+		Task     taskJSON   `json:"task"`
+		Parent   *taskJSON  `json:"parent"`
+		Children []taskJSON `json:"children"`
+		Markdown string     `json:"markdown"`
+	}
+	if err := json.Unmarshal([]byte(bundleOut), &bundle); err != nil {
+		t.Fatalf("decode bundle output %q: %v", bundleOut, err)
+	}
+	if bundle.Task.ID != created.ID || len(bundle.Task.PathScopes) != 1 || bundle.Task.PathScopes[0] != "docs/**" {
+		t.Fatalf("bundle task = %+v", bundle.Task)
+	}
+	if bundle.Parent != nil || len(bundle.Children) != 0 {
+		t.Fatalf("bundle hierarchy = parent %+v children %+v", bundle.Parent, bundle.Children)
+	}
+	if !strings.Contains(bundle.Markdown, "docs/**") || !strings.Contains(bundle.Markdown, "Renamed ledger") {
+		t.Fatalf("bundle markdown = %q", bundle.Markdown)
 	}
 
 	deleteOut := run("task", "delete", created.ID, "--json")
@@ -367,6 +406,7 @@ func TestRunMCPWiring(t *testing.T) {
 	for _, name := range []string{
 		"create_task", "create_tasks",
 		"list_tasks",
+		"get_task_execution_bundle",
 		"claim_task",
 		"update_task", "update_tasks",
 		"update_task_status",
@@ -404,6 +444,17 @@ func TestRunMCPWiring(t *testing.T) {
 	}
 	if update.IsError {
 		t.Fatalf("update_task_status() tool error = %v", update.Content)
+	}
+
+	bundle, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
+		Name:      "get_task_execution_bundle",
+		Arguments: map[string]any{"task_id": "TSK-1"},
+	})
+	if err != nil {
+		t.Fatalf("get_task_execution_bundle() error = %v", err)
+	}
+	if bundle.IsError {
+		t.Fatalf("get_task_execution_bundle() tool error = %v", bundle.Content)
 	}
 
 	create, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
@@ -455,6 +506,85 @@ func TestRunMCPWiring(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("MCP server did not stop after client disconnect")
+	}
+}
+
+func TestUninstallRemovesBinaryAndConfig(t *testing.T) {
+	configRoot := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", configRoot)
+
+	configDir := filepath.Join(configRoot, "dyad")
+	if err := os.MkdirAll(filepath.Join(configDir, "attachments"), 0o700); err != nil {
+		t.Fatalf("create config directory: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(configDir, "dyad.db"), []byte("database"), 0o600); err != nil {
+		t.Fatalf("write database: %v", err)
+	}
+
+	binary := filepath.Join(t.TempDir(), "dyad")
+	if err := os.WriteFile(binary, []byte("binary"), 0o700); err != nil {
+		t.Fatalf("write binary: %v", err)
+	}
+
+	var out, errOut bytes.Buffer
+	application, err := New(&out, &errOut)
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	application.in = strings.NewReader("y\ny\n")
+	application.executable = func() (string, error) { return binary, nil }
+
+	if err := application.Run(context.Background(), []string{"--uninstall"}); err != nil {
+		t.Fatalf("Run() error = %v, stderr = %q", err, errOut.String())
+	}
+	if !strings.Contains(out.String(), "Dyad uninstalled.") {
+		t.Fatalf("stdout = %q", out.String())
+	}
+	if _, err := os.Stat(configDir); !os.IsNotExist(err) {
+		t.Fatalf("config directory still exists: %v", err)
+	}
+	if _, err := os.Stat(binary); !os.IsNotExist(err) {
+		t.Fatalf("binary still exists: %v", err)
+	}
+}
+
+func TestUninstallRetainsConfigWhenDeclined(t *testing.T) {
+	configRoot := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", configRoot)
+
+	configDir := filepath.Join(configRoot, "dyad")
+	if err := os.MkdirAll(configDir, 0o700); err != nil {
+		t.Fatalf("create config directory: %v", err)
+	}
+	database := filepath.Join(configDir, "dyad.db")
+	if err := os.WriteFile(database, []byte("database"), 0o600); err != nil {
+		t.Fatalf("write database: %v", err)
+	}
+
+	binary := filepath.Join(t.TempDir(), "dyad")
+	if err := os.WriteFile(binary, []byte("binary"), 0o700); err != nil {
+		t.Fatalf("write binary: %v", err)
+	}
+
+	var out, errOut bytes.Buffer
+	application, err := New(&out, &errOut)
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	application.in = strings.NewReader("y\nn\n")
+	application.executable = func() (string, error) { return binary, nil }
+
+	if err := application.Run(context.Background(), []string{"--uninstall"}); err != nil {
+		t.Fatalf("Run() error = %v, stderr = %q", err, errOut.String())
+	}
+	if !strings.Contains(out.String(), "config retained") {
+		t.Fatalf("stdout = %q", out.String())
+	}
+	if _, err := os.Stat(database); err != nil {
+		t.Fatalf("database was removed: %v", err)
+	}
+	if _, err := os.Stat(binary); !os.IsNotExist(err) {
+		t.Fatalf("binary still exists: %v", err)
 	}
 }
 
