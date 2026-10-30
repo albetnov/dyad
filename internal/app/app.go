@@ -57,6 +57,8 @@ func (a *App) Run(ctx context.Context, args []string) error {
 			List:         a.listTasks,
 			Claim:        a.claimTask,
 			UpdateStatus: a.updateTaskStatus,
+			UpdateInfo:   a.updateTaskInfo,
+			Delete:       a.deleteTask,
 		},
 		MCP: a.runMCP,
 		Out: a.out,
@@ -119,6 +121,28 @@ func (a *App) updateTaskStatus(ctx context.Context, input task.UpdateStatusInput
 
 	service := task.NewService(sqlite.NewTaskRepository(db.Gorm), a.clock)
 	return service.UpdateStatus(ctx, input)
+}
+
+func (a *App) updateTaskInfo(ctx context.Context, input task.UpdateInfoInput) (task.Task, error) {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return task.Task{}, err
+	}
+	defer db.Close()
+
+	service := task.NewService(sqlite.NewTaskRepository(db.Gorm), a.clock)
+	return service.UpdateInfo(ctx, input)
+}
+
+func (a *App) deleteTask(ctx context.Context, id core.TaskID) error {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+
+	service := task.NewService(sqlite.NewTaskRepository(db.Gorm), a.clock)
+	return service.Delete(ctx, id)
 }
 
 func (a *App) runMCP(ctx context.Context) error {

@@ -16,6 +16,14 @@ type AgentInfo struct {
 	SessionID string
 }
 
+// InfoUpdate describes editable task metadata. Nil fields are unchanged.
+type InfoUpdate struct {
+	Title       *string
+	Description *string
+	ParentID    *core.TaskID
+	ClearParent bool
+}
+
 // Repository persists tasks.
 type Repository interface {
 	Create(ctx context.Context, task Task) (Task, error)
@@ -29,4 +37,14 @@ type Repository interface {
 	// UpdateStatus atomically applies a transition from the expected status.
 	// It returns a conflict if the task's status changed since it was read.
 	UpdateStatus(ctx context.Context, id core.TaskID, from Status, to Status, summary string, at time.Time) (Task, error)
+
+	// UpdateInfo applies metadata changes without touching status, claim
+	// metadata, or the last status summary.
+	UpdateInfo(ctx context.Context, id core.TaskID, update InfoUpdate, at time.Time) (Task, error)
+
+	// Delete removes a task by ID.
+	Delete(ctx context.Context, id core.TaskID) error
+
+	// HasChildren reports whether any task references id as its parent.
+	HasChildren(ctx context.Context, id core.TaskID) (bool, error)
 }

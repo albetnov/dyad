@@ -147,6 +147,39 @@ func TestRunTaskLifecycleEndToEnd(t *testing.T) {
 	if len(filtered) != 1 || filtered[0].ID != created.ID {
 		t.Fatalf("filtered tasks = %+v", filtered)
 	}
+
+	editOut := run("task", "edit", created.ID, "--title", "Renamed ledger", "--description", "Updated details", "--json")
+	var editedInfo taskJSON
+	if err := json.Unmarshal([]byte(editOut), &editedInfo); err != nil {
+		t.Fatalf("decode edit output %q: %v", editOut, err)
+	}
+	if editedInfo.Title != "Renamed ledger" || editedInfo.Description != "Updated details" {
+		t.Fatalf("edited task = %+v", editedInfo)
+	}
+	if editedInfo.Status != "awaiting_review" || editedInfo.LastSummary != "ready" {
+		t.Fatalf("edit changed lifecycle data = %+v", editedInfo)
+	}
+
+	deleteOut := run("task", "delete", created.ID, "--json")
+	var deleted struct {
+		ID      string `json:"id"`
+		Deleted bool   `json:"deleted"`
+	}
+	if err := json.Unmarshal([]byte(deleteOut), &deleted); err != nil {
+		t.Fatalf("decode delete output %q: %v", deleteOut, err)
+	}
+	if deleted.ID != created.ID || !deleted.Deleted {
+		t.Fatalf("deleted task = %+v", deleted)
+	}
+
+	listOut = run("task", "list", "--json")
+	listed = nil
+	if err := json.Unmarshal([]byte(listOut), &listed); err != nil {
+		t.Fatalf("decode final list output %q: %v", listOut, err)
+	}
+	if len(listed) != 0 {
+		t.Fatalf("tasks after delete = %+v, want empty", listed)
+	}
 }
 
 func TestTaskCommandsAllowCrossProjectAccess(t *testing.T) {
@@ -199,6 +232,27 @@ func TestTaskCommandsAllowCrossProjectAccess(t *testing.T) {
 	if updated.Status != "awaiting_review" {
 		t.Fatalf("cross-project update = %+v", updated)
 	}
+
+	editOut := runIn(repoB, "task", "edit", "TSK-1", "--title", "Edited from B", "--clear-parent", "--json")
+	var edited taskJSON
+	if err := json.Unmarshal([]byte(editOut), &edited); err != nil {
+		t.Fatalf("decode edit output %q: %v", editOut, err)
+	}
+	if edited.Title != "Edited from B" {
+		t.Fatalf("cross-project edit = %+v", edited)
+	}
+
+	deleteOut := runIn(repoB, "task", "delete", "TSK-1", "--json")
+	var deleted struct {
+		ID      string `json:"id"`
+		Deleted bool   `json:"deleted"`
+	}
+	if err := json.Unmarshal([]byte(deleteOut), &deleted); err != nil {
+		t.Fatalf("decode delete output %q: %v", deleteOut, err)
+	}
+	if !deleted.Deleted {
+		t.Fatalf("cross-project delete = %+v", deleted)
+	}
 }
 
 func TestRunMCPWiring(t *testing.T) {
@@ -246,7 +300,7 @@ func TestRunMCPWiring(t *testing.T) {
 	for _, tool := range tools.Tools {
 		names[tool.Name] = true
 	}
-	for _, name := range []string{"list_tasks", "claim_task", "update_task_status"} {
+	for _, name := range []string{"create_task", "list_tasks", "claim_task", "update_task", "update_task_status", "delete_task"} {
 		if !names[name] {
 			t.Fatalf("tool %q not registered", name)
 		}
@@ -279,6 +333,45 @@ func TestRunMCPWiring(t *testing.T) {
 	}
 	if update.IsError {
 		t.Fatalf("update_task_status() tool error = %v", update.Content)
+	}
+
+	create, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
+		Name: "create_task",
+		Arguments: map[string]any{
+			"title":       "MCP-created",
+			"description": "Created through app wiring",
+		},
+	})
+	if err != nil {
+		t.Fatalf("create_task() error = %v", err)
+	}
+	if create.IsError {
+		t.Fatalf("create_task() tool error = %v", create.Content)
+	}
+
+	edit, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
+		Name: "update_task",
+		Arguments: map[string]any{
+			"task_id": "TSK-2",
+			"title":   "MCP-renamed",
+		},
+	})
+	if err != nil {
+		t.Fatalf("update_task() error = %v", err)
+	}
+	if edit.IsError {
+		t.Fatalf("update_task() tool error = %v", edit.Content)
+	}
+
+	remove, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
+		Name:      "delete_task",
+		Arguments: map[string]any{"task_id": "TSK-2"},
+	})
+	if err != nil {
+		t.Fatalf("delete_task() error = %v", err)
+	}
+	if remove.IsError {
+		t.Fatalf("delete_task() tool error = %v", remove.Content)
 	}
 
 	if err := session.Close(); err != nil {

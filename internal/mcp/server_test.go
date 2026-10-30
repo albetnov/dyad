@@ -117,7 +117,7 @@ func TestServerListsTools(t *testing.T) {
 	for _, tool := range result.Tools {
 		names[tool.Name] = true
 	}
-	for _, name := range []string{"list_tasks", "claim_task", "update_task_status"} {
+	for _, name := range []string{"create_task", "list_tasks", "claim_task", "update_task", "update_task_status", "delete_task"} {
 		if !names[name] {
 			t.Fatalf("tool %q not registered; got %+v", name, names)
 		}
@@ -200,6 +200,127 @@ func TestTaskToolsLifecycle(t *testing.T) {
 	})
 	if len(filtered.Tasks) != 1 || filtered.Tasks[0].ID != created.ID.String() {
 		t.Fatalf("filtered list_tasks = %+v", filtered)
+	}
+}
+
+func TestTaskManagementTools(t *testing.T) {
+	server, _ := newTestServer(t)
+	session := connectTestClient(t, server)
+
+	parent := callTool[taskView](t, session, "create_task", map[string]any{
+		"title":       "Parent",
+		"description": "Parent details",
+	})
+	if parent.ID == "" || parent.Status != string(task.StatusUnassigned) {
+		t.Fatalf("create_task parent = %+v", parent)
+	}
+
+	child := callTool[taskView](t, session, "create_task", map[string]any{
+		"title":     "Child",
+		"parent_id": parent.ID,
+	})
+	if child.ParentID != parent.ID {
+		t.Fatalf("child parent_id = %q, want %q", child.ParentID, parent.ID)
+	}
+
+	edited := callTool[taskView](t, session, "update_task", map[string]any{
+		"task_id":     parent.ID,
+		"title":       "Renamed parent",
+		"description": "Updated details",
+	})
+	if edited.Title != "Renamed parent" || edited.Description != "Updated details" {
+		t.Fatalf("update_task = %+v", edited)
+	}
+	if edited.Status != string(task.StatusUnassigned) {
+		t.Fatalf("update_task status = %q, want unassigned", edited.Status)
+	}
+
+	cleared := callTool[taskView](t, session, "update_task", map[string]any{
+		"task_id":   child.ID,
+		"parent_id": "",
+	})
+	if cleared.ParentID != "" {
+		t.Fatalf("cleared parent_id = %q, want empty", cleared.ParentID)
+	}
+
+	reattached := callTool[taskView](t, session, "update_task", map[string]any{
+		"task_id":   child.ID,
+		"parent_id": parent.ID,
+	})
+	if reattached.ParentID != parent.ID {
+		t.Fatalf("reattached parent_id = %q, want %q", reattached.ParentID, parent.ID)
+	}
+
+	conflict, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
+		Name:      "delete_task",
+		Arguments: map[string]any{"task_id": parent.ID},
+	})
+	if err != nil {
+		t.Fatalf("CallTool(delete_task parent) protocol error = %v", err)
+	}
+	if !conflict.IsError {
+		t.Fatal("delete_task parent IsError = false, want true")
+	}
+	if !strings.Contains(toolText(t, conflict), "conflict") {
+		t.Fatalf("delete_task parent error = %q, want conflict", toolText(t, conflict))
+	}
+
+	deletedChild := callTool[deleteTaskOutput](t, session, "delete_task", map[string]any{
+		"task_id": child.ID,
+	})
+	if deletedChild.ID != child.ID || !deletedChild.Deleted {
+		t.Fatalf("delete_task child = %+v", deletedChild)
+	}
+
+	deletedParent := callTool[deleteTaskOutput](t, session, "delete_task", map[string]any{
+		"task_id": parent.ID,
+	})
+	if deletedParent.ID != parent.ID || !deletedParent.Deleted {
+		t.Fatalf("delete_task parent = %+v", deletedParent)
+	}
+
+	listed := callTool[listTasksOutput](t, session, "list_tasks", map[string]any{})
+	if len(listed.Tasks) != 0 {
+		t.Fatalf("list after delete = %+v, want empty", listed.Tasks)
+	}
+
+	missing, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
+		Name:      "delete_task",
+		Arguments: map[string]any{"task_id": parent.ID},
+	})
+	if err != nil {
+		t.Fatalf("CallTool(delete missing) protocol error = %v", err)
+	}
+	if !missing.IsError {
+		t.Fatal("delete missing task IsError = false, want true")
+	}
+	if !strings.Contains(toolText(t, missing), "not found") {
+		t.Fatalf("delete missing task error = %q, want not found", toolText(t, missing))
+	}
+}
+
+func TestUpdateTaskRejectsConflictingParentFields(t *testing.T) {
+	server, _ := newTestServer(t)
+	session := connectTestClient(t, server)
+
+	created := callTool[taskView](t, session, "create_task", map[string]any{"title": "Task"})
+
+	result, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
+		Name: "update_task",
+		Arguments: map[string]any{
+			"task_id":      created.ID,
+			"parent_id":    "TSK-99",
+			"clear_parent": true,
+		},
+	})
+	if err != nil {
+		t.Fatalf("CallTool() protocol error = %v", err)
+	}
+	if !result.IsError {
+		t.Fatal("update_task IsError = false, want true")
+	}
+	if !strings.Contains(toolText(t, result), "invalid input") {
+		t.Fatalf("tool error = %q, want invalid input", toolText(t, result))
 	}
 }
 

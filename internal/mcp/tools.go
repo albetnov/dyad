@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -26,10 +27,33 @@ type claimTaskInput struct {
 	Model   string `json:"model,omitempty" jsonschema:"self-reported model name"`
 }
 
+type createTaskInput struct {
+	Title       string `json:"title" jsonschema:"task title"`
+	Description string `json:"description,omitempty" jsonschema:"task description"`
+	ParentID    string `json:"parent_id,omitempty" jsonschema:"optional parent task identifier such as TSK-1"`
+}
+
+type updateTaskInput struct {
+	TaskID      string  `json:"task_id" jsonschema:"task identifier such as TSK-1"`
+	Title       *string `json:"title,omitempty" jsonschema:"new task title"`
+	Description *string `json:"description,omitempty" jsonschema:"new task description; empty string clears it"`
+	ParentID    *string `json:"parent_id,omitempty" jsonschema:"new parent task identifier; empty string clears the parent"`
+	ClearParent bool    `json:"clear_parent,omitempty" jsonschema:"clear the parent task; cannot be combined with a non-empty parent_id"`
+}
+
 type updateTaskStatusInput struct {
 	TaskID  string `json:"task_id" jsonschema:"task identifier such as TSK-1"`
 	Status  string `json:"status" jsonschema:"new status: unassigned, in_progress, awaiting_review, blocked, done, cancelled"`
 	Summary string `json:"summary,omitempty" jsonschema:"short summary of the update"`
+}
+
+type deleteTaskInput struct {
+	TaskID string `json:"task_id" jsonschema:"task identifier such as TSK-1"`
+}
+
+type deleteTaskOutput struct {
+	ID      string `json:"id" jsonschema:"deleted task identifier"`
+	Deleted bool   `json:"deleted" jsonschema:"whether the task was deleted"`
 }
 
 type taskView struct {
@@ -47,6 +71,75 @@ type taskView struct {
 	LastSummary      string `json:"last_summary,omitempty" jsonschema:"last status update summary"`
 	CreatedAt        string `json:"created_at" jsonschema:"creation timestamp"`
 	UpdatedAt        string `json:"updated_at" jsonschema:"last update timestamp"`
+}
+
+func (s *Server) createTask(ctx context.Context, _ *mcpgo.CallToolRequest, input createTaskInput) (*mcpgo.CallToolResult, taskView, error) {
+	var parentID *core.TaskID
+	if strings.TrimSpace(input.ParentID) != "" {
+		parsed, err := core.ParseTaskID(input.ParentID)
+		if err != nil {
+			return nil, taskView{}, toolError(err)
+		}
+		parentID = &parsed
+	}
+
+	created, err := s.tasks.Add(ctx, task.AddInput{
+		ProjectID:   s.projectID,
+		ParentID:    parentID,
+		Title:       input.Title,
+		Description: input.Description,
+	})
+	if err != nil {
+		return nil, taskView{}, toolError(err)
+	}
+	return nil, newTaskView(created), nil
+}
+
+func (s *Server) updateTask(ctx context.Context, _ *mcpgo.CallToolRequest, input updateTaskInput) (*mcpgo.CallToolResult, taskView, error) {
+	taskID, err := core.ParseTaskID(input.TaskID)
+	if err != nil {
+		return nil, taskView{}, toolError(err)
+	}
+
+	update := task.UpdateInfoInput{
+		TaskID:      taskID,
+		Title:       input.Title,
+		Description: input.Description,
+		ClearParent: input.ClearParent,
+	}
+	if input.ParentID != nil {
+		if strings.TrimSpace(*input.ParentID) == "" {
+			update.ClearParent = true
+		} else {
+			if input.ClearParent {
+				err := fmt.Errorf("%w: parent id and clear parent are mutually exclusive", core.ErrInvalidInput)
+				return nil, taskView{}, toolError(err)
+			}
+			parsed, err := core.ParseTaskID(*input.ParentID)
+			if err != nil {
+				return nil, taskView{}, toolError(err)
+			}
+			update.ParentID = &parsed
+		}
+	}
+
+	updated, err := s.tasks.UpdateInfo(ctx, update)
+	if err != nil {
+		return nil, taskView{}, toolError(err)
+	}
+	return nil, newTaskView(updated), nil
+}
+
+func (s *Server) deleteTask(ctx context.Context, _ *mcpgo.CallToolRequest, input deleteTaskInput) (*mcpgo.CallToolResult, deleteTaskOutput, error) {
+	taskID, err := core.ParseTaskID(input.TaskID)
+	if err != nil {
+		return nil, deleteTaskOutput{}, toolError(err)
+	}
+
+	if err := s.tasks.Delete(ctx, taskID); err != nil {
+		return nil, deleteTaskOutput{}, toolError(err)
+	}
+	return nil, deleteTaskOutput{ID: taskID.String(), Deleted: true}, nil
 }
 
 func (s *Server) listTasks(ctx context.Context, _ *mcpgo.CallToolRequest, input listTasksInput) (*mcpgo.CallToolResult, listTasksOutput, error) {

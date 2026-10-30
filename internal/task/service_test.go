@@ -89,6 +89,46 @@ func (r *fakeRepository) UpdateStatus(_ context.Context, id core.TaskID, from St
 	return task, nil
 }
 
+func (r *fakeRepository) UpdateInfo(_ context.Context, id core.TaskID, update InfoUpdate, at time.Time) (Task, error) {
+	task, ok := r.tasks[id]
+	if !ok {
+		return Task{}, core.ErrNotFound
+	}
+
+	if update.Title != nil {
+		task.Title = *update.Title
+	}
+	if update.Description != nil {
+		task.Description = *update.Description
+	}
+	if update.ClearParent {
+		task.ParentID = nil
+	} else if update.ParentID != nil {
+		parentID := *update.ParentID
+		task.ParentID = &parentID
+	}
+	task.UpdatedAt = at
+	r.tasks[id] = task
+	return task, nil
+}
+
+func (r *fakeRepository) Delete(_ context.Context, id core.TaskID) error {
+	if _, ok := r.tasks[id]; !ok {
+		return core.ErrNotFound
+	}
+	delete(r.tasks, id)
+	return nil
+}
+
+func (r *fakeRepository) HasChildren(_ context.Context, id core.TaskID) (bool, error) {
+	for _, task := range r.tasks {
+		if task.ParentID != nil && *task.ParentID == id {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func newTestService() (*Service, *fakeRepository) {
 	repo := newFakeRepository()
 	clock := core.ClockFunc(func() time.Time { return testNow })
@@ -480,5 +520,251 @@ func TestUpdateStatusTerminal(t *testing.T) {
 	})
 	if !errors.Is(err, core.ErrInvalidTransition) {
 		t.Fatalf("terminal UpdateStatus() error = %v, want ErrInvalidTransition", err)
+	}
+}
+
+func stringPtr(value string) *string {
+	return &value
+}
+
+func TestUpdateInfo(t *testing.T) {
+	service, _ := newTestService()
+	created := addTestTask(t, service, 1, "Original")
+	claimed, err := service.Claim(context.Background(), ClaimInput{TaskID: created.ID, Agent: agentInfo("agent-a")})
+	if err != nil {
+		t.Fatalf("Claim() error = %v", err)
+	}
+
+	updated, err := service.UpdateInfo(context.Background(), UpdateInfoInput{
+		TaskID:      created.ID,
+		Title:       stringPtr("  Updated title  "),
+		Description: stringPtr("  Updated details  "),
+	})
+	if err != nil {
+		t.Fatalf("UpdateInfo() error = %v", err)
+	}
+	if updated.Title != "Updated title" {
+		t.Fatalf("Title = %q, want trimmed title", updated.Title)
+	}
+	if updated.Description != "Updated details" {
+		t.Fatalf("Description = %q, want trimmed description", updated.Description)
+	}
+	if updated.Status != claimed.Status {
+		t.Fatalf("Status = %q, want preserved %q", updated.Status, claimed.Status)
+	}
+	if updated.ClaimedBy == nil || *updated.ClaimedBy != "agent-a" {
+		t.Fatalf("ClaimedBy = %v, want agent-a", updated.ClaimedBy)
+	}
+	if updated.LastSummary != claimed.LastSummary {
+		t.Fatalf("LastSummary = %q, want preserved %q", updated.LastSummary, claimed.LastSummary)
+	}
+	if !updated.UpdatedAt.Equal(testNow) {
+		t.Fatalf("UpdatedAt = %v, want %v", updated.UpdatedAt, testNow)
+	}
+}
+
+func TestUpdateInfoPartialAndClearDescription(t *testing.T) {
+	service, _ := newTestService()
+	parent := addTestTask(t, service, 1, "Parent")
+	created, err := service.Add(context.Background(), AddInput{
+		ProjectID:   1,
+		ParentID:    taskIDPtr(parent.ID),
+		Title:       "Child",
+		Description: "Details",
+	})
+	if err != nil {
+		t.Fatalf("Add() error = %v", err)
+	}
+
+	updated, err := service.UpdateInfo(context.Background(), UpdateInfoInput{
+		TaskID: created.ID,
+		Title:  stringPtr("Renamed"),
+	})
+	if err != nil {
+		t.Fatalf("UpdateInfo(title) error = %v", err)
+	}
+	if updated.Title != "Renamed" || updated.Description != "Details" {
+		t.Fatalf("partial update = %+v", updated)
+	}
+	if updated.ParentID == nil || *updated.ParentID != parent.ID {
+		t.Fatalf("ParentID = %v, want preserved %v", updated.ParentID, parent.ID)
+	}
+
+	updated, err = service.UpdateInfo(context.Background(), UpdateInfoInput{
+		TaskID:      created.ID,
+		Description: stringPtr(""),
+	})
+	if err != nil {
+		t.Fatalf("UpdateInfo(clear description) error = %v", err)
+	}
+	if updated.Description != "" {
+		t.Fatalf("Description = %q, want empty", updated.Description)
+	}
+}
+
+func TestUpdateInfoParentAndClearParent(t *testing.T) {
+	service, _ := newTestService()
+	first := addTestTask(t, service, 1, "First")
+	second := addTestTask(t, service, 1, "Second")
+	created := addTestTask(t, service, 1, "Child")
+
+	updated, err := service.UpdateInfo(context.Background(), UpdateInfoInput{
+		TaskID:   created.ID,
+		ParentID: taskIDPtr(first.ID),
+	})
+	if err != nil {
+		t.Fatalf("UpdateInfo(parent) error = %v", err)
+	}
+	if updated.ParentID == nil || *updated.ParentID != first.ID {
+		t.Fatalf("ParentID = %v, want %v", updated.ParentID, first.ID)
+	}
+
+	updated, err = service.UpdateInfo(context.Background(), UpdateInfoInput{
+		TaskID:   created.ID,
+		ParentID: taskIDPtr(second.ID),
+	})
+	if err != nil {
+		t.Fatalf("UpdateInfo(reparent) error = %v", err)
+	}
+	if updated.ParentID == nil || *updated.ParentID != second.ID {
+		t.Fatalf("ParentID = %v, want %v", updated.ParentID, second.ID)
+	}
+
+	updated, err = service.UpdateInfo(context.Background(), UpdateInfoInput{
+		TaskID:      created.ID,
+		ClearParent: true,
+	})
+	if err != nil {
+		t.Fatalf("UpdateInfo(clear parent) error = %v", err)
+	}
+	if updated.ParentID != nil {
+		t.Fatalf("ParentID = %v, want nil", updated.ParentID)
+	}
+}
+
+func TestUpdateInfoRejectsInvalidParent(t *testing.T) {
+	service, _ := newTestService()
+	root := addTestTask(t, service, 1, "Root")
+	middle := addTestTask(t, service, 1, "Middle")
+	leaf, err := service.Add(context.Background(), AddInput{
+		ProjectID: 1,
+		ParentID:  taskIDPtr(middle.ID),
+		Title:     "Leaf",
+	})
+	if err != nil {
+		t.Fatalf("Add(leaf) error = %v", err)
+	}
+	if _, err := service.UpdateInfo(context.Background(), UpdateInfoInput{
+		TaskID:   middle.ID,
+		ParentID: taskIDPtr(root.ID),
+	}); err != nil {
+		t.Fatalf("UpdateInfo(middle parent) error = %v", err)
+	}
+
+	tests := []struct {
+		name     string
+		taskID   core.TaskID
+		parentID core.TaskID
+		wantErr  error
+	}{
+		{name: "missing parent", taskID: leaf.ID, parentID: 99, wantErr: core.ErrNotFound},
+		{name: "self parent", taskID: leaf.ID, parentID: leaf.ID, wantErr: core.ErrInvalidInput},
+		{name: "cycle", taskID: root.ID, parentID: leaf.ID, wantErr: core.ErrInvalidInput},
+	}
+
+	other := addTestTask(t, service, 2, "Other project")
+	tests = append(tests, struct {
+		name     string
+		taskID   core.TaskID
+		parentID core.TaskID
+		wantErr  error
+	}{name: "cross-project parent", taskID: leaf.ID, parentID: other.ID, wantErr: core.ErrInvalidInput})
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := service.UpdateInfo(context.Background(), UpdateInfoInput{
+				TaskID:   tt.taskID,
+				ParentID: taskIDPtr(tt.parentID),
+			})
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("UpdateInfo() error = %v, want %v", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestUpdateInfoValidation(t *testing.T) {
+	service, _ := newTestService()
+	created := addTestTask(t, service, 1, "Task")
+
+	tests := []struct {
+		name  string
+		input UpdateInfoInput
+	}{
+		{name: "no fields", input: UpdateInfoInput{TaskID: created.ID}},
+		{name: "empty title", input: UpdateInfoInput{TaskID: created.ID, Title: stringPtr("   ")}},
+		{name: "parent and clear parent", input: UpdateInfoInput{TaskID: created.ID, ParentID: taskIDPtr(created.ID), ClearParent: true}},
+		{name: "missing task id", input: UpdateInfoInput{Title: stringPtr("Title")}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := service.UpdateInfo(context.Background(), tt.input)
+			if !errors.Is(err, core.ErrInvalidInput) {
+				t.Fatalf("UpdateInfo() error = %v, want ErrInvalidInput", err)
+			}
+		})
+	}
+
+	_, err := service.UpdateInfo(context.Background(), UpdateInfoInput{
+		TaskID: 99,
+		Title:  stringPtr("Missing"),
+	})
+	if !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("UpdateInfo(missing) error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestDelete(t *testing.T) {
+	service, _ := newTestService()
+	created := addTestTask(t, service, 1, "Delete me")
+
+	if err := service.Delete(context.Background(), created.ID); err != nil {
+		t.Fatalf("Delete() error = %v", err)
+	}
+	if _, err := service.Get(context.Background(), created.ID); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("Get(deleted) error = %v, want ErrNotFound", err)
+	}
+
+	err := service.Delete(context.Background(), created.ID)
+	if !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("second Delete() error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestDeleteWithChildren(t *testing.T) {
+	service, _ := newTestService()
+	parent := addTestTask(t, service, 1, "Parent")
+	if _, err := service.Add(context.Background(), AddInput{
+		ProjectID: 1,
+		ParentID:  taskIDPtr(parent.ID),
+		Title:     "Child",
+	}); err != nil {
+		t.Fatalf("Add(child) error = %v", err)
+	}
+
+	err := service.Delete(context.Background(), parent.ID)
+	if !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("Delete(parent) error = %v, want ErrConflict", err)
+	}
+	if _, err := service.Get(context.Background(), parent.ID); err != nil {
+		t.Fatalf("parent was deleted: %v", err)
+	}
+}
+
+func TestDeleteInvalidID(t *testing.T) {
+	service, _ := newTestService()
+	if err := service.Delete(context.Background(), 0); !errors.Is(err, core.ErrInvalidInput) {
+		t.Fatalf("Delete() error = %v, want ErrInvalidInput", err)
 	}
 }

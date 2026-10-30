@@ -7,6 +7,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/project"
 	"github.com/albetnov/dyad/internal/task"
 )
@@ -32,6 +33,11 @@ type taskOutput struct {
 	LastSummary      string `json:"last_summary,omitempty"`
 	CreatedAt        string `json:"created_at"`
 	UpdatedAt        string `json:"updated_at"`
+}
+
+type deleteTaskOutput struct {
+	ID      string `json:"id"`
+	Deleted bool   `json:"deleted"`
 }
 
 func writeProject(w io.Writer, p project.Project, asJSON bool) error {
@@ -82,6 +88,15 @@ func writeTasks(w io.Writer, tasks []task.Task, asJSON bool) error {
 		}
 	}
 	return writer.Flush()
+}
+
+func writeDeletedTask(w io.Writer, id core.TaskID, asJSON bool) error {
+	if asJSON {
+		return writeJSON(w, deleteTaskOutput{ID: id.String(), Deleted: true})
+	}
+
+	_, err := fmt.Fprintf(w, "Deleted %s.\n", id)
+	return err
 }
 
 func taskToOutput(t task.Task) taskOutput {

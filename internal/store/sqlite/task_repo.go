@@ -117,6 +117,64 @@ func (r *TaskRepository) UpdateStatus(ctx context.Context, id core.TaskID, from 
 	return r.Get(ctx, id)
 }
 
+// UpdateInfo applies metadata changes without touching status, claim metadata,
+// or the last status summary.
+func (r *TaskRepository) UpdateInfo(ctx context.Context, id core.TaskID, update task.InfoUpdate, at time.Time) (task.Task, error) {
+	columns := map[string]any{"updated_at": at}
+	if update.Title != nil {
+		columns["title"] = *update.Title
+	}
+	if update.Description != nil {
+		columns["description"] = *update.Description
+	}
+	switch {
+	case update.ClearParent:
+		columns["parent_id"] = nil
+	case update.ParentID != nil:
+		columns["parent_id"] = int64(*update.ParentID)
+	}
+
+	result := r.db.WithContext(ctx).
+		Model(&taskRow{}).
+		Where("id = ?", int64(id)).
+		UpdateColumns(columns)
+	if result.Error != nil {
+		return task.Task{}, translateError(result.Error)
+	}
+	if result.RowsAffected == 0 {
+		if _, err := r.Get(ctx, id); err != nil {
+			return task.Task{}, err
+		}
+		return task.Task{}, fmt.Errorf("%w: task %s was not updated", core.ErrConflict, id)
+	}
+	return r.Get(ctx, id)
+}
+
+// Delete removes a task by ID.
+func (r *TaskRepository) Delete(ctx context.Context, id core.TaskID) error {
+	rows, err := gorm.G[taskRow](r.db).
+		Where("id = ?", int64(id)).
+		Delete(ctx)
+	if err != nil {
+		return translateError(err)
+	}
+	if rows == 0 {
+		return core.ErrNotFound
+	}
+	return nil
+}
+
+// HasChildren reports whether any task references id as its parent.
+func (r *TaskRepository) HasChildren(ctx context.Context, id core.TaskID) (bool, error) {
+	count, err := gorm.G[taskRow](r.db).
+		Where("parent_id = ?", int64(id)).
+		Count(ctx, "id")
+	if err != nil {
+		return false, translateError(err)
+	}
+	return count > 0, nil
+}
+
 func taskRowFromTask(t task.Task) taskRow {
 	row := taskRow{
 		ID:               int64(t.ID),

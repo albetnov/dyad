@@ -14,9 +14,10 @@ func newTaskAddCommand(deps Deps) *cobra.Command {
 	)
 
 	cmd := &cobra.Command{
-		Use:   "add <title>",
-		Short: "Create a task in the current project",
-		Args:  cobra.ExactArgs(1),
+		Use:     "add <title>",
+		Aliases: []string{"create"},
+		Short:   "Create a task in the current project",
+		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			parentID, err := parseParentID(parentValue)
 			if err != nil {

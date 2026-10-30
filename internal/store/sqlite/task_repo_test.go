@@ -277,3 +277,109 @@ func TestTaskRepositoryUpdateStatusNotFound(t *testing.T) {
 		t.Fatalf("UpdateStatus() error = %v, want ErrNotFound", err)
 	}
 }
+
+func TestTaskRepositoryUpdateInfo(t *testing.T) {
+	db := openTestDB(t)
+	repo := NewTaskRepository(db.Gorm)
+	ctx := context.Background()
+	agent := "agent-a"
+	parent := createTestTask(t, repo, task.Task{ProjectID: 1, Title: "Parent"})
+	created := createTestTask(t, repo, task.Task{
+		ProjectID:   1,
+		ParentID:    &parent.ID,
+		Title:       "Original",
+		Description: "Details",
+		Status:      task.StatusInProgress,
+		ClaimedBy:   &agent,
+		LastSummary: "working",
+	})
+	updatedAt := testNow.Add(time.Minute)
+	title := "Updated"
+	description := "New details"
+
+	updated, err := repo.UpdateInfo(ctx, created.ID, task.InfoUpdate{
+		Title:       &title,
+		Description: &description,
+	}, updatedAt)
+	if err != nil {
+		t.Fatalf("UpdateInfo() error = %v", err)
+	}
+	if updated.Title != title || updated.Description != description {
+		t.Fatalf("UpdateInfo() = %+v", updated)
+	}
+	if updated.Status != task.StatusInProgress {
+		t.Fatalf("Status = %q, want %q", updated.Status, task.StatusInProgress)
+	}
+	if updated.ClaimedBy == nil || *updated.ClaimedBy != agent {
+		t.Fatalf("ClaimedBy = %v, want %s", updated.ClaimedBy, agent)
+	}
+	if updated.LastSummary != "working" {
+		t.Fatalf("LastSummary = %q, want working", updated.LastSummary)
+	}
+	if updated.ParentID == nil || *updated.ParentID != parent.ID {
+		t.Fatalf("ParentID = %v, want %v", updated.ParentID, parent.ID)
+	}
+	if !updated.UpdatedAt.Equal(updatedAt) {
+		t.Fatalf("UpdatedAt = %v, want %v", updated.UpdatedAt, updatedAt)
+	}
+
+	updated, err = repo.UpdateInfo(ctx, created.ID, task.InfoUpdate{ClearParent: true}, updatedAt.Add(time.Minute))
+	if err != nil {
+		t.Fatalf("UpdateInfo(clear parent) error = %v", err)
+	}
+	if updated.ParentID != nil {
+		t.Fatalf("ParentID = %v, want nil", updated.ParentID)
+	}
+}
+
+func TestTaskRepositoryUpdateInfoNotFound(t *testing.T) {
+	db := openTestDB(t)
+	repo := NewTaskRepository(db.Gorm)
+	title := "Missing"
+
+	_, err := repo.UpdateInfo(context.Background(), core.TaskID(99), task.InfoUpdate{Title: &title}, testNow)
+	if !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("UpdateInfo() error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestTaskRepositoryDelete(t *testing.T) {
+	db := openTestDB(t)
+	repo := NewTaskRepository(db.Gorm)
+	ctx := context.Background()
+	created := createTestTask(t, repo, task.Task{ProjectID: 1, Title: "Delete me"})
+
+	if err := repo.Delete(ctx, created.ID); err != nil {
+		t.Fatalf("Delete() error = %v", err)
+	}
+	if _, err := repo.Get(ctx, created.ID); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("Get(deleted) error = %v, want ErrNotFound", err)
+	}
+	if err := repo.Delete(ctx, created.ID); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("second Delete() error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestTaskRepositoryHasChildren(t *testing.T) {
+	db := openTestDB(t)
+	repo := NewTaskRepository(db.Gorm)
+	ctx := context.Background()
+	parent := createTestTask(t, repo, task.Task{ProjectID: 1, Title: "Parent"})
+	createTestTask(t, repo, task.Task{ProjectID: 1, ParentID: &parent.ID, Title: "Child"})
+
+	hasChildren, err := repo.HasChildren(ctx, parent.ID)
+	if err != nil {
+		t.Fatalf("HasChildren() error = %v", err)
+	}
+	if !hasChildren {
+		t.Fatal("HasChildren() = false, want true")
+	}
+
+	hasChildren, err = repo.HasChildren(ctx, core.TaskID(99))
+	if err != nil {
+		t.Fatalf("HasChildren(missing) error = %v", err)
+	}
+	if hasChildren {
+		t.Fatal("HasChildren(missing) = true, want false")
+	}
+}

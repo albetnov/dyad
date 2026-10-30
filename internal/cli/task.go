@@ -18,6 +18,8 @@ type TaskDeps struct {
 	List         func(context.Context, task.ListInput) ([]task.Task, error)
 	Claim        func(context.Context, task.ClaimInput) (task.Task, error)
 	UpdateStatus func(context.Context, task.UpdateStatusInput) (task.Task, error)
+	UpdateInfo   func(context.Context, task.UpdateInfoInput) (task.Task, error)
+	Delete       func(context.Context, core.TaskID) error
 }
 
 func newTaskCommand(deps Deps) *cobra.Command {
@@ -34,6 +36,8 @@ func newTaskCommand(deps Deps) *cobra.Command {
 		newTaskListCommand(deps),
 		newTaskClaimCommand(deps),
 		newTaskUpdateCommand(deps),
+		newTaskEditCommand(deps),
+		newTaskDeleteCommand(deps),
 	)
 	return cmd
 }

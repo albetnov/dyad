@@ -16,7 +16,8 @@ import (
 
 const serverInstructions = `Dyad is a local project task ledger.
 Claim metadata is self-reported and advisory. It never blocks an update.
-Use task IDs such as TSK-1.`
+Use task IDs such as TSK-1. Use create_task, update_task, update_task_status,
+and delete_task to manage tasks.`
 
 // Server is Dyad's MCP adapter.
 type Server struct {
@@ -46,6 +47,11 @@ func New(projectID core.ProjectID, tasks *task.Service, logger *slog.Logger) *Se
 	)
 
 	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+		Name:        "create_task",
+		Description: "Create an unassigned task in the current Dyad project. Optionally attach it to a parent task.",
+	}, s.createTask)
+
+	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
 		Name:        "list_tasks",
 		Description: "List tasks in the current Dyad project. Optionally filter by status.",
 	}, s.listTasks)
@@ -56,9 +62,19 @@ func New(projectID core.ProjectID, tasks *task.Service, logger *slog.Logger) *Se
 	}, s.claimTask)
 
 	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+		Name:        "update_task",
+		Description: "Update a task's title, description, or parent. Status and claim metadata are unchanged; use update_task_status for lifecycle transitions.",
+	}, s.updateTask)
+
+	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
 		Name:        "update_task_status",
 		Description: "Update a task's status. Claim metadata is not an authorization gate.",
 	}, s.updateTaskStatus)
+
+	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+		Name:        "delete_task",
+		Description: "Delete a task that has no child tasks. Reparent or delete children first.",
+	}, s.deleteTask)
 
 	return s
 }

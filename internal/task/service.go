@@ -49,6 +49,15 @@ type UpdateStatusInput struct {
 	Summary string
 }
 
+// UpdateInfoInput describes editable task metadata. Nil fields are unchanged.
+type UpdateInfoInput struct {
+	TaskID      core.TaskID
+	Title       *string
+	Description *string
+	ParentID    *core.TaskID
+	ClearParent bool
+}
+
 // Add creates an unassigned task.
 func (s *Service) Add(ctx context.Context, input AddInput) (Task, error) {
 	if !input.ProjectID.Valid() {
@@ -60,17 +69,8 @@ func (s *Service) Add(ctx context.Context, input AddInput) (Task, error) {
 		return Task{}, fmt.Errorf("%w: title is required", core.ErrInvalidInput)
 	}
 
-	if input.ParentID != nil {
-		if !input.ParentID.Valid() {
-			return Task{}, fmt.Errorf("%w: parent task id is invalid", core.ErrInvalidInput)
-		}
-		parent, err := s.repo.Get(ctx, *input.ParentID)
-		if err != nil {
-			return Task{}, fmt.Errorf("load parent task: %w", err)
-		}
-		if parent.ProjectID != input.ProjectID {
-			return Task{}, fmt.Errorf("%w: parent task belongs to another project", core.ErrInvalidInput)
-		}
+	if err := s.validateParent(ctx, input.ProjectID, 0, input.ParentID); err != nil {
+		return Task{}, err
 	}
 
 	now := s.clock.Now()
@@ -170,6 +170,106 @@ func (s *Service) UpdateStatus(ctx context.Context, input UpdateStatusInput) (Ta
 		return Task{}, fmt.Errorf("update task status: %w", err)
 	}
 	return updated, nil
+}
+
+// UpdateInfo updates a task's editable metadata. It never changes lifecycle
+// status, claim metadata, or the last status summary.
+func (s *Service) UpdateInfo(ctx context.Context, input UpdateInfoInput) (Task, error) {
+	if !input.TaskID.Valid() {
+		return Task{}, fmt.Errorf("%w: task id is required", core.ErrInvalidInput)
+	}
+	if input.Title == nil && input.Description == nil && input.ParentID == nil && !input.ClearParent {
+		return Task{}, fmt.Errorf("%w: at least one task field is required", core.ErrInvalidInput)
+	}
+	if input.ParentID != nil && input.ClearParent {
+		return Task{}, fmt.Errorf("%w: parent id and clear parent are mutually exclusive", core.ErrInvalidInput)
+	}
+
+	update := InfoUpdate{
+		ParentID:    input.ParentID,
+		ClearParent: input.ClearParent,
+	}
+	if input.Title != nil {
+		title := strings.TrimSpace(*input.Title)
+		if title == "" {
+			return Task{}, fmt.Errorf("%w: title is required", core.ErrInvalidInput)
+		}
+		update.Title = &title
+	}
+	if input.Description != nil {
+		description := strings.TrimSpace(*input.Description)
+		update.Description = &description
+	}
+
+	current, err := s.repo.Get(ctx, input.TaskID)
+	if err != nil {
+		return Task{}, fmt.Errorf("load task: %w", err)
+	}
+	if err := s.validateParent(ctx, current.ProjectID, current.ID, input.ParentID); err != nil {
+		return Task{}, err
+	}
+
+	updated, err := s.repo.UpdateInfo(ctx, input.TaskID, update, s.clock.Now())
+	if err != nil {
+		return Task{}, fmt.Errorf("update task info: %w", err)
+	}
+	return updated, nil
+}
+
+// Delete removes a task that has no child tasks.
+func (s *Service) Delete(ctx context.Context, id core.TaskID) error {
+	if !id.Valid() {
+		return fmt.Errorf("%w: task id is required", core.ErrInvalidInput)
+	}
+
+	hasChildren, err := s.repo.HasChildren(ctx, id)
+	if err != nil {
+		return fmt.Errorf("check task children: %w", err)
+	}
+	if hasChildren {
+		return fmt.Errorf("%w: task %s has child tasks", core.ErrConflict, id)
+	}
+
+	if err := s.repo.Delete(ctx, id); err != nil {
+		return fmt.Errorf("delete task: %w", err)
+	}
+	return nil
+}
+
+// validateParent ensures parentID exists in projectID and, when taskID is set,
+// that assigning it would not create a cycle.
+func (s *Service) validateParent(ctx context.Context, projectID core.ProjectID, taskID core.TaskID, parentID *core.TaskID) error {
+	if parentID == nil {
+		return nil
+	}
+	if !parentID.Valid() {
+		return fmt.Errorf("%w: parent task id is invalid", core.ErrInvalidInput)
+	}
+
+	seen := make(map[core.TaskID]bool)
+	if taskID.Valid() {
+		seen[taskID] = true
+	}
+
+	current := *parentID
+	for {
+		if seen[current] {
+			return fmt.Errorf("%w: parent task would create a cycle", core.ErrInvalidInput)
+		}
+		seen[current] = true
+
+		parent, err := s.repo.Get(ctx, current)
+		if err != nil {
+			return fmt.Errorf("load parent task %s: %w", current, err)
+		}
+		if parent.ProjectID != projectID {
+			return fmt.Errorf("%w: parent task belongs to another project", core.ErrInvalidInput)
+		}
+		if parent.ParentID == nil {
+			return nil
+		}
+		current = *parent.ParentID
+	}
 }
 
 func normalizeAgent(agent AgentInfo) AgentInfo {

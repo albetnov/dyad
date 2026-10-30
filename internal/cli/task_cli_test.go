@@ -195,6 +195,145 @@ func TestTaskUpdateCommand(t *testing.T) {
 	}
 }
 
+func TestTaskCreateAlias(t *testing.T) {
+	var got task.AddInput
+	deps := Deps{
+		Tasks: TaskDeps{
+			Add: func(_ context.Context, input task.AddInput) (task.Task, error) {
+				got = input
+				return sampleTask(), nil
+			},
+		},
+	}
+
+	_, _, err := execute(t, deps, "task", "create", "Alias task", "--description", "Details")
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if got.Title != "Alias task" || got.Description != "Details" {
+		t.Fatalf("AddInput = %+v", got)
+	}
+}
+
+func TestTaskEditCommand(t *testing.T) {
+	var got task.UpdateInfoInput
+	deps := Deps{
+		Tasks: TaskDeps{
+			UpdateInfo: func(_ context.Context, input task.UpdateInfoInput) (task.Task, error) {
+				got = input
+				return sampleTask(), nil
+			},
+		},
+	}
+
+	out, _, err := execute(t, deps, "task", "edit", "TSK-4", "--title", "Renamed", "--description", "New details", "--parent", "TSK-2", "--json")
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if got.TaskID != 4 {
+		t.Fatalf("TaskID = %v, want 4", got.TaskID)
+	}
+	if got.Title == nil || *got.Title != "Renamed" {
+		t.Fatalf("Title = %v, want Renamed", got.Title)
+	}
+	if got.Description == nil || *got.Description != "New details" {
+		t.Fatalf("Description = %v, want New details", got.Description)
+	}
+	if got.ParentID == nil || *got.ParentID != core.TaskID(2) {
+		t.Fatalf("ParentID = %v, want TSK-2", got.ParentID)
+	}
+	if got.ClearParent {
+		t.Fatal("ClearParent = true, want false")
+	}
+
+	var output taskOutput
+	if err := json.Unmarshal([]byte(out), &output); err != nil {
+		t.Fatalf("decode JSON %q: %v", out, err)
+	}
+	if output.ID != "TSK-1" {
+		t.Fatalf("output = %+v", output)
+	}
+}
+
+func TestTaskEditClearParent(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+	}{
+		{name: "clear flag", args: []string{"task", "edit", "TSK-4", "--clear-parent"}},
+		{name: "empty parent", args: []string{"task", "edit", "TSK-4", "--parent", ""}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got task.UpdateInfoInput
+			deps := Deps{
+				Tasks: TaskDeps{
+					UpdateInfo: func(_ context.Context, input task.UpdateInfoInput) (task.Task, error) {
+						got = input
+						return sampleTask(), nil
+					},
+				},
+			}
+
+			_, _, err := execute(t, deps, tt.args...)
+			if err != nil {
+				t.Fatalf("Execute() error = %v", err)
+			}
+			if !got.ClearParent {
+				t.Fatal("ClearParent = false, want true")
+			}
+			if got.ParentID != nil {
+				t.Fatalf("ParentID = %v, want nil", got.ParentID)
+			}
+		})
+	}
+}
+
+func TestTaskDeleteCommand(t *testing.T) {
+	var got core.TaskID
+	deps := Deps{
+		Tasks: TaskDeps{
+			Delete: func(_ context.Context, id core.TaskID) error {
+				got = id
+				return nil
+			},
+		},
+	}
+
+	out, _, err := execute(t, deps, "task", "delete", "TSK-5", "--json")
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if got != 5 {
+		t.Fatalf("Delete ID = %v, want 5", got)
+	}
+
+	var output deleteTaskOutput
+	if err := json.Unmarshal([]byte(out), &output); err != nil {
+		t.Fatalf("decode JSON %q: %v", out, err)
+	}
+	if output.ID != "TSK-5" || !output.Deleted {
+		t.Fatalf("output = %+v", output)
+	}
+}
+
+func TestTaskDeleteHumanOutput(t *testing.T) {
+	deps := Deps{
+		Tasks: TaskDeps{
+			Delete: func(_ context.Context, _ core.TaskID) error { return nil },
+		},
+	}
+
+	out, _, err := execute(t, deps, "task", "delete", "TSK-5")
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if strings.TrimSpace(out) != "Deleted TSK-5." {
+		t.Fatalf("output = %q", out)
+	}
+}
+
 func TestTaskCommandsValidateFlags(t *testing.T) {
 	tests := []struct {
 		name string
@@ -203,6 +342,9 @@ func TestTaskCommandsValidateFlags(t *testing.T) {
 		{name: "update missing status", args: []string{"task", "update", "TSK-1"}},
 		{name: "invalid task id", args: []string{"task", "claim", "not-a-task"}},
 		{name: "invalid status", args: []string{"task", "list", "--status", "finished"}},
+		{name: "edit no fields", args: []string{"task", "edit", "TSK-1"}},
+		{name: "edit conflicting parent flags", args: []string{"task", "edit", "TSK-1", "--parent", "TSK-2", "--clear-parent"}},
+		{name: "delete invalid task id", args: []string{"task", "delete", "not-a-task"}},
 	}
 
 	for _, tt := range tests {
