@@ -144,11 +144,21 @@ dyad decision show DEC-1
 dyad decision accept DEC-1
 dyad decision supersede DEC-1 --by DEC-2
 
+# Park contextual questions and resolve them into ADRs
+dyad question add --question "Should tokens rotate?" --context "Security review" \
+  --task TSK-1 --path-scope "src/auth/**" --priority high
+dyad question list --status open
+dyad question show Q-1
+dyad question resolve Q-1 --decision "Rotate refresh tokens" \
+  --consequences "Requires token storage"
+
 ```
 
 Path scopes are relative to the project root and may include globs. Acceptance criteria are ordered and can be marked satisfied through MCP.
 
 Decision content is immutable after creation. Lifecycle commands change only status and supersession links; a proposed decision can be accepted or rejected, and an accepted decision can be superseded by another accepted decision.
+
+Open questions can be anchored to a task, path scopes, or both. Resolving a question creates and accepts an ADR automatically, then links the question to that decision.
 
 Add `--json` to any task command for machine-readable output. Bulk commands return per-item results and allow partial success; delete processes IDs in input order.
 
@@ -211,6 +221,10 @@ Navigate to **MCP Settings** and add a new stdio server:
 | `get_decision` | Returns one decision record by ID. |
 | `update_decision_status` | Accepts or rejects a proposed decision. |
 | `supersede_decision` | Marks an accepted decision as superseded by another accepted decision. |
+| `raise_open_question` | Creates an open question anchored to a task or path scopes with priority and context. |
+| `list_questions` | Lists questions in the resolved project, optionally filtered by status. |
+| `get_question` | Returns one question record by ID. |
+| `resolve_open_question` | Resolves a question into an accepted ADR and links both records. |
 
 Bulk tools allow partial success. Inspect each result's `error` field rather than relying on a single tool-level failure.
 
@@ -218,7 +232,6 @@ Bulk tools allow partial success. Inspect each result's `error` field rather tha
 
 | MCP Tool | Description & Agent Protocol |
 | --- | --- |
-| `raise_open_question` | Flags technical ambiguity and links it to specific file paths (`path_scopes`). |
 | `declare_release` | Registers a milestone release with Git commit metadata. |
 
 ## 📦 Context Portability (`export` / `import`)
