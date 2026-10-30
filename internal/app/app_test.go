@@ -3,13 +3,27 @@ package app
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/project"
 )
+
+type taskJSON struct {
+	ID          string `json:"id"`
+	ProjectID   string `json:"project_id"`
+	ParentID    string `json:"parent_id"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	Status      string `json:"status"`
+	ClaimedBy   string `json:"claimed_by"`
+	LastSummary string `json:"last_summary"`
+}
 
 func TestRunRegisterEndToEnd(t *testing.T) {
 	configRoot := t.TempDir()
@@ -50,6 +64,125 @@ func TestRunRegisterEndToEnd(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), `"id":"PROJ-1"`) {
 		t.Fatalf("second stdout = %q, want PROJ-1", out.String())
+	}
+}
+
+func TestRunTaskLifecycleEndToEnd(t *testing.T) {
+	configRoot := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", configRoot)
+
+	repoRoot := t.TempDir()
+	if err := os.Mkdir(filepath.Join(repoRoot, ".git"), 0o755); err != nil {
+		t.Fatalf("create .git directory: %v", err)
+	}
+	t.Chdir(repoRoot)
+
+	var out, errOut bytes.Buffer
+	application, err := New(&out, &errOut)
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+
+	run := func(args ...string) string {
+		t.Helper()
+		out.Reset()
+		errOut.Reset()
+		if err := application.Run(context.Background(), args); err != nil {
+			t.Fatalf("Run(%v) error = %v, stderr = %q", args, err, errOut.String())
+		}
+		return out.String()
+	}
+
+	run("register")
+
+	addOut := run("task", "add", "Implement ledger", "--description", "Details", "--json")
+	var created taskJSON
+	if err := json.Unmarshal([]byte(addOut), &created); err != nil {
+		t.Fatalf("decode add output %q: %v", addOut, err)
+	}
+	if created.ID != "TSK-1" || created.Status != "unassigned" || created.Title != "Implement ledger" {
+		t.Fatalf("created task = %+v", created)
+	}
+
+	listOut := run("task", "list", "--json")
+	var listed []taskJSON
+	if err := json.Unmarshal([]byte(listOut), &listed); err != nil {
+		t.Fatalf("decode list output %q: %v", listOut, err)
+	}
+	if len(listed) != 1 || listed[0].ID != created.ID {
+		t.Fatalf("listed tasks = %+v", listed)
+	}
+
+	claimOut := run("task", "claim", created.ID, "--agent", "agent-a", "--json")
+	var claimed taskJSON
+	if err := json.Unmarshal([]byte(claimOut), &claimed); err != nil {
+		t.Fatalf("decode claim output %q: %v", claimOut, err)
+	}
+	if claimed.Status != "in_progress" || claimed.ClaimedBy != "agent-a" {
+		t.Fatalf("claimed task = %+v", claimed)
+	}
+
+	updateOut := run("task", "update", created.ID, "--status", "awaiting_review", "--actor", "agent-a", "--summary", "ready", "--json")
+	var updated taskJSON
+	if err := json.Unmarshal([]byte(updateOut), &updated); err != nil {
+		t.Fatalf("decode update output %q: %v", updateOut, err)
+	}
+	if updated.Status != "awaiting_review" || updated.LastSummary != "ready" {
+		t.Fatalf("updated task = %+v", updated)
+	}
+
+	filteredOut := run("task", "list", "--status", "awaiting_review", "--json")
+	var filtered []taskJSON
+	if err := json.Unmarshal([]byte(filteredOut), &filtered); err != nil {
+		t.Fatalf("decode filtered list %q: %v", filteredOut, err)
+	}
+	if len(filtered) != 1 || filtered[0].ID != created.ID {
+		t.Fatalf("filtered tasks = %+v", filtered)
+	}
+}
+
+func TestTaskCommandsRejectCrossProjectTask(t *testing.T) {
+	configRoot := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", configRoot)
+
+	repoA := t.TempDir()
+	repoB := t.TempDir()
+	for _, root := range []string{repoA, repoB} {
+		if err := os.Mkdir(filepath.Join(root, ".git"), 0o755); err != nil {
+			t.Fatalf("create .git directory: %v", err)
+		}
+	}
+
+	var out, errOut bytes.Buffer
+	application, err := New(&out, &errOut)
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+
+	runIn := func(root string, args ...string) error {
+		t.Helper()
+		t.Chdir(root)
+		out.Reset()
+		errOut.Reset()
+		return application.Run(context.Background(), args)
+	}
+
+	if err := runIn(repoA, "register"); err != nil {
+		t.Fatalf("register repo A: %v", err)
+	}
+	if err := runIn(repoB, "register"); err != nil {
+		t.Fatalf("register repo B: %v", err)
+	}
+	if err := runIn(repoA, "task", "add", "Belongs to A"); err != nil {
+		t.Fatalf("add task: %v", err)
+	}
+
+	err = runIn(repoB, "task", "claim", "TSK-1", "--agent", "agent-b")
+	if err == nil {
+		t.Fatal("cross-project claim error = nil, want error")
+	}
+	if !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("cross-project claim error = %v, want ErrNotFound", err)
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/project"
 	"github.com/albetnov/dyad/internal/store/sqlite"
+	"github.com/albetnov/dyad/internal/task"
 )
 
 // App is the composition root for the Dyad binary.
@@ -47,16 +48,81 @@ func New(out, errOut io.Writer) (*App, error) {
 func (a *App) Run(ctx context.Context, args []string) error {
 	root := cli.NewRootCommand(cli.Deps{
 		Register: a.register,
-		Out:      a.out,
-		Err:      a.errOut,
+		Tasks: cli.TaskDeps{
+			Add:          a.addTask,
+			List:         a.listTasks,
+			Claim:        a.claimTask,
+			UpdateStatus: a.updateTaskStatus,
+		},
+		Out: a.out,
+		Err: a.errOut,
 	})
 	root.SetArgs(args)
 	return root.ExecuteContext(ctx)
 }
 
 func (a *App) register(ctx context.Context, input project.RegisterInput) (project.Project, error) {
-	if err := a.paths.Ensure(); err != nil {
+	db, err := a.openDB(ctx)
+	if err != nil {
 		return project.Project{}, err
+	}
+	defer db.Close()
+
+	service := project.NewService(sqlite.NewProjectRepository(db.Gorm))
+	return service.Register(ctx, input)
+}
+
+func (a *App) addTask(ctx context.Context, input task.AddInput) (task.Task, error) {
+	runtime, err := a.openTaskRuntime(ctx)
+	if err != nil {
+		return task.Task{}, err
+	}
+	defer runtime.Close()
+
+	input.ProjectID = runtime.project.ID
+	return runtime.service.Add(ctx, input)
+}
+
+func (a *App) listTasks(ctx context.Context, input task.ListInput) ([]task.Task, error) {
+	runtime, err := a.openTaskRuntime(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer runtime.Close()
+
+	input.ProjectID = runtime.project.ID
+	return runtime.service.List(ctx, input)
+}
+
+func (a *App) claimTask(ctx context.Context, input task.ClaimInput) (task.Task, error) {
+	runtime, err := a.openTaskRuntime(ctx)
+	if err != nil {
+		return task.Task{}, err
+	}
+	defer runtime.Close()
+
+	if err := runtime.requireTask(ctx, input.TaskID); err != nil {
+		return task.Task{}, err
+	}
+	return runtime.service.Claim(ctx, input)
+}
+
+func (a *App) updateTaskStatus(ctx context.Context, input task.UpdateStatusInput) (task.Task, error) {
+	runtime, err := a.openTaskRuntime(ctx)
+	if err != nil {
+		return task.Task{}, err
+	}
+	defer runtime.Close()
+
+	if err := runtime.requireTask(ctx, input.TaskID); err != nil {
+		return task.Task{}, err
+	}
+	return runtime.service.UpdateStatus(ctx, input)
+}
+
+func (a *App) openDB(ctx context.Context) (*sqlite.DB, error) {
+	if err := a.paths.Ensure(); err != nil {
+		return nil, err
 	}
 
 	db, err := sqlite.Open(ctx, sqlite.Options{
@@ -64,10 +130,48 @@ func (a *App) register(ctx context.Context, input project.RegisterInput) (projec
 		Clock: a.clock,
 	})
 	if err != nil {
-		return project.Project{}, fmt.Errorf("open database: %w", err)
+		return nil, fmt.Errorf("open database: %w", err)
 	}
-	defer db.Close()
+	return db, nil
+}
 
-	service := project.NewService(sqlite.NewProjectRepository(db.Gorm))
-	return service.Register(ctx, input)
+type taskRuntime struct {
+	db      *sqlite.DB
+	project project.Project
+	service *task.Service
+}
+
+func (a *App) openTaskRuntime(ctx context.Context) (*taskRuntime, error) {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	projectService := project.NewService(sqlite.NewProjectRepository(db.Gorm))
+	currentProject, err := projectService.Resolve(ctx, "")
+	if err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("resolve project: %w", err)
+	}
+
+	return &taskRuntime{
+		db:      db,
+		project: currentProject,
+		service: task.NewService(sqlite.NewTaskRepository(db.Gorm), a.clock),
+	}, nil
+}
+
+func (r *taskRuntime) Close() error {
+	return r.db.Close()
+}
+
+func (r *taskRuntime) requireTask(ctx context.Context, id core.TaskID) error {
+	found, err := r.service.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if found.ProjectID != r.project.ID {
+		return fmt.Errorf("%w: task %s does not belong to %s", core.ErrNotFound, id, r.project.Name)
+	}
+	return nil
 }
