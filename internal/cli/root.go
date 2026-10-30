@@ -31,6 +31,7 @@ type UninstallFunc func(context.Context, UninstallOptions) error
 type Deps struct {
 	Register  RegisterFunc
 	Tasks     TaskDeps
+	Decisions DecisionDeps
 	MCP       MCPFunc
 	Uninstall UninstallFunc
 	In        io.Reader
@@ -78,6 +79,7 @@ func NewRootCommand(deps Deps) *cobra.Command {
 	root.Flags().BoolVar(&clear, "clear", false, "skip the uninstall confirmation prompt")
 	root.AddCommand(newRegisterCommand(deps))
 	root.AddCommand(newTaskCommand(deps))
+	root.AddCommand(newDecisionCommand(deps))
 	root.AddCommand(newMCPCommand(deps))
 
 	return root

@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strings"
 	"text/tabwriter"
 	"time"
 
 	"github.com/albetnov/dyad/internal/core"
+	"github.com/albetnov/dyad/internal/decision"
 	"github.com/albetnov/dyad/internal/project"
 	"github.com/albetnov/dyad/internal/task"
 )
@@ -40,6 +42,24 @@ type taskOutput struct {
 	LastSummary        string                      `json:"last_summary,omitempty"`
 	CreatedAt          string                      `json:"created_at"`
 	UpdatedAt          string                      `json:"updated_at"`
+}
+
+type decisionOutput struct {
+	ID                string   `json:"id"`
+	ProjectID         string   `json:"project_id"`
+	Title             string   `json:"title"`
+	Context           string   `json:"context,omitempty"`
+	OptionsConsidered []string `json:"options_considered"`
+	Decision          string   `json:"decision"`
+	Consequences      string   `json:"consequences,omitempty"`
+	PathScopes        []string `json:"path_scopes"`
+	Status            string   `json:"status"`
+	SupersedesID      string   `json:"supersedes_id,omitempty"`
+	SupersededByID    string   `json:"superseded_by_id,omitempty"`
+	DecidedAt         string   `json:"decided_at,omitempty"`
+	SupersededAt      string   `json:"superseded_at,omitempty"`
+	CreatedAt         string   `json:"created_at"`
+	UpdatedAt         string   `json:"updated_at"`
 }
 
 type deleteTaskOutput struct {
@@ -127,6 +147,125 @@ func writeDeletedTask(w io.Writer, id core.TaskID, asJSON bool) error {
 
 	_, err := fmt.Fprintf(w, "Deleted %s.\n", id)
 	return err
+}
+
+func writeDecision(w io.Writer, d decision.Decision, asJSON bool) error {
+	if asJSON {
+		return writeJSON(w, decisionToOutput(d))
+	}
+
+	if _, err := fmt.Fprintf(w, "%s  %s  %s\n", d.ID, d.Status, d.Title); err != nil {
+		return err
+	}
+	if d.Context != "" {
+		if _, err := fmt.Fprintf(w, "Context: %s\n", d.Context); err != nil {
+			return err
+		}
+	}
+	if len(d.OptionsConsidered) > 0 {
+		if _, err := fmt.Fprintln(w, "Options considered:"); err != nil {
+			return err
+		}
+		for _, option := range d.OptionsConsidered {
+			if _, err := fmt.Fprintf(w, "- %s\n", option); err != nil {
+				return err
+			}
+		}
+	}
+	if _, err := fmt.Fprintf(w, "Decision: %s\n", d.Decision); err != nil {
+		return err
+	}
+	if d.Consequences != "" {
+		if _, err := fmt.Fprintf(w, "Consequences: %s\n", d.Consequences); err != nil {
+			return err
+		}
+	}
+	if _, err := fmt.Fprintf(w, "Path scopes: %s\n", displayList(d.PathScopes)); err != nil {
+		return err
+	}
+	if d.SupersedesID != nil {
+		if _, err := fmt.Fprintf(w, "Supersedes: %s\n", d.SupersedesID); err != nil {
+			return err
+		}
+	}
+	if d.SupersededByID != nil {
+		if _, err := fmt.Fprintf(w, "Superseded by: %s\n", d.SupersededByID); err != nil {
+			return err
+		}
+	}
+	if d.DecidedAt != nil {
+		if _, err := fmt.Fprintf(w, "Decided: %s\n", d.DecidedAt.UTC().Format(time.RFC3339Nano)); err != nil {
+			return err
+		}
+	}
+	if d.SupersededAt != nil {
+		if _, err := fmt.Fprintf(w, "Superseded: %s\n", d.SupersededAt.UTC().Format(time.RFC3339Nano)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func writeDecisions(w io.Writer, decisions []decision.Decision, asJSON bool) error {
+	if asJSON {
+		outputs := make([]decisionOutput, 0, len(decisions))
+		for _, d := range decisions {
+			outputs = append(outputs, decisionToOutput(d))
+		}
+		return writeJSON(w, outputs)
+	}
+
+	if len(decisions) == 0 {
+		_, err := fmt.Fprintln(w, "No decisions.")
+		return err
+	}
+
+	writer := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	if _, err := fmt.Fprintln(writer, "ID\tSTATUS\tPATH SCOPES\tTITLE"); err != nil {
+		return err
+	}
+	for _, d := range decisions {
+		if _, err := fmt.Fprintf(writer, "%s\t%s\t%s\t%s\n", d.ID, d.Status, displayList(d.PathScopes), d.Title); err != nil {
+			return err
+		}
+	}
+	return writer.Flush()
+}
+
+func decisionToOutput(d decision.Decision) decisionOutput {
+	output := decisionOutput{
+		ID:                d.ID.String(),
+		ProjectID:         d.ProjectID.String(),
+		Title:             d.Title,
+		Context:           d.Context,
+		OptionsConsidered: append([]string{}, d.OptionsConsidered...),
+		Decision:          d.Decision,
+		Consequences:      d.Consequences,
+		PathScopes:        append([]string{}, d.PathScopes...),
+		Status:            d.Status.String(),
+		CreatedAt:         d.CreatedAt.UTC().Format(time.RFC3339Nano),
+		UpdatedAt:         d.UpdatedAt.UTC().Format(time.RFC3339Nano),
+	}
+	if d.SupersedesID != nil {
+		output.SupersedesID = d.SupersedesID.String()
+	}
+	if d.SupersededByID != nil {
+		output.SupersededByID = d.SupersededByID.String()
+	}
+	if d.DecidedAt != nil {
+		output.DecidedAt = d.DecidedAt.UTC().Format(time.RFC3339Nano)
+	}
+	if d.SupersededAt != nil {
+		output.SupersededAt = d.SupersededAt.UTC().Format(time.RFC3339Nano)
+	}
+	return output
+}
+
+func displayList(values []string) string {
+	if len(values) == 0 {
+		return "-"
+	}
+	return strings.Join(values, ", ")
 }
 
 func writeBulkTasks(w io.Writer, results []bulkTaskOutcome, asJSON bool) error {
