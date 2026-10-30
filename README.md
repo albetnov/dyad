@@ -135,9 +135,20 @@ dyad task add "First task" "Second task"
 dyad task edit TSK-1 TSK-2 --title "Shared title"
 dyad task delete TSK-1 TSK-2
 
+# Record and manage architectural decisions
+dyad decision add --title "Use SQLite" --context "Local-first storage" \
+  --option "Postgres" --option "DuckDB" --decision "Use embedded SQLite" \
+  --consequences "No database server" --path-scope "internal/store/**"
+dyad decision list
+dyad decision show DEC-1
+dyad decision accept DEC-1
+dyad decision supersede DEC-1 --by DEC-2
+
 ```
 
 Path scopes are relative to the project root and may include globs. Acceptance criteria are ordered and can be marked satisfied through MCP.
+
+Decision content is immutable after creation. Lifecycle commands change only status and supersession links; a proposed decision can be accepted or rejected, and an accepted decision can be superseded by another accepted decision.
 
 Add `--json` to any task command for machine-readable output. Bulk commands return per-item results and allow partial success; delete processes IDs in input order.
 
@@ -195,6 +206,11 @@ Navigate to **MCP Settings** and add a new stdio server:
 | `update_task_status` | Advances task status and records a summary. Claim identity is not an authorization gate. |
 | `delete_task` | Deletes a leaf task. Tasks with children must be reparented or deleted first. |
 | `delete_tasks` | Deletes multiple leaf tasks in input order and returns one result per item. |
+| `raise_decision_request` | Creates a proposed decision with context, options, consequences, and path scopes. |
+| `list_decisions` | Lists decisions in the resolved project, optionally filtered by status. |
+| `get_decision` | Returns one decision record by ID. |
+| `update_decision_status` | Accepts or rejects a proposed decision. |
+| `supersede_decision` | Marks an accepted decision as superseded by another accepted decision. |
 
 Bulk tools allow partial success. Inspect each result's `error` field rather than relying on a single tool-level failure.
 
@@ -203,7 +219,6 @@ Bulk tools allow partial success. Inspect each result's `error` field rather tha
 | MCP Tool | Description & Agent Protocol |
 | --- | --- |
 | `raise_open_question` | Flags technical ambiguity and links it to specific file paths (`path_scopes`). |
-| `raise_decision_request` | Proposes or records an Architectural Decision Record (ADR) to establish project boundaries. |
 | `declare_release` | Registers a milestone release with Git commit metadata. |
 
 ## 📦 Context Portability (`export` / `import`)
