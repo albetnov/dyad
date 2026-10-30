@@ -41,7 +41,7 @@ internal/
   project/       # feature: model, service, repository port
   task/          # feature: model, status machine, service, repository port
   store/
-    sqlite/      # adapter: DB open, migrations, repository implementations
+    sqlite/      # adapter: GORM row models, AutoMigrate, repository implementations
   cli/           # adapter: Cobra commands, plain/JSON output
   mcp/           # adapter: stdio MCP server and tool handlers
   tui/           # adapter: Bubble Tea root model and components (later)
@@ -162,23 +162,27 @@ TUI testing:
 - Keep tool names and schemas stable. Document breaking changes in the spec and README.
 - Resolve the project from `$PWD` at startup or per tool call. Never create repository-local state.
 
-## 7. SQLite conventions
+## 7. SQLite and GORM conventions
 
-- Use `modernc.org/sqlite` with `database/sql` to keep builds CGO-free.
-- Enable `journal_mode=WAL`, a busy timeout, and `foreign_keys=ON` on open.
-- Use embedded migrations and track the schema with `PRAGMA user_version`.
-- Run related writes in a transaction.
-- Make claims atomic with a conditional update, for example:
+- Use `github.com/libtnb/sqlite`, which wraps `modernc.org/sqlite`, with `gorm.io/gorm` v1.31+. Builds stay CGO-free.
+- Keep GORM row structs in `internal/store/sqlite`. Feature packages stay GORM-free; map rows to domain types at the adapter boundary.
+- Use `gorm.G[T](db)` for repository CRUD. `AutoMigrate` is not part of the generics API; call `db.AutoMigrate(&projectRow{}, &taskRow{})` at boot.
+- AutoMigrate owns additive schema changes. It does not drop or rename columns; make those changes with explicit SQL through GORM at boot when they become necessary.
+- AutoMigrate does not manage FTS5 virtual tables. Create those with explicit SQL.
+- Enable `journal_mode=WAL`, a busy timeout, `foreign_keys=ON`, and `synchronous=NORMAL` through the DSN. Limit the process connection pool to one connection.
+- Configure GORM's logger to stderr or a file. Never let it write to stdout, especially under `dyad mcp`.
+- Set GORM's `NowFunc` from `core.Clock` and enable `TranslateError`.
+- Make claims atomic with a conditional generic update, for example:
 
-```sql
-UPDATE tasks
-SET status = 'in_progress', claimed_by = ?
-WHERE id = ? AND status = 'unassigned';
+```go
+rows, err := gorm.G[taskRow](db).
+    Where("id = ? AND status = ?", id, "unassigned").
+    Updates(ctx, taskRow{Status: "in_progress", ClaimedBy: &agentID})
 ```
 
-Check `RowsAffected` and return a domain conflict if another agent won the race.
+Check rows affected and return a domain conflict if another agent won the race.
 
-- Store timestamps as UTC RFC3339 text.
+- Store timestamps as UTC.
 - Test repositories against a real SQLite file in `t.TempDir()`. Do not mock SQL behavior.
 - Never make the repository the place where business rules live. It persists state; the feature service decides what is allowed.
 
