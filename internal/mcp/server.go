@@ -12,6 +12,7 @@ import (
 
 	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/decision"
+	"github.com/albetnov/dyad/internal/question"
 	"github.com/albetnov/dyad/internal/task"
 )
 
@@ -22,23 +23,26 @@ and delete_task for one task, or create_tasks, update_tasks, and delete_tasks
 for batches with per-item results. Use get_task_execution_bundle for prompt-ready
 task context including parent and child tasks. Use raise_decision_request,
 list_decisions, get_decision, update_decision_status, and supersede_decision
-for architectural decision records.`
+for architectural decision records. Use raise_open_question, list_questions,
+get_question, and resolve_open_question for contextual open questions.`
 
 // Server is Dyad's MCP adapter.
 type Server struct {
 	projectID core.ProjectID
 	tasks     *task.Service
 	decisions *decision.Service
+	questions *question.Service
 	sessionID string
 	sdk       *mcpgo.Server
 }
 
 // New constructs the MCP server and registers its tools.
-func New(projectID core.ProjectID, tasks *task.Service, decisions *decision.Service, logger *slog.Logger) *Server {
+func New(projectID core.ProjectID, tasks *task.Service, decisions *decision.Service, questions *question.Service, logger *slog.Logger) *Server {
 	s := &Server{
 		projectID: projectID,
 		tasks:     tasks,
 		decisions: decisions,
+		questions: questions,
 		sessionID: newSessionID(),
 	}
 
@@ -127,6 +131,26 @@ func New(projectID core.ProjectID, tasks *task.Service, decisions *decision.Serv
 		Name:        "supersede_decision",
 		Description: "Mark an accepted decision as superseded by another accepted decision.",
 	}, s.supersedeDecision)
+
+	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+		Name:        "raise_open_question",
+		Description: "Create an open question anchored to a task or path scopes with priority and context.",
+	}, s.raiseOpenQuestion)
+
+	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+		Name:        "list_questions",
+		Description: "List open questions in the current project, optionally filtered by status.",
+	}, s.listQuestions)
+
+	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+		Name:        "get_question",
+		Description: "Return one open question by identifier.",
+	}, s.getQuestion)
+
+	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+		Name:        "resolve_open_question",
+		Description: "Resolve an open question into an accepted architectural decision and link both records.",
+	}, s.resolveOpenQuestion)
 
 	return s
 }

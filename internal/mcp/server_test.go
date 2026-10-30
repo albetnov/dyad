@@ -13,6 +13,7 @@ import (
 
 	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/decision"
+	"github.com/albetnov/dyad/internal/question"
 	"github.com/albetnov/dyad/internal/store/sqlite"
 	"github.com/albetnov/dyad/internal/task"
 )
@@ -42,7 +43,8 @@ func newTestServer(t *testing.T) (*Server, *task.Service) {
 
 	service := task.NewService(sqlite.NewTaskRepository(db.Gorm), testClock())
 	decisionService := decision.NewService(sqlite.NewDecisionRepository(db.Gorm), testClock())
-	return New(core.ProjectID(1), service, decisionService, nil), service
+	questionService := question.NewService(sqlite.NewQuestionRepository(db.Gorm), service, decisionService, testClock())
+	return New(core.ProjectID(1), service, decisionService, questionService, nil), service
 }
 
 func connectTestClient(t *testing.T, server *Server) *mcpgo.ClientSession {
@@ -129,6 +131,7 @@ func TestServerListsTools(t *testing.T) {
 		"delete_task", "delete_tasks",
 		"raise_decision_request", "list_decisions", "get_decision",
 		"update_decision_status", "supersede_decision",
+		"raise_open_question", "list_questions", "get_question", "resolve_open_question",
 	} {
 		if !names[name] {
 			t.Fatalf("tool %q not registered; got %+v", name, names)
@@ -564,6 +567,99 @@ func TestDecisionToolsRejectInvalidInput(t *testing.T) {
 	}
 	if !strings.Contains(toolText(t, result), "supersede_decision") {
 		t.Fatalf("tool error = %q, want supersede guidance", toolText(t, result))
+	}
+}
+
+func TestQuestionTools(t *testing.T) {
+	server, service := newTestServer(t)
+	task, err := service.Add(context.Background(), task.AddInput{
+		ProjectID: 1,
+		Title:     "Auth work",
+	})
+	if err != nil {
+		t.Fatalf("Add(task) error = %v", err)
+	}
+	session := connectTestClient(t, server)
+
+	created := callTool[questionView](t, session, "raise_open_question", map[string]any{
+		"question":    "Should tokens rotate?",
+		"context":     "Security review",
+		"task_id":     task.ID.String(),
+		"path_scopes": []string{"src/auth/**"},
+		"priority":    "HIGH",
+	})
+	if created.ID != "Q-1" || created.Status != "open" || created.Priority != "high" {
+		t.Fatalf("created question = %+v", created)
+	}
+	if created.TaskID != task.ID.String() || len(created.PathScopes) != 1 {
+		t.Fatalf("question anchors = %+v", created)
+	}
+
+	listed := callTool[listQuestionsOutput](t, session, "list_questions", map[string]any{"status": "open"})
+	if len(listed.Questions) != 1 || listed.Questions[0].ID != created.ID {
+		t.Fatalf("open questions = %+v", listed.Questions)
+	}
+
+	found := callTool[questionView](t, session, "get_question", map[string]any{"question_id": created.ID})
+	if found.Question != "Should tokens rotate?" {
+		t.Fatalf("get_question = %+v", found)
+	}
+
+	resolved := callTool[resolveOpenQuestionOutput](t, session, "resolve_open_question", map[string]any{
+		"question_id":  created.ID,
+		"decision":     "Rotate refresh tokens",
+		"consequences": "Requires token storage",
+	})
+	if resolved.Question.Status != "resolved" || resolved.Question.ResolutionDecisionID != resolved.Decision.ID {
+		t.Fatalf("resolution = %+v", resolved)
+	}
+	if resolved.Decision.Status != "accepted" || resolved.Decision.Title != "Should tokens rotate?" {
+		t.Fatalf("promoted decision = %+v", resolved.Decision)
+	}
+
+	open := callTool[listQuestionsOutput](t, session, "list_questions", map[string]any{"status": "open"})
+	if len(open.Questions) != 0 {
+		t.Fatalf("open questions after resolve = %+v", open.Questions)
+	}
+	resolvedList := callTool[listQuestionsOutput](t, session, "list_questions", map[string]any{"status": "resolved"})
+	if len(resolvedList.Questions) != 1 || resolvedList.Questions[0].ID != created.ID {
+		t.Fatalf("resolved questions = %+v", resolvedList.Questions)
+	}
+
+	again, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
+		Name: "resolve_open_question",
+		Arguments: map[string]any{
+			"question_id": created.ID,
+			"decision":    "Again",
+		},
+	})
+	if err != nil {
+		t.Fatalf("CallTool() protocol error = %v", err)
+	}
+	if !again.IsError {
+		t.Fatal("second resolve IsError = false, want true")
+	}
+}
+
+func TestQuestionToolsRejectInvalidPriority(t *testing.T) {
+	server, _ := newTestServer(t)
+	session := connectTestClient(t, server)
+
+	result, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
+		Name: "raise_open_question",
+		Arguments: map[string]any{
+			"question": "Question",
+			"priority": "urgent",
+		},
+	})
+	if err != nil {
+		t.Fatalf("CallTool() protocol error = %v", err)
+	}
+	if !result.IsError {
+		t.Fatal("raise_open_question IsError = false, want true")
+	}
+	if !strings.Contains(toolText(t, result), "invalid input") {
+		t.Fatalf("tool error = %q, want invalid input", toolText(t, result))
 	}
 }
 

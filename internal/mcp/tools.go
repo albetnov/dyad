@@ -10,6 +10,7 @@ import (
 
 	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/decision"
+	"github.com/albetnov/dyad/internal/question"
 	"github.com/albetnov/dyad/internal/task"
 )
 
@@ -79,6 +80,52 @@ type decisionView struct {
 	SupersededAt      string   `json:"superseded_at,omitempty" jsonschema:"supersession timestamp"`
 	CreatedAt         string   `json:"created_at" jsonschema:"creation timestamp"`
 	UpdatedAt         string   `json:"updated_at" jsonschema:"last update timestamp"`
+}
+
+type raiseOpenQuestionInput struct {
+	Question   string   `json:"question" jsonschema:"open question text"`
+	Context    string   `json:"context,omitempty" jsonschema:"background context"`
+	TaskID     string   `json:"task_id,omitempty" jsonschema:"optional task anchor such as TSK-1"`
+	PathScopes []string `json:"path_scopes,omitempty" jsonschema:"relative path scopes or globs"`
+	Priority   string   `json:"priority,omitempty" jsonschema:"priority: low, medium, high, critical"`
+}
+
+type listQuestionsInput struct {
+	Status string `json:"status,omitempty" jsonschema:"optional status filter: open, resolved"`
+}
+
+type listQuestionsOutput struct {
+	Questions []questionView `json:"questions" jsonschema:"questions in the current project"`
+}
+
+type getQuestionInput struct {
+	QuestionID string `json:"question_id" jsonschema:"question identifier such as Q-1"`
+}
+
+type resolveOpenQuestionInput struct {
+	QuestionID   string `json:"question_id" jsonschema:"question identifier such as Q-1"`
+	Decision     string `json:"decision" jsonschema:"chosen decision that resolves the question"`
+	Consequences string `json:"consequences,omitempty" jsonschema:"expected consequences"`
+}
+
+type resolveOpenQuestionOutput struct {
+	Question questionView `json:"question" jsonschema:"resolved question"`
+	Decision decisionView `json:"decision" jsonschema:"accepted decision created from the question"`
+}
+
+type questionView struct {
+	ID                   string   `json:"id" jsonschema:"question identifier"`
+	ProjectID            string   `json:"project_id" jsonschema:"project identifier"`
+	TaskID               string   `json:"task_id,omitempty" jsonschema:"task anchor"`
+	PathScopes           []string `json:"path_scopes" jsonschema:"relative path scopes or globs"`
+	Question             string   `json:"question" jsonschema:"question text"`
+	Context              string   `json:"context,omitempty" jsonschema:"background context"`
+	Priority             string   `json:"priority" jsonschema:"question priority"`
+	Status               string   `json:"status" jsonschema:"question status"`
+	ResolutionDecisionID string   `json:"resolution_decision_id,omitempty" jsonschema:"accepted decision that resolved the question"`
+	ResolvedAt           string   `json:"resolved_at,omitempty" jsonschema:"resolution timestamp"`
+	CreatedAt            string   `json:"created_at" jsonschema:"creation timestamp"`
+	UpdatedAt            string   `json:"updated_at" jsonschema:"last update timestamp"`
 }
 
 type claimTaskInput struct {
@@ -567,6 +614,121 @@ func (s *Server) supersedeDecision(ctx context.Context, _ *mcpgo.CallToolRequest
 		return nil, decisionView{}, toolError(err)
 	}
 	return nil, newDecisionView(updated), nil
+}
+
+func (s *Server) raiseOpenQuestion(ctx context.Context, _ *mcpgo.CallToolRequest, input raiseOpenQuestionInput) (*mcpgo.CallToolResult, questionView, error) {
+	var taskID *core.TaskID
+	if strings.TrimSpace(input.TaskID) != "" {
+		parsed, err := core.ParseTaskID(input.TaskID)
+		if err != nil {
+			return nil, questionView{}, toolError(err)
+		}
+		taskID = &parsed
+	}
+
+	var priority question.Priority
+	if strings.TrimSpace(input.Priority) != "" {
+		parsed, err := question.ParsePriority(input.Priority)
+		if err != nil {
+			return nil, questionView{}, toolError(err)
+		}
+		priority = parsed
+	}
+
+	created, err := s.questions.Create(ctx, question.CreateInput{
+		ProjectID:  s.projectID,
+		TaskID:     taskID,
+		PathScopes: input.PathScopes,
+		Question:   input.Question,
+		Context:    input.Context,
+		Priority:   priority,
+	})
+	if err != nil {
+		return nil, questionView{}, toolError(err)
+	}
+	return nil, newQuestionView(created), nil
+}
+
+func (s *Server) listQuestions(ctx context.Context, _ *mcpgo.CallToolRequest, input listQuestionsInput) (*mcpgo.CallToolResult, listQuestionsOutput, error) {
+	var status *question.Status
+	if strings.TrimSpace(input.Status) != "" {
+		parsed, err := question.ParseStatus(input.Status)
+		if err != nil {
+			return nil, listQuestionsOutput{}, toolError(err)
+		}
+		status = &parsed
+	}
+
+	questions, err := s.questions.List(ctx, question.ListInput{
+		ProjectID: s.projectID,
+		Status:    status,
+	})
+	if err != nil {
+		return nil, listQuestionsOutput{}, toolError(err)
+	}
+
+	views := make([]questionView, 0, len(questions))
+	for _, q := range questions {
+		views = append(views, newQuestionView(q))
+	}
+	return nil, listQuestionsOutput{Questions: views}, nil
+}
+
+func (s *Server) getQuestion(ctx context.Context, _ *mcpgo.CallToolRequest, input getQuestionInput) (*mcpgo.CallToolResult, questionView, error) {
+	questionID, err := core.ParseQuestionID(input.QuestionID)
+	if err != nil {
+		return nil, questionView{}, toolError(err)
+	}
+
+	found, err := s.questions.Get(ctx, questionID)
+	if err != nil {
+		return nil, questionView{}, toolError(err)
+	}
+	return nil, newQuestionView(found), nil
+}
+
+func (s *Server) resolveOpenQuestion(ctx context.Context, _ *mcpgo.CallToolRequest, input resolveOpenQuestionInput) (*mcpgo.CallToolResult, resolveOpenQuestionOutput, error) {
+	questionID, err := core.ParseQuestionID(input.QuestionID)
+	if err != nil {
+		return nil, resolveOpenQuestionOutput{}, toolError(err)
+	}
+
+	resolution, err := s.questions.Resolve(ctx, question.ResolveInput{
+		QuestionID:   questionID,
+		Decision:     input.Decision,
+		Consequences: input.Consequences,
+	})
+	if err != nil {
+		return nil, resolveOpenQuestionOutput{}, toolError(err)
+	}
+	return nil, resolveOpenQuestionOutput{
+		Question: newQuestionView(resolution.Question),
+		Decision: newDecisionView(resolution.Decision),
+	}, nil
+}
+
+func newQuestionView(q question.Question) questionView {
+	view := questionView{
+		ID:         q.ID.String(),
+		ProjectID:  q.ProjectID.String(),
+		PathScopes: append([]string{}, q.PathScopes...),
+		Question:   q.Question,
+		Context:    q.Context,
+		Priority:   q.Priority.String(),
+		Status:     q.Status.String(),
+		CreatedAt:  q.CreatedAt.UTC().Format(time.RFC3339Nano),
+		UpdatedAt:  q.UpdatedAt.UTC().Format(time.RFC3339Nano),
+	}
+	if q.TaskID != nil {
+		view.TaskID = q.TaskID.String()
+	}
+	if q.ResolutionDecisionID != nil {
+		view.ResolutionDecisionID = q.ResolutionDecisionID.String()
+	}
+	if q.ResolvedAt != nil {
+		view.ResolvedAt = q.ResolvedAt.UTC().Format(time.RFC3339Nano)
+	}
+	return view
 }
 
 func newDecisionView(d decision.Decision) decisionView {
