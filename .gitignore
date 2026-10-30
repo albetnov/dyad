@@ -1,1 +1,47 @@
-# WIP: To be filled
+# Go build and test artifacts
+/dyad
+/cmd/dyad/dyad
+/bin/
+/dist/
+*.exe
+*.test
+*.out
+coverage.out
+coverage.html
+*.prof
+*.pprof
+
+# Local databases and Dyad artifacts
+# Dyad's real state belongs in ~/.config/dyad; these only catch accidents and test leftovers.
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.dyadpack
+
+# Logs and debug output
+*.log
+debug.log
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+
+# Editor and OS noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Local agent tooling, until the TUI design skill has been evaluated
+.agents/
+skills-lock.json
+
+# Local temporary directories
+/tmp/
+.tmp/

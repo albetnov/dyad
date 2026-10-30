@@ -1,0 +1,10 @@
+# Bubble Tea golden frames are raw terminal output. Never normalize line endings.
+*.golden -text
+
+# Keep source and docs LF across platforms.
+*.go text eol=lf
+*.md text eol=lf
+*.sql text eol=lf
+
+# Portable Dyad snapshots are archives when they exist.
+*.dyadpack binary

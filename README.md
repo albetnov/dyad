@@ -64,7 +64,7 @@ When you launch `dyad` or run `dyad mcp`, Dyad checks your current working direc
 
 ```bash
 # Install via Go
-go install github.com/dyad-dev/dyad@latest
+go install github.com/albetnov/dyad/cmd/dyad@latest
 
 # Or using Homebrew
 brew install dyad-dev/tap/dyad
