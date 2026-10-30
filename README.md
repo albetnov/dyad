@@ -104,9 +104,14 @@ dyad task edit TSK-1 --clear-parent
 # Delete a leaf task; tasks with children must be reparented or deleted first
 dyad task delete TSK-3
 
+# Bulk forms apply to multiple titles or IDs
+dyad task add "First task" "Second task"
+dyad task edit TSK-1 TSK-2 --title "Shared title"
+dyad task delete TSK-1 TSK-2
+
 ```
 
-Add `--json` to any task command for machine-readable output.
+Add `--json` to any task command for machine-readable output. Bulk commands return per-item results and allow partial success; delete processes IDs in input order.
 
 ### 4. Launch the TUI
 
@@ -154,10 +159,15 @@ Navigate to **MCP Settings** and add a new stdio server:
 | --- | --- |
 | `list_tasks` | Lists tasks in the resolved project, optionally filtered by status. |
 | `create_task` | Creates an unassigned task, optionally attached to a parent task. |
+| `create_tasks` | Creates multiple tasks and returns one result per item. |
 | `claim_task` | Records self-reported claimant metadata for an `agent_id`. Duplicate claims are allowed and do not block updates. |
 | `update_task` | Updates title, description, or parent metadata without changing lifecycle status or claim data. |
+| `update_tasks` | Applies per-item metadata updates and returns one result per item. |
 | `update_task_status` | Advances task status and records a summary. Claim identity is not an authorization gate. |
 | `delete_task` | Deletes a leaf task. Tasks with children must be reparented or deleted first. |
+| `delete_tasks` | Deletes multiple leaf tasks in input order and returns one result per item. |
+
+Bulk tools allow partial success. Inspect each result's `error` field rather than relying on a single tool-level failure.
 
 ### Planned tools
 
