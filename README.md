@@ -126,7 +126,7 @@ Navigate to **MCP Settings** and add a new stdio server:
 | MCP Tool | Description & Agent Protocol |
 | --- | --- |
 | `get_task_execution_bundle` | Fetches task spec, path scopes, linked ADRs, and blocking open questions in a single prompt bundle. |
-| `claim_task` | Locks an unassigned task for an `agent_id` before code generation begins. |
+| `claim_task` | Records self-reported claimant metadata for an `agent_id`. Duplicate claims are allowed and do not block updates. |
 | `update_task_status` | Updates progress, attaches execution logs, and links partial completion rationale. |
 | `raise_open_question` | Flags technical ambiguity and links it to specific file paths (`path_scopes`). |
 | `raise_decision_request` | Proposes or records an Architectural Decision Record (ADR) to establish project boundaries. |

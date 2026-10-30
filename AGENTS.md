@@ -173,21 +173,9 @@ TUI testing:
 - Enable `journal_mode=WAL`, a busy timeout, `foreign_keys=ON`, and `synchronous=NORMAL` through the DSN. Limit the process connection pool to one connection.
 - Configure GORM's logger to stderr or a file. Never let it write to stdout, especially under `dyad mcp`.
 - Set GORM's `NowFunc` from `core.Clock` and enable `TranslateError`.
-- Make claims atomic with a conditional multi-column update, for example:
-
-```go
-result := db.WithContext(ctx).
-    Model(&taskRow{}).
-    Where("id = ? AND status = ?", id, "unassigned").
-    Where("claimed_by IS NULL").
-    UpdateColumns(map[string]any{
-        "status":     "in_progress",
-        "claimed_by": agentID,
-        "updated_at": at,
-    })
-```
-
-Check `RowsAffected` and return a domain conflict if another agent won the race.
+- Treat claim fields (`claimed_by`, harness/model/session, claim time) as self-reported audit metadata. They must never authorize or block an update.
+- Claims are advisory. A duplicate claim updates the metadata instead of failing. A claim may move `unassigned` to `in_progress`; finished tasks remain unclaimable.
+- Status updates never check the claimant. Only the status transition rules protect task state.
 
 - Store timestamps as UTC.
 - Test repositories against a real SQLite file in `t.TempDir()`. Do not mock SQL behavior.
