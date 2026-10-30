@@ -11,6 +11,7 @@ import (
 	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/decision"
 	"github.com/albetnov/dyad/internal/project"
+	"github.com/albetnov/dyad/internal/question"
 	"github.com/albetnov/dyad/internal/task"
 )
 
@@ -60,6 +61,26 @@ type decisionOutput struct {
 	SupersededAt      string   `json:"superseded_at,omitempty"`
 	CreatedAt         string   `json:"created_at"`
 	UpdatedAt         string   `json:"updated_at"`
+}
+
+type questionOutput struct {
+	ID                   string   `json:"id"`
+	ProjectID            string   `json:"project_id"`
+	TaskID               string   `json:"task_id,omitempty"`
+	PathScopes           []string `json:"path_scopes"`
+	Question             string   `json:"question"`
+	Context              string   `json:"context,omitempty"`
+	Priority             string   `json:"priority"`
+	Status               string   `json:"status"`
+	ResolutionDecisionID string   `json:"resolution_decision_id,omitempty"`
+	ResolvedAt           string   `json:"resolved_at,omitempty"`
+	CreatedAt            string   `json:"created_at"`
+	UpdatedAt            string   `json:"updated_at"`
+}
+
+type questionResolutionOutput struct {
+	Question questionOutput `json:"question"`
+	Decision decisionOutput `json:"decision"`
 }
 
 type deleteTaskOutput struct {
@@ -266,6 +287,106 @@ func displayList(values []string) string {
 		return "-"
 	}
 	return strings.Join(values, ", ")
+}
+
+func writeQuestion(w io.Writer, q question.Question, asJSON bool) error {
+	if asJSON {
+		return writeJSON(w, questionToOutput(q))
+	}
+
+	if _, err := fmt.Fprintf(w, "%s  %s  %s  %s\n", q.ID, q.Status, q.Priority, q.Question); err != nil {
+		return err
+	}
+	if q.TaskID != nil {
+		if _, err := fmt.Fprintf(w, "Task: %s\n", q.TaskID); err != nil {
+			return err
+		}
+	}
+	if q.Context != "" {
+		if _, err := fmt.Fprintf(w, "Context: %s\n", q.Context); err != nil {
+			return err
+		}
+	}
+	if _, err := fmt.Fprintf(w, "Path scopes: %s\n", displayList(q.PathScopes)); err != nil {
+		return err
+	}
+	if q.ResolutionDecisionID != nil {
+		if _, err := fmt.Fprintf(w, "Resolved by: %s\n", q.ResolutionDecisionID); err != nil {
+			return err
+		}
+	}
+	if q.ResolvedAt != nil {
+		if _, err := fmt.Fprintf(w, "Resolved: %s\n", q.ResolvedAt.UTC().Format(time.RFC3339Nano)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func writeQuestions(w io.Writer, questions []question.Question, asJSON bool) error {
+	if asJSON {
+		outputs := make([]questionOutput, 0, len(questions))
+		for _, q := range questions {
+			outputs = append(outputs, questionToOutput(q))
+		}
+		return writeJSON(w, outputs)
+	}
+
+	if len(questions) == 0 {
+		_, err := fmt.Fprintln(w, "No questions.")
+		return err
+	}
+
+	writer := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	if _, err := fmt.Fprintln(writer, "ID\tSTATUS\tPRIORITY\tTASK\tQUESTION"); err != nil {
+		return err
+	}
+	for _, q := range questions {
+		taskID := "-"
+		if q.TaskID != nil {
+			taskID = q.TaskID.String()
+		}
+		if _, err := fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\n", q.ID, q.Status, q.Priority, taskID, q.Question); err != nil {
+			return err
+		}
+	}
+	return writer.Flush()
+}
+
+func writeQuestionResolution(w io.Writer, resolution question.Resolution, asJSON bool) error {
+	if asJSON {
+		return writeJSON(w, questionResolutionOutput{
+			Question: questionToOutput(resolution.Question),
+			Decision: decisionToOutput(resolution.Decision),
+		})
+	}
+
+	_, err := fmt.Fprintf(w, "Resolved %s -> %s\n", resolution.Question.ID, resolution.Decision.ID)
+	return err
+}
+
+func questionToOutput(q question.Question) questionOutput {
+	output := questionOutput{
+		ID:         q.ID.String(),
+		ProjectID:  q.ProjectID.String(),
+		PathScopes: append([]string{}, q.PathScopes...),
+		Question:   q.Question,
+		Context:    q.Context,
+		Priority:   q.Priority.String(),
+		Status:     q.Status.String(),
+		CreatedAt:  q.CreatedAt.UTC().Format(time.RFC3339Nano),
+		UpdatedAt:  q.UpdatedAt.UTC().Format(time.RFC3339Nano),
+	}
+	if q.TaskID != nil {
+		output.TaskID = q.TaskID.String()
+	}
+	if q.ResolutionDecisionID != nil {
+		output.ResolutionDecisionID = q.ResolutionDecisionID.String()
+	}
+	if q.ResolvedAt != nil {
+		output.ResolvedAt = q.ResolvedAt.UTC().Format(time.RFC3339Nano)
+	}
+	return output
 }
 
 func writeBulkTasks(w io.Writer, results []bulkTaskOutcome, asJSON bool) error {
