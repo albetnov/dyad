@@ -4,6 +4,14 @@ Dyad is a local-first, TUI-first project tracker and operational ledger for huma
 
 Product behavior is defined by `agent_native_project_tracker_specification.md`. `README.md` is the public overview. This file is the engineering contract for the repository. Follow it unless a task explicitly overrides it. If the code and this document disagree, fix both in the same change.
 
+## Self-tracking
+
+This repository is tracked by Dyad itself: the project is registered in the central XDG database and non-trivial work is recorded as Dyad tasks. Prefer the tool over ad-hoc notes.
+
+- Use the MCP server (`dyad mcp`) when your client supports it; it exposes the task tools directly.
+- Otherwise run the binary from source: `go run ./cmd/dyad task list`, `go run ./cmd/dyad task add ...`, and so on.
+- Claim a task before starting it, and update its status as you work. Claim metadata is advisory and never an authorization gate.
+
 ## 1. Non-negotiables
 
 - DO NOT COMMIT UNTRACKED FILES THAT ISN'T ORIGINATED FROM YOUR CHANGES.
@@ -200,4 +208,4 @@ Use table-driven tests, `t.Helper`, `t.Cleanup`, and `t.TempDir`. Avoid sleeps a
 - Keep changes focused. Do not mix refactors, formatting, and behavior changes without a reason.
 - Update this guide when an architecture rule changes.
 - Update the specification when product behavior changes.
-- Once the Dyad task ledger is available, track non-trivial work as Dyad tasks instead of ad-hoc notes.
+- Track non-trivial work as Dyad tasks instead of ad-hoc notes; see [Self-tracking](#self-tracking).
