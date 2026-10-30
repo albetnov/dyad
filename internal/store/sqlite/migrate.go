@@ -18,6 +18,8 @@ func Migrate(ctx context.Context, db *gorm.DB) error {
 		&taskRow{},
 		&taskPathScopeRow{},
 		&taskAcceptanceCriterionRow{},
+		&decisionRow{},
+		&decisionPathScopeRow{},
 	); err != nil {
 		return fmt.Errorf("auto migrate: %w", err)
 	}
