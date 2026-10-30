@@ -1,0 +1,292 @@
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	mcpgo "github.com/modelcontextprotocol/go-sdk/mcp"
+	"gorm.io/gorm/logger"
+
+	"github.com/albetnov/dyad/internal/core"
+	"github.com/albetnov/dyad/internal/store/sqlite"
+	"github.com/albetnov/dyad/internal/task"
+)
+
+var testNow = time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
+
+func testClock() core.Clock {
+	return core.ClockFunc(func() time.Time { return testNow })
+}
+
+func newTestServer(t *testing.T) (*Server, *task.Service) {
+	t.Helper()
+
+	db, err := sqlite.Open(context.Background(), sqlite.Options{
+		Path:   filepath.Join(t.TempDir(), "dyad.db"),
+		Clock:  testClock(),
+		Logger: logger.Discard,
+	})
+	if err != nil {
+		t.Fatalf("open database: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Errorf("close database: %v", err)
+		}
+	})
+
+	service := task.NewService(sqlite.NewTaskRepository(db.Gorm), testClock())
+	return New(core.ProjectID(1), service, nil), service
+}
+
+func connectTestClient(t *testing.T, server *Server) *mcpgo.ClientSession {
+	t.Helper()
+
+	client := mcpgo.NewClient(&mcpgo.Implementation{
+		Name:    "test-harness",
+		Version: "1.0",
+	}, nil)
+
+	serverTransport, clientTransport := mcpgo.NewInMemoryTransports()
+	serverSession, err := server.SDK().Connect(context.Background(), serverTransport, nil)
+	if err != nil {
+		t.Fatalf("connect server: %v", err)
+	}
+	t.Cleanup(func() { _ = serverSession.Close() })
+
+	clientSession, err := client.Connect(context.Background(), clientTransport, nil)
+	if err != nil {
+		t.Fatalf("connect client: %v", err)
+	}
+	t.Cleanup(func() { _ = clientSession.Close() })
+
+	return clientSession
+}
+
+func callTool[T any](t *testing.T, session *mcpgo.ClientSession, name string, arguments map[string]any) T {
+	t.Helper()
+
+	result, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
+		Name:      name,
+		Arguments: arguments,
+	})
+	if err != nil {
+		t.Fatalf("CallTool(%s) error = %v", name, err)
+	}
+	if result.IsError {
+		t.Fatalf("CallTool(%s) tool error = %s", name, toolText(t, result))
+	}
+
+	data, err := json.Marshal(result.StructuredContent)
+	if err != nil {
+		t.Fatalf("marshal structured content: %v", err)
+	}
+
+	var output T
+	if err := json.Unmarshal(data, &output); err != nil {
+		t.Fatalf("unmarshal structured content %s: %v", data, err)
+	}
+	return output
+}
+
+func toolText(t *testing.T, result *mcpgo.CallToolResult) string {
+	t.Helper()
+
+	for _, content := range result.Content {
+		if text, ok := content.(*mcpgo.TextContent); ok {
+			return text.Text
+		}
+	}
+	return ""
+}
+
+func TestServerListsTools(t *testing.T) {
+	server, _ := newTestServer(t)
+	session := connectTestClient(t, server)
+
+	result, err := session.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("ListTools() error = %v", err)
+	}
+
+	names := make(map[string]bool)
+	for _, tool := range result.Tools {
+		names[tool.Name] = true
+	}
+	for _, name := range []string{"list_tasks", "claim_task", "update_task_status"} {
+		if !names[name] {
+			t.Fatalf("tool %q not registered; got %+v", name, names)
+		}
+	}
+}
+
+func TestTaskToolsLifecycle(t *testing.T) {
+	server, service := newTestServer(t)
+	created, err := service.Add(context.Background(), task.AddInput{
+		ProjectID:   1,
+		Title:       "Implement MCP",
+		Description: "stdio tools",
+	})
+	if err != nil {
+		t.Fatalf("Add() error = %v", err)
+	}
+	if _, err := service.Add(context.Background(), task.AddInput{
+		ProjectID: 2,
+		Title:     "Other project",
+	}); err != nil {
+		t.Fatalf("Add(other project) error = %v", err)
+	}
+
+	session := connectTestClient(t, server)
+
+	listed := callTool[listTasksOutput](t, session, "list_tasks", map[string]any{})
+	if len(listed.Tasks) != 1 || listed.Tasks[0].ID != created.ID.String() {
+		t.Fatalf("list_tasks = %+v", listed)
+	}
+
+	claimed := callTool[taskView](t, session, "claim_task", map[string]any{
+		"task_id":  created.ID.String(),
+		"agent_id": "agent-a",
+		"model":    "model-x",
+	})
+	if claimed.Status != string(task.StatusInProgress) {
+		t.Fatalf("claim status = %q", claimed.Status)
+	}
+	if claimed.ClaimedBy != "agent-a" {
+		t.Fatalf("claimed_by = %q, want agent-a", claimed.ClaimedBy)
+	}
+	if claimed.ClaimedByModel != "model-x" {
+		t.Fatalf("claimed_by_model = %q, want model-x", claimed.ClaimedByModel)
+	}
+	if claimed.ClaimedByHarness != "test-harness 1.0" {
+		t.Fatalf("claimed_by_harness = %q, want test-harness 1.0", claimed.ClaimedByHarness)
+	}
+	if claimed.ClaimedBySession == "" {
+		t.Fatal("claimed_by_session is empty")
+	}
+	if claimed.ClaimedAt == "" {
+		t.Fatal("claimed_at is empty")
+	}
+
+	reclaimed := callTool[taskView](t, session, "claim_task", map[string]any{
+		"task_id":  created.ID.String(),
+		"agent_id": "agent-b",
+	})
+	if reclaimed.ClaimedBy != "agent-b" {
+		t.Fatalf("re-claim claimed_by = %q, want agent-b", reclaimed.ClaimedBy)
+	}
+	if reclaimed.Status != string(task.StatusInProgress) {
+		t.Fatalf("re-claim status = %q, want in_progress", reclaimed.Status)
+	}
+
+	updated := callTool[taskView](t, session, "update_task_status", map[string]any{
+		"task_id": created.ID.String(),
+		"status":  string(task.StatusAwaitingReview),
+		"summary": "final pass",
+	})
+	if updated.Status != string(task.StatusAwaitingReview) {
+		t.Fatalf("update status = %q, want awaiting_review", updated.Status)
+	}
+	if updated.LastSummary != "final pass" {
+		t.Fatalf("last_summary = %q, want final pass", updated.LastSummary)
+	}
+
+	filtered := callTool[listTasksOutput](t, session, "list_tasks", map[string]any{
+		"status": string(task.StatusAwaitingReview),
+	})
+	if len(filtered.Tasks) != 1 || filtered.Tasks[0].ID != created.ID.String() {
+		t.Fatalf("filtered list_tasks = %+v", filtered)
+	}
+}
+
+func TestUpdateFromDifferentClientAllowed(t *testing.T) {
+	server, service := newTestServer(t)
+	created, err := service.Add(context.Background(), task.AddInput{ProjectID: 1, Title: "Final pass"})
+	if err != nil {
+		t.Fatalf("Add() error = %v", err)
+	}
+
+	clientA := connectTestClient(t, server)
+	clientB := connectTestClient(t, server)
+
+	claimed := callTool[taskView](t, clientA, "claim_task", map[string]any{
+		"task_id":  created.ID.String(),
+		"agent_id": "agent-a",
+	})
+	if claimed.ClaimedBy != "agent-a" {
+		t.Fatalf("claimed_by = %q, want agent-a", claimed.ClaimedBy)
+	}
+
+	updated := callTool[taskView](t, clientB, "update_task_status", map[string]any{
+		"task_id": created.ID.String(),
+		"status":  string(task.StatusAwaitingReview),
+		"summary": "finished by another client",
+	})
+	if updated.Status != string(task.StatusAwaitingReview) {
+		t.Fatalf("status = %q, want awaiting_review", updated.Status)
+	}
+	if updated.ClaimedBy != "agent-a" {
+		t.Fatalf("claimed_by = %q, want agent-a preserved", updated.ClaimedBy)
+	}
+}
+
+func TestClaimTerminalTaskReturnsToolError(t *testing.T) {
+	server, service := newTestServer(t)
+	created, err := service.Add(context.Background(), task.AddInput{ProjectID: 1, Title: "Done"})
+	if err != nil {
+		t.Fatalf("Add() error = %v", err)
+	}
+	if _, err := service.Claim(context.Background(), task.ClaimInput{
+		TaskID: created.ID,
+		Agent:  task.AgentInfo{Label: "agent-a"},
+	}); err != nil {
+		t.Fatalf("Claim() error = %v", err)
+	}
+	if _, err := service.UpdateStatus(context.Background(), task.UpdateStatusInput{
+		TaskID: created.ID,
+		Status: task.StatusDone,
+	}); err != nil {
+		t.Fatalf("UpdateStatus() error = %v", err)
+	}
+
+	session := connectTestClient(t, server)
+	result, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
+		Name: "claim_task",
+		Arguments: map[string]any{
+			"task_id":  created.ID.String(),
+			"agent_id": "agent-b",
+		},
+	})
+	if err != nil {
+		t.Fatalf("CallTool() protocol error = %v", err)
+	}
+	if !result.IsError {
+		t.Fatal("claim_task IsError = false, want true")
+	}
+	if !strings.Contains(toolText(t, result), "conflict") {
+		t.Fatalf("tool error = %q, want conflict", toolText(t, result))
+	}
+}
+
+func TestInvalidStatusReturnsToolError(t *testing.T) {
+	server, _ := newTestServer(t)
+	session := connectTestClient(t, server)
+
+	result, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
+		Name:      "list_tasks",
+		Arguments: map[string]any{"status": "finished"},
+	})
+	if err != nil {
+		t.Fatalf("CallTool() protocol error = %v", err)
+	}
+	if !result.IsError {
+		t.Fatal("list_tasks IsError = false, want true")
+	}
+	if !strings.Contains(toolText(t, result), "invalid input") {
+		t.Fatalf("tool error = %q, want invalid input", toolText(t, result))
+	}
+}

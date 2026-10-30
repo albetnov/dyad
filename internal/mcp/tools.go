@@ -1,0 +1,187 @@
+package mcp
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	mcpgo "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/albetnov/dyad/internal/core"
+	"github.com/albetnov/dyad/internal/task"
+)
+
+type listTasksInput struct {
+	Status string `json:"status,omitempty" jsonschema:"optional status filter: unassigned, in_progress, awaiting_review, blocked, done, cancelled"`
+}
+
+type listTasksOutput struct {
+	Tasks []taskView `json:"tasks" jsonschema:"tasks in the current project"`
+}
+
+type claimTaskInput struct {
+	TaskID  string `json:"task_id" jsonschema:"task identifier such as TSK-1"`
+	AgentID string `json:"agent_id,omitempty" jsonschema:"self-reported agent label"`
+	Harness string `json:"harness,omitempty" jsonschema:"self-reported harness name; MCP client info is used when omitted"`
+	Model   string `json:"model,omitempty" jsonschema:"self-reported model name"`
+}
+
+type updateTaskStatusInput struct {
+	TaskID  string `json:"task_id" jsonschema:"task identifier such as TSK-1"`
+	Status  string `json:"status" jsonschema:"new status: unassigned, in_progress, awaiting_review, blocked, done, cancelled"`
+	Summary string `json:"summary,omitempty" jsonschema:"short summary of the update"`
+}
+
+type taskView struct {
+	ID               string `json:"id" jsonschema:"task identifier"`
+	ProjectID        string `json:"project_id" jsonschema:"project identifier"`
+	ParentID         string `json:"parent_id,omitempty" jsonschema:"parent task identifier"`
+	Title            string `json:"title" jsonschema:"task title"`
+	Description      string `json:"description,omitempty" jsonschema:"task description"`
+	Status           string `json:"status" jsonschema:"task status"`
+	ClaimedBy        string `json:"claimed_by,omitempty" jsonschema:"self-reported claimant label"`
+	ClaimedByHarness string `json:"claimed_by_harness,omitempty" jsonschema:"self-reported harness"`
+	ClaimedByModel   string `json:"claimed_by_model,omitempty" jsonschema:"self-reported model"`
+	ClaimedBySession string `json:"claimed_by_session,omitempty" jsonschema:"session identifier for audit metadata"`
+	ClaimedAt        string `json:"claimed_at,omitempty" jsonschema:"claim timestamp"`
+	LastSummary      string `json:"last_summary,omitempty" jsonschema:"last status update summary"`
+	CreatedAt        string `json:"created_at" jsonschema:"creation timestamp"`
+	UpdatedAt        string `json:"updated_at" jsonschema:"last update timestamp"`
+}
+
+func (s *Server) listTasks(ctx context.Context, _ *mcpgo.CallToolRequest, input listTasksInput) (*mcpgo.CallToolResult, listTasksOutput, error) {
+	var status *task.Status
+	if strings.TrimSpace(input.Status) != "" {
+		parsed, err := task.ParseStatus(input.Status)
+		if err != nil {
+			return nil, listTasksOutput{}, toolError(err)
+		}
+		status = &parsed
+	}
+
+	tasks, err := s.tasks.List(ctx, task.ListInput{
+		ProjectID: s.projectID,
+		Status:    status,
+	})
+	if err != nil {
+		return nil, listTasksOutput{}, toolError(err)
+	}
+
+	views := make([]taskView, 0, len(tasks))
+	for _, t := range tasks {
+		views = append(views, newTaskView(t))
+	}
+	return nil, listTasksOutput{Tasks: views}, nil
+}
+
+func (s *Server) claimTask(ctx context.Context, req *mcpgo.CallToolRequest, input claimTaskInput) (*mcpgo.CallToolResult, taskView, error) {
+	taskID, err := core.ParseTaskID(input.TaskID)
+	if err != nil {
+		return nil, taskView{}, toolError(err)
+	}
+
+	agent := task.AgentInfo{
+		Label:     input.AgentID,
+		Harness:   input.Harness,
+		Model:     input.Model,
+		SessionID: s.sessionIDFor(req),
+	}
+	if strings.TrimSpace(agent.Label) == "" {
+		agent.Label = requestClientName(req)
+	}
+	if strings.TrimSpace(agent.Harness) == "" {
+		agent.Harness = requestClientHarness(req)
+	}
+
+	claimed, err := s.tasks.Claim(ctx, task.ClaimInput{
+		TaskID: taskID,
+		Agent:  agent,
+	})
+	if err != nil {
+		return nil, taskView{}, toolError(err)
+	}
+	return nil, newTaskView(claimed), nil
+}
+
+func (s *Server) updateTaskStatus(ctx context.Context, _ *mcpgo.CallToolRequest, input updateTaskStatusInput) (*mcpgo.CallToolResult, taskView, error) {
+	taskID, err := core.ParseTaskID(input.TaskID)
+	if err != nil {
+		return nil, taskView{}, toolError(err)
+	}
+	status, err := task.ParseStatus(input.Status)
+	if err != nil {
+		return nil, taskView{}, toolError(err)
+	}
+
+	updated, err := s.tasks.UpdateStatus(ctx, task.UpdateStatusInput{
+		TaskID:  taskID,
+		Status:  status,
+		Summary: input.Summary,
+	})
+	if err != nil {
+		return nil, taskView{}, toolError(err)
+	}
+	return nil, newTaskView(updated), nil
+}
+
+func newTaskView(t task.Task) taskView {
+	view := taskView{
+		ID:               t.ID.String(),
+		ProjectID:        t.ProjectID.String(),
+		Title:            t.Title,
+		Description:      t.Description,
+		Status:           t.Status.String(),
+		ClaimedBy:        stringValue(t.ClaimedBy),
+		ClaimedByHarness: stringValue(t.ClaimedByHarness),
+		ClaimedByModel:   stringValue(t.ClaimedByModel),
+		ClaimedBySession: stringValue(t.ClaimedBySession),
+		LastSummary:      t.LastSummary,
+		CreatedAt:        t.CreatedAt.UTC().Format(time.RFC3339Nano),
+		UpdatedAt:        t.UpdatedAt.UTC().Format(time.RFC3339Nano),
+	}
+	if t.ParentID != nil {
+		view.ParentID = t.ParentID.String()
+	}
+	if t.ClaimedAt != nil {
+		view.ClaimedAt = t.ClaimedAt.UTC().Format(time.RFC3339Nano)
+	}
+	return view
+}
+
+func requestClientName(req *mcpgo.CallToolRequest) string {
+	if req == nil {
+		return ""
+	}
+	info := req.ClientInfo()
+	if info == nil {
+		return ""
+	}
+	return strings.TrimSpace(info.Name)
+}
+
+func requestClientHarness(req *mcpgo.CallToolRequest) string {
+	if req == nil {
+		return ""
+	}
+	info := req.ClientInfo()
+	if info == nil {
+		return ""
+	}
+	name := strings.TrimSpace(info.Name)
+	version := strings.TrimSpace(info.Version)
+	switch {
+	case name == "":
+		return version
+	case version == "":
+		return name
+	default:
+		return name + " " + version
+	}
+}
+
+func stringValue(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
+}
