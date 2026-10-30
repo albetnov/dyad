@@ -13,7 +13,12 @@ func Migrate(ctx context.Context, db *gorm.DB) error {
 	if db == nil {
 		return fmt.Errorf("migrate: nil database")
 	}
-	if err := db.WithContext(ctx).AutoMigrate(&projectRow{}, &taskRow{}); err != nil {
+	if err := db.WithContext(ctx).AutoMigrate(
+		&projectRow{},
+		&taskRow{},
+		&taskPathScopeRow{},
+		&taskAcceptanceCriterionRow{},
+	); err != nil {
 		return fmt.Errorf("auto migrate: %w", err)
 	}
 	return nil

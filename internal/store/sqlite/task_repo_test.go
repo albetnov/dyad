@@ -43,6 +43,11 @@ func TestTaskRepositoryCreateGet(t *testing.T) {
 		ParentID:    &parent.ID,
 		Title:       "Child",
 		Description: "details",
+		PathScopes:  []string{"src/**", "tests/*.go"},
+		AcceptanceCriteria: []task.AcceptanceCriterion{
+			{Text: "Tests pass", Satisfied: true},
+			{Text: "Docs updated"},
+		},
 	})
 
 	if child.ID == 0 {
@@ -55,6 +60,16 @@ func TestTaskRepositoryCreateGet(t *testing.T) {
 	}
 	if got.Title != "Child" || got.Description != "details" {
 		t.Fatalf("Get() = %+v", got)
+	}
+	if len(got.PathScopes) != 2 || got.PathScopes[0] != "src/**" || got.PathScopes[1] != "tests/*.go" {
+		t.Fatalf("PathScopes = %v", got.PathScopes)
+	}
+	if len(got.AcceptanceCriteria) != 2 ||
+		got.AcceptanceCriteria[0].Text != "Tests pass" ||
+		!got.AcceptanceCriteria[0].Satisfied ||
+		got.AcceptanceCriteria[1].Text != "Docs updated" ||
+		got.AcceptanceCriteria[1].Satisfied {
+		t.Fatalf("AcceptanceCriteria = %+v", got.AcceptanceCriteria)
 	}
 	if got.ParentID == nil || *got.ParentID != parent.ID {
 		t.Fatalf("ParentID = %v, want %v", got.ParentID, parent.ID)
@@ -113,6 +128,130 @@ func TestTaskRepositoryList(t *testing.T) {
 	}
 	if len(filtered) != 1 || filtered[0].ID != first.ID {
 		t.Fatalf("filtered tasks = %+v, want only %v", filtered, first.ID)
+	}
+}
+
+func TestTaskRepositoryListLoadsContext(t *testing.T) {
+	db := openTestDB(t)
+	repo := NewTaskRepository(db.Gorm)
+
+	first := createTestTask(t, repo, task.Task{
+		ProjectID:  1,
+		Title:      "First",
+		PathScopes: []string{"src/**"},
+		AcceptanceCriteria: []task.AcceptanceCriterion{
+			{Text: "Tests pass", Satisfied: true},
+		},
+	})
+	createTestTask(t, repo, task.Task{ProjectID: 1, Title: "Second"})
+
+	tasks, err := repo.List(context.Background(), 1, nil)
+	if err != nil {
+		t.Fatalf("List() error = %v", err)
+	}
+	if len(tasks) != 2 {
+		t.Fatalf("List() length = %d, want 2", len(tasks))
+	}
+	if tasks[0].ID != first.ID {
+		t.Fatalf("first task ID = %v, want %v", tasks[0].ID, first.ID)
+	}
+	if len(tasks[0].PathScopes) != 1 || tasks[0].PathScopes[0] != "src/**" {
+		t.Fatalf("first PathScopes = %v", tasks[0].PathScopes)
+	}
+	if len(tasks[0].AcceptanceCriteria) != 1 || !tasks[0].AcceptanceCriteria[0].Satisfied {
+		t.Fatalf("first AcceptanceCriteria = %+v", tasks[0].AcceptanceCriteria)
+	}
+	if len(tasks[1].PathScopes) != 0 || len(tasks[1].AcceptanceCriteria) != 0 {
+		t.Fatalf("second structured context = %+v", tasks[1])
+	}
+}
+
+func TestTaskRepositoryUpdateInfoStructuredContext(t *testing.T) {
+	db := openTestDB(t)
+	repo := NewTaskRepository(db.Gorm)
+	ctx := context.Background()
+	created := createTestTask(t, repo, task.Task{
+		ProjectID:  1,
+		Title:      "Context",
+		PathScopes: []string{"src/**"},
+		AcceptanceCriteria: []task.AcceptanceCriterion{
+			{Text: "Original"},
+		},
+	})
+	updatedAt := testNow.Add(time.Minute)
+	scopes := []string{"tests/**", "docs/*.md"}
+	criteria := []task.AcceptanceCriterion{
+		{Text: "New", Satisfied: true},
+	}
+
+	updated, err := repo.UpdateInfo(ctx, created.ID, task.InfoUpdate{
+		PathScopes:         &scopes,
+		AcceptanceCriteria: &criteria,
+	}, updatedAt)
+	if err != nil {
+		t.Fatalf("UpdateInfo() error = %v", err)
+	}
+	if len(updated.PathScopes) != 2 || updated.PathScopes[0] != "tests/**" || updated.PathScopes[1] != "docs/*.md" {
+		t.Fatalf("PathScopes = %v", updated.PathScopes)
+	}
+	if len(updated.AcceptanceCriteria) != 1 ||
+		updated.AcceptanceCriteria[0].Text != "New" ||
+		!updated.AcceptanceCriteria[0].Satisfied {
+		t.Fatalf("AcceptanceCriteria = %+v", updated.AcceptanceCriteria)
+	}
+	if !updated.UpdatedAt.Equal(updatedAt) {
+		t.Fatalf("UpdatedAt = %v, want %v", updated.UpdatedAt, updatedAt)
+	}
+
+	emptyScopes := []string{}
+	emptyCriteria := []task.AcceptanceCriterion{}
+	updated, err = repo.UpdateInfo(ctx, created.ID, task.InfoUpdate{
+		PathScopes:         &emptyScopes,
+		AcceptanceCriteria: &emptyCriteria,
+	}, updatedAt.Add(time.Minute))
+	if err != nil {
+		t.Fatalf("UpdateInfo(clear) error = %v", err)
+	}
+	if len(updated.PathScopes) != 0 || len(updated.AcceptanceCriteria) != 0 {
+		t.Fatalf("structured context was not cleared: %+v", updated)
+	}
+
+	var scopeCount, criterionCount int64
+	if err := db.Gorm.Model(&taskPathScopeRow{}).Where("task_id = ?", int64(created.ID)).Count(&scopeCount).Error; err != nil {
+		t.Fatalf("count path scopes: %v", err)
+	}
+	if err := db.Gorm.Model(&taskAcceptanceCriterionRow{}).Where("task_id = ?", int64(created.ID)).Count(&criterionCount).Error; err != nil {
+		t.Fatalf("count acceptance criteria: %v", err)
+	}
+	if scopeCount != 0 || criterionCount != 0 {
+		t.Fatalf("child rows = %d / %d, want 0 / 0", scopeCount, criterionCount)
+	}
+}
+
+func TestTaskRepositoryDeleteRemovesStructuredContext(t *testing.T) {
+	db := openTestDB(t)
+	repo := NewTaskRepository(db.Gorm)
+	ctx := context.Background()
+	created := createTestTask(t, repo, task.Task{
+		ProjectID:          1,
+		Title:              "Delete context",
+		PathScopes:         []string{"src/**"},
+		AcceptanceCriteria: []task.AcceptanceCriterion{{Text: "Criterion"}},
+	})
+
+	if err := repo.Delete(ctx, created.ID); err != nil {
+		t.Fatalf("Delete() error = %v", err)
+	}
+
+	var scopeCount, criterionCount int64
+	if err := db.Gorm.Model(&taskPathScopeRow{}).Where("task_id = ?", int64(created.ID)).Count(&scopeCount).Error; err != nil {
+		t.Fatalf("count path scopes: %v", err)
+	}
+	if err := db.Gorm.Model(&taskAcceptanceCriterionRow{}).Where("task_id = ?", int64(created.ID)).Count(&criterionCount).Error; err != nil {
+		t.Fatalf("count acceptance criteria: %v", err)
+	}
+	if scopeCount != 0 || criterionCount != 0 {
+		t.Fatalf("child rows = %d / %d, want 0 / 0", scopeCount, criterionCount)
 	}
 }
 

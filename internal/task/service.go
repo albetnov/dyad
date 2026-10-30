@@ -24,10 +24,12 @@ func NewService(repo Repository, clock core.Clock) *Service {
 
 // AddInput describes a new task.
 type AddInput struct {
-	ProjectID   core.ProjectID
-	ParentID    *core.TaskID
-	Title       string
-	Description string
+	ProjectID          core.ProjectID
+	ParentID           *core.TaskID
+	Title              string
+	Description        string
+	PathScopes         []string
+	AcceptanceCriteria []AcceptanceCriterion
 }
 
 // ListInput filters tasks in a project.
@@ -51,11 +53,13 @@ type UpdateStatusInput struct {
 
 // UpdateInfoInput describes editable task metadata. Nil fields are unchanged.
 type UpdateInfoInput struct {
-	TaskID      core.TaskID
-	Title       *string
-	Description *string
-	ParentID    *core.TaskID
-	ClearParent bool
+	TaskID             core.TaskID
+	Title              *string
+	Description        *string
+	PathScopes         *[]string
+	AcceptanceCriteria *[]AcceptanceCriterion
+	ParentID           *core.TaskID
+	ClearParent        bool
 }
 
 // Add creates an unassigned task.
@@ -69,19 +73,30 @@ func (s *Service) Add(ctx context.Context, input AddInput) (Task, error) {
 		return Task{}, fmt.Errorf("%w: title is required", core.ErrInvalidInput)
 	}
 
+	pathScopes, err := normalizePathScopes(input.PathScopes)
+	if err != nil {
+		return Task{}, err
+	}
+	acceptanceCriteria, err := normalizeAcceptanceCriteria(input.AcceptanceCriteria)
+	if err != nil {
+		return Task{}, err
+	}
+
 	if err := s.validateParent(ctx, input.ProjectID, 0, input.ParentID); err != nil {
 		return Task{}, err
 	}
 
 	now := s.clock.Now()
 	created, err := s.repo.Create(ctx, Task{
-		ProjectID:   input.ProjectID,
-		ParentID:    input.ParentID,
-		Title:       title,
-		Description: strings.TrimSpace(input.Description),
-		Status:      StatusUnassigned,
-		CreatedAt:   now,
-		UpdatedAt:   now,
+		ProjectID:          input.ProjectID,
+		ParentID:           input.ParentID,
+		Title:              title,
+		Description:        strings.TrimSpace(input.Description),
+		PathScopes:         pathScopes,
+		AcceptanceCriteria: acceptanceCriteria,
+		Status:             StatusUnassigned,
+		CreatedAt:          now,
+		UpdatedAt:          now,
 	})
 	if err != nil {
 		return Task{}, fmt.Errorf("create task: %w", err)
@@ -178,7 +193,8 @@ func (s *Service) UpdateInfo(ctx context.Context, input UpdateInfoInput) (Task, 
 	if !input.TaskID.Valid() {
 		return Task{}, fmt.Errorf("%w: task id is required", core.ErrInvalidInput)
 	}
-	if input.Title == nil && input.Description == nil && input.ParentID == nil && !input.ClearParent {
+	if input.Title == nil && input.Description == nil && input.PathScopes == nil &&
+		input.AcceptanceCriteria == nil && input.ParentID == nil && !input.ClearParent {
 		return Task{}, fmt.Errorf("%w: at least one task field is required", core.ErrInvalidInput)
 	}
 	if input.ParentID != nil && input.ClearParent {
@@ -199,6 +215,20 @@ func (s *Service) UpdateInfo(ctx context.Context, input UpdateInfoInput) (Task, 
 	if input.Description != nil {
 		description := strings.TrimSpace(*input.Description)
 		update.Description = &description
+	}
+	if input.PathScopes != nil {
+		pathScopes, err := normalizePathScopes(*input.PathScopes)
+		if err != nil {
+			return Task{}, err
+		}
+		update.PathScopes = &pathScopes
+	}
+	if input.AcceptanceCriteria != nil {
+		acceptanceCriteria, err := normalizeAcceptanceCriteria(*input.AcceptanceCriteria)
+		if err != nil {
+			return Task{}, err
+		}
+		update.AcceptanceCriteria = &acceptanceCriteria
 	}
 
 	current, err := s.repo.Get(ctx, input.TaskID)
@@ -234,6 +264,44 @@ func (s *Service) Delete(ctx context.Context, id core.TaskID) error {
 		return fmt.Errorf("delete task: %w", err)
 	}
 	return nil
+}
+
+// Bundle loads a task with its parent and direct children for agent context.
+func (s *Service) Bundle(ctx context.Context, id core.TaskID) (ExecutionBundle, error) {
+	if !id.Valid() {
+		return ExecutionBundle{}, fmt.Errorf("%w: task id is required", core.ErrInvalidInput)
+	}
+
+	current, err := s.repo.Get(ctx, id)
+	if err != nil {
+		return ExecutionBundle{}, fmt.Errorf("load task: %w", err)
+	}
+
+	bundle := ExecutionBundle{
+		Task:     current,
+		Children: make([]Task, 0),
+	}
+	if current.ParentID != nil {
+		parent, err := s.repo.Get(ctx, *current.ParentID)
+		if err != nil {
+			return ExecutionBundle{}, fmt.Errorf("load parent task: %w", err)
+		}
+		if parent.ProjectID != current.ProjectID {
+			return ExecutionBundle{}, fmt.Errorf("%w: parent task belongs to another project", core.ErrConflict)
+		}
+		bundle.Parent = &parent
+	}
+
+	tasks, err := s.repo.List(ctx, current.ProjectID, nil)
+	if err != nil {
+		return ExecutionBundle{}, fmt.Errorf("list task children: %w", err)
+	}
+	for _, candidate := range tasks {
+		if candidate.ParentID != nil && *candidate.ParentID == current.ID {
+			bundle.Children = append(bundle.Children, candidate)
+		}
+	}
+	return bundle, nil
 }
 
 // validateParent ensures parentID exists in projectID and, when taskID is set,

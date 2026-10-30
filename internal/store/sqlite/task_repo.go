@@ -23,16 +23,27 @@ func NewTaskRepository(db *gorm.DB) *TaskRepository {
 
 var _ task.Repository = (*TaskRepository)(nil)
 
-// Create inserts a task and returns its persisted representation.
+// Create inserts a task and its structured context atomically.
 func (r *TaskRepository) Create(ctx context.Context, t task.Task) (task.Task, error) {
-	row := taskRowFromTask(t)
-	if err := gorm.G[taskRow](r.db).Create(ctx, &row); err != nil {
+	var createdID core.TaskID
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		row := taskRowFromTask(t)
+		if err := gorm.G[taskRow](tx).Create(ctx, &row); err != nil {
+			return err
+		}
+		if err := replaceTaskContext(ctx, tx, row.ID, t.PathScopes, t.AcceptanceCriteria); err != nil {
+			return err
+		}
+		createdID = core.TaskID(row.ID)
+		return nil
+	})
+	if err != nil {
 		return task.Task{}, translateError(err)
 	}
-	return taskFromRow(row), nil
+	return r.Get(ctx, createdID)
 }
 
-// Get returns a task by ID.
+// Get returns a task by ID, including its structured context.
 func (r *TaskRepository) Get(ctx context.Context, id core.TaskID) (task.Task, error) {
 	row, err := gorm.G[taskRow](r.db).
 		Where("id = ?", int64(id)).
@@ -40,7 +51,12 @@ func (r *TaskRepository) Get(ctx context.Context, id core.TaskID) (task.Task, er
 	if err != nil {
 		return task.Task{}, translateError(err)
 	}
-	return taskFromRow(row), nil
+
+	tasks := []task.Task{taskFromRow(row)}
+	if err := attachTaskContext(ctx, r.db, tasks); err != nil {
+		return task.Task{}, translateError(err)
+	}
+	return tasks[0], nil
 }
 
 // List returns tasks for a project, optionally filtered by status.
@@ -59,6 +75,9 @@ func (r *TaskRepository) List(ctx context.Context, projectID core.ProjectID, sta
 	tasks := make([]task.Task, 0, len(rows))
 	for _, row := range rows {
 		tasks = append(tasks, taskFromRow(row))
+	}
+	if err := attachTaskContext(ctx, r.db, tasks); err != nil {
+		return nil, translateError(err)
 	}
 	return tasks, nil
 }
@@ -120,46 +139,83 @@ func (r *TaskRepository) UpdateStatus(ctx context.Context, id core.TaskID, from 
 // UpdateInfo applies metadata changes without touching status, claim metadata,
 // or the last status summary.
 func (r *TaskRepository) UpdateInfo(ctx context.Context, id core.TaskID, update task.InfoUpdate, at time.Time) (task.Task, error) {
-	columns := map[string]any{"updated_at": at}
-	if update.Title != nil {
-		columns["title"] = *update.Title
-	}
-	if update.Description != nil {
-		columns["description"] = *update.Description
-	}
-	switch {
-	case update.ClearParent:
-		columns["parent_id"] = nil
-	case update.ParentID != nil:
-		columns["parent_id"] = int64(*update.ParentID)
-	}
-
-	result := r.db.WithContext(ctx).
-		Model(&taskRow{}).
-		Where("id = ?", int64(id)).
-		UpdateColumns(columns)
-	if result.Error != nil {
-		return task.Task{}, translateError(result.Error)
-	}
-	if result.RowsAffected == 0 {
-		if _, err := r.Get(ctx, id); err != nil {
-			return task.Task{}, err
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		columns := map[string]any{"updated_at": at}
+		if update.Title != nil {
+			columns["title"] = *update.Title
 		}
-		return task.Task{}, fmt.Errorf("%w: task %s was not updated", core.ErrConflict, id)
+		if update.Description != nil {
+			columns["description"] = *update.Description
+		}
+		switch {
+		case update.ClearParent:
+			columns["parent_id"] = nil
+		case update.ParentID != nil:
+			columns["parent_id"] = int64(*update.ParentID)
+		}
+
+		result := tx.Model(&taskRow{}).
+			Where("id = ?", int64(id)).
+			UpdateColumns(columns)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			var count int64
+			if err := tx.Model(&taskRow{}).Where("id = ?", int64(id)).Count(&count).Error; err != nil {
+				return err
+			}
+			if count == 0 {
+				return core.ErrNotFound
+			}
+			return fmt.Errorf("%w: task %s was not updated", core.ErrConflict, id)
+		}
+
+		if update.PathScopes != nil {
+			if err := replaceTaskPathScopes(ctx, tx, int64(id), *update.PathScopes); err != nil {
+				return err
+			}
+		}
+		if update.AcceptanceCriteria != nil {
+			if err := replaceTaskAcceptanceCriteria(ctx, tx, int64(id), *update.AcceptanceCriteria); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return task.Task{}, translateError(err)
 	}
 	return r.Get(ctx, id)
 }
 
-// Delete removes a task by ID.
+// Delete removes a task and its structured context by ID.
 func (r *TaskRepository) Delete(ctx context.Context, id core.TaskID) error {
-	rows, err := gorm.G[taskRow](r.db).
-		Where("id = ?", int64(id)).
-		Delete(ctx)
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if _, err := gorm.G[taskPathScopeRow](tx).
+			Where("task_id = ?", int64(id)).
+			Delete(ctx); err != nil {
+			return err
+		}
+		if _, err := gorm.G[taskAcceptanceCriterionRow](tx).
+			Where("task_id = ?", int64(id)).
+			Delete(ctx); err != nil {
+			return err
+		}
+
+		rows, err := gorm.G[taskRow](tx).
+			Where("id = ?", int64(id)).
+			Delete(ctx)
+		if err != nil {
+			return err
+		}
+		if rows == 0 {
+			return core.ErrNotFound
+		}
+		return nil
+	})
 	if err != nil {
 		return translateError(err)
-	}
-	if rows == 0 {
-		return core.ErrNotFound
 	}
 	return nil
 }

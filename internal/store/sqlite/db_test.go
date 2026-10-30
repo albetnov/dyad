@@ -49,6 +49,12 @@ func TestOpenMigrate(t *testing.T) {
 	if !db.Gorm.Migrator().HasTable(&taskRow{}) {
 		t.Fatal("tasks table was not created")
 	}
+	if !db.Gorm.Migrator().HasTable(&taskPathScopeRow{}) {
+		t.Fatal("task_path_scopes table was not created")
+	}
+	if !db.Gorm.Migrator().HasTable(&taskAcceptanceCriterionRow{}) {
+		t.Fatal("task_acceptance_criteria table was not created")
+	}
 	if !db.Gorm.Migrator().HasColumn(&projectRow{}, "RootPath") {
 		t.Fatal("projects.root_path column was not created")
 	}
@@ -57,6 +63,12 @@ func TestOpenMigrate(t *testing.T) {
 	}
 	if !db.Gorm.Migrator().HasIndex(&taskRow{}, "idx_tasks_project_status") {
 		t.Fatal("tasks project/status index was not created")
+	}
+	if !db.Gorm.Migrator().HasIndex(&taskPathScopeRow{}, "idx_task_path_scopes_task_position") {
+		t.Fatal("task path scope index was not created")
+	}
+	if !db.Gorm.Migrator().HasIndex(&taskAcceptanceCriterionRow{}, "idx_task_acceptance_criteria_task_position") {
+		t.Fatal("task acceptance criterion index was not created")
 	}
 
 	var journalMode string

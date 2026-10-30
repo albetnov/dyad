@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -100,6 +101,12 @@ func (r *fakeRepository) UpdateInfo(_ context.Context, id core.TaskID, update In
 	}
 	if update.Description != nil {
 		task.Description = *update.Description
+	}
+	if update.PathScopes != nil {
+		task.PathScopes = append([]string{}, (*update.PathScopes)...)
+	}
+	if update.AcceptanceCriteria != nil {
+		task.AcceptanceCriteria = append([]AcceptanceCriterion{}, (*update.AcceptanceCriteria)...)
 	}
 	if update.ClearParent {
 		task.ParentID = nil
@@ -246,6 +253,86 @@ func TestAddWithParent(t *testing.T) {
 	})
 	if !errors.Is(err, core.ErrInvalidInput) {
 		t.Fatalf("cross-project parent error = %v, want ErrInvalidInput", err)
+	}
+}
+
+func TestAddStructuredContext(t *testing.T) {
+	service, _ := newTestService()
+
+	created, err := service.Add(context.Background(), AddInput{
+		ProjectID: 1,
+		Title:     "Context",
+		PathScopes: []string{
+			"  src/**  ",
+			"./tests/*.go",
+			"src/**",
+			`internal\store\*.go`,
+		},
+		AcceptanceCriteria: []AcceptanceCriterion{
+			{Text: "  Tests pass  "},
+			{Text: "Docs updated", Satisfied: true},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Add() error = %v", err)
+	}
+
+	wantScopes := []string{"src/**", "tests/*.go", "internal/store/*.go"}
+	if len(created.PathScopes) != len(wantScopes) {
+		t.Fatalf("PathScopes = %v, want %v", created.PathScopes, wantScopes)
+	}
+	for i, want := range wantScopes {
+		if created.PathScopes[i] != want {
+			t.Fatalf("PathScopes[%d] = %q, want %q", i, created.PathScopes[i], want)
+		}
+	}
+	if len(created.AcceptanceCriteria) != 2 {
+		t.Fatalf("AcceptanceCriteria = %+v", created.AcceptanceCriteria)
+	}
+	if created.AcceptanceCriteria[0].Text != "Tests pass" || created.AcceptanceCriteria[0].Satisfied {
+		t.Fatalf("first criterion = %+v", created.AcceptanceCriteria[0])
+	}
+	if created.AcceptanceCriteria[1].Text != "Docs updated" || !created.AcceptanceCriteria[1].Satisfied {
+		t.Fatalf("second criterion = %+v", created.AcceptanceCriteria[1])
+	}
+}
+
+func TestAddRejectsInvalidStructuredContext(t *testing.T) {
+	service, _ := newTestService()
+
+	tests := []struct {
+		name  string
+		input AddInput
+	}{
+		{
+			name:  "empty path scope",
+			input: AddInput{ProjectID: 1, Title: "Task", PathScopes: []string{"  "}},
+		},
+		{
+			name:  "absolute path scope",
+			input: AddInput{ProjectID: 1, Title: "Task", PathScopes: []string{"/etc/passwd"}},
+		},
+		{
+			name:  "parent traversal",
+			input: AddInput{ProjectID: 1, Title: "Task", PathScopes: []string{"src/../secret"}},
+		},
+		{
+			name:  "home path scope",
+			input: AddInput{ProjectID: 1, Title: "Task", PathScopes: []string{"~/secret"}},
+		},
+		{
+			name:  "empty acceptance criterion",
+			input: AddInput{ProjectID: 1, Title: "Task", AcceptanceCriteria: []AcceptanceCriterion{{Text: "  "}}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := service.Add(context.Background(), tt.input)
+			if !errors.Is(err, core.ErrInvalidInput) {
+				t.Fatalf("Add() error = %v, want ErrInvalidInput", err)
+			}
+		})
 	}
 }
 
@@ -602,6 +689,96 @@ func TestUpdateInfoPartialAndClearDescription(t *testing.T) {
 	}
 }
 
+func TestUpdateInfoStructuredContext(t *testing.T) {
+	service, _ := newTestService()
+	created, err := service.Add(context.Background(), AddInput{
+		ProjectID:          1,
+		Title:              "Context",
+		PathScopes:         []string{"src/**"},
+		AcceptanceCriteria: []AcceptanceCriterion{{Text: "Original"}},
+	})
+	if err != nil {
+		t.Fatalf("Add() error = %v", err)
+	}
+
+	scopes := []string{"  tests/**  ", "docs/*.md", "tests/**"}
+	criteria := []AcceptanceCriterion{
+		{Text: "  New criterion  "},
+		{Text: "Already done", Satisfied: true},
+	}
+	updated, err := service.UpdateInfo(context.Background(), UpdateInfoInput{
+		TaskID:             created.ID,
+		PathScopes:         &scopes,
+		AcceptanceCriteria: &criteria,
+	})
+	if err != nil {
+		t.Fatalf("UpdateInfo() error = %v", err)
+	}
+	wantScopes := []string{"tests/**", "docs/*.md"}
+	if len(updated.PathScopes) != len(wantScopes) {
+		t.Fatalf("PathScopes = %v, want %v", updated.PathScopes, wantScopes)
+	}
+	for i, want := range wantScopes {
+		if updated.PathScopes[i] != want {
+			t.Fatalf("PathScopes[%d] = %q, want %q", i, updated.PathScopes[i], want)
+		}
+	}
+	if len(updated.AcceptanceCriteria) != 2 ||
+		updated.AcceptanceCriteria[0].Text != "New criterion" ||
+		!updated.AcceptanceCriteria[1].Satisfied {
+		t.Fatalf("AcceptanceCriteria = %+v", updated.AcceptanceCriteria)
+	}
+
+	title := "Renamed"
+	updated, err = service.UpdateInfo(context.Background(), UpdateInfoInput{
+		TaskID: created.ID,
+		Title:  &title,
+	})
+	if err != nil {
+		t.Fatalf("UpdateInfo(title) error = %v", err)
+	}
+	if len(updated.PathScopes) != 2 || len(updated.AcceptanceCriteria) != 2 {
+		t.Fatalf("structured context was not preserved: %+v", updated)
+	}
+
+	emptyScopes := []string{}
+	emptyCriteria := []AcceptanceCriterion{}
+	updated, err = service.UpdateInfo(context.Background(), UpdateInfoInput{
+		TaskID:             created.ID,
+		PathScopes:         &emptyScopes,
+		AcceptanceCriteria: &emptyCriteria,
+	})
+	if err != nil {
+		t.Fatalf("UpdateInfo(clear context) error = %v", err)
+	}
+	if len(updated.PathScopes) != 0 || len(updated.AcceptanceCriteria) != 0 {
+		t.Fatalf("structured context was not cleared: %+v", updated)
+	}
+}
+
+func TestUpdateInfoRejectsInvalidStructuredContext(t *testing.T) {
+	service, _ := newTestService()
+	created := addTestTask(t, service, 1, "Context")
+	invalidScopes := []string{"/absolute"}
+	invalidCriteria := []AcceptanceCriterion{{Text: " "}}
+
+	_, err := service.UpdateInfo(context.Background(), UpdateInfoInput{
+		TaskID:     created.ID,
+		PathScopes: &invalidScopes,
+	})
+	if !errors.Is(err, core.ErrInvalidInput) {
+		t.Fatalf("UpdateInfo(path scopes) error = %v, want ErrInvalidInput", err)
+	}
+
+	_, err = service.UpdateInfo(context.Background(), UpdateInfoInput{
+		TaskID:             created.ID,
+		AcceptanceCriteria: &invalidCriteria,
+	})
+	if !errors.Is(err, core.ErrInvalidInput) {
+		t.Fatalf("UpdateInfo(criteria) error = %v, want ErrInvalidInput", err)
+	}
+}
+
 func TestUpdateInfoParentAndClearParent(t *testing.T) {
 	service, _ := newTestService()
 	first := addTestTask(t, service, 1, "First")
@@ -722,6 +899,85 @@ func TestUpdateInfoValidation(t *testing.T) {
 	})
 	if !errors.Is(err, core.ErrNotFound) {
 		t.Fatalf("UpdateInfo(missing) error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestBundle(t *testing.T) {
+	service, _ := newTestService()
+	parent := addTestTask(t, service, 1, "Parent")
+	first, err := service.Add(context.Background(), AddInput{
+		ProjectID:          1,
+		ParentID:           taskIDPtr(parent.ID),
+		Title:              "First child",
+		PathScopes:         []string{"src/**"},
+		AcceptanceCriteria: []AcceptanceCriterion{{Text: "Tests pass"}},
+	})
+	if err != nil {
+		t.Fatalf("Add(first child) error = %v", err)
+	}
+	second, err := service.Add(context.Background(), AddInput{
+		ProjectID: 1,
+		ParentID:  taskIDPtr(parent.ID),
+		Title:     "Second child",
+	})
+	if err != nil {
+		t.Fatalf("Add(second child) error = %v", err)
+	}
+	if _, err := service.Add(context.Background(), AddInput{
+		ProjectID: 2,
+		Title:     "Other project",
+	}); err != nil {
+		t.Fatalf("Add(other project) error = %v", err)
+	}
+	if _, err := service.Claim(context.Background(), ClaimInput{
+		TaskID: first.ID,
+		Agent:  AgentInfo{Label: "agent-a", Harness: "OpenCode", Model: "model-x"},
+	}); err != nil {
+		t.Fatalf("Claim() error = %v", err)
+	}
+
+	bundle, err := service.Bundle(context.Background(), parent.ID)
+	if err != nil {
+		t.Fatalf("Bundle(parent) error = %v", err)
+	}
+	if bundle.Task.ID != parent.ID {
+		t.Fatalf("bundle task = %v, want %v", bundle.Task.ID, parent.ID)
+	}
+	if bundle.Parent != nil {
+		t.Fatalf("bundle parent = %+v, want nil", bundle.Parent)
+	}
+	if len(bundle.Children) != 2 || bundle.Children[0].ID != first.ID || bundle.Children[1].ID != second.ID {
+		t.Fatalf("bundle children = %+v", bundle.Children)
+	}
+
+	childBundle, err := service.Bundle(context.Background(), first.ID)
+	if err != nil {
+		t.Fatalf("Bundle(child) error = %v", err)
+	}
+	if childBundle.Parent == nil || childBundle.Parent.ID != parent.ID {
+		t.Fatalf("child parent = %+v, want %v", childBundle.Parent, parent.ID)
+	}
+	if len(childBundle.Task.PathScopes) != 1 || childBundle.Task.PathScopes[0] != "src/**" {
+		t.Fatalf("child path scopes = %v", childBundle.Task.PathScopes)
+	}
+	if len(childBundle.Task.AcceptanceCriteria) != 1 {
+		t.Fatalf("child acceptance criteria = %+v", childBundle.Task.AcceptanceCriteria)
+	}
+	if childBundle.Task.ClaimedBy == nil || *childBundle.Task.ClaimedBy != "agent-a" {
+		t.Fatalf("child claim = %+v", childBundle.Task)
+	}
+	if len(childBundle.Children) != 0 {
+		t.Fatalf("child children = %+v, want empty", childBundle.Children)
+	}
+	if !strings.Contains(childBundle.Markdown(), "src/**") ||
+		!strings.Contains(childBundle.Markdown(), "Tests pass") ||
+		!strings.Contains(childBundle.Markdown(), "[self-reported]") {
+		t.Fatalf("bundle Markdown missing context:\n%s", childBundle.Markdown())
+	}
+
+	_, err = service.Bundle(context.Background(), 99)
+	if !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("Bundle(missing) error = %v, want ErrNotFound", err)
 	}
 }
 

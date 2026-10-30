@@ -36,3 +36,28 @@ type taskRow struct {
 func (taskRow) TableName() string {
 	return "tasks"
 }
+
+// taskPathScopeRow stores a task's relative path scope or glob.
+type taskPathScopeRow struct {
+	ID       int64  `gorm:"primaryKey;autoIncrement"`
+	TaskID   int64  `gorm:"not null;uniqueIndex:idx_task_path_scopes_task_position,priority:1"`
+	Position int    `gorm:"not null;uniqueIndex:idx_task_path_scopes_task_position,priority:2"`
+	Scope    string `gorm:"not null;index:idx_task_path_scopes_scope"`
+}
+
+func (taskPathScopeRow) TableName() string {
+	return "task_path_scopes"
+}
+
+// taskAcceptanceCriterionRow stores an ordered acceptance criterion.
+type taskAcceptanceCriterionRow struct {
+	ID        int64  `gorm:"primaryKey;autoIncrement"`
+	TaskID    int64  `gorm:"not null;uniqueIndex:idx_task_acceptance_criteria_task_position,priority:1"`
+	Position  int    `gorm:"not null;uniqueIndex:idx_task_acceptance_criteria_task_position,priority:2"`
+	Text      string `gorm:"not null"`
+	Satisfied bool   `gorm:"not null;default:false"`
+}
+
+func (taskAcceptanceCriterionRow) TableName() string {
+	return "task_acceptance_criteria"
+}

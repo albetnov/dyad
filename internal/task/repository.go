@@ -18,10 +18,12 @@ type AgentInfo struct {
 
 // InfoUpdate describes editable task metadata. Nil fields are unchanged.
 type InfoUpdate struct {
-	Title       *string
-	Description *string
-	ParentID    *core.TaskID
-	ClearParent bool
+	Title              *string
+	Description        *string
+	PathScopes         *[]string
+	AcceptanceCriteria *[]AcceptanceCriterion
+	ParentID           *core.TaskID
+	ClearParent        bool
 }
 
 // Repository persists tasks.
