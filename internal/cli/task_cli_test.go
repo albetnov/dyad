@@ -334,6 +334,105 @@ func TestTaskDeleteHumanOutput(t *testing.T) {
 	}
 }
 
+func TestTaskAddBulk(t *testing.T) {
+	var inputs []task.AddInput
+	deps := Deps{
+		Tasks: TaskDeps{
+			Add: func(_ context.Context, input task.AddInput) (task.Task, error) {
+				inputs = append(inputs, input)
+				created := sampleTask()
+				created.ID = core.TaskID(len(inputs))
+				created.Title = input.Title
+				return created, nil
+			},
+		},
+	}
+
+	out, _, err := execute(t, deps, "task", "add", "First", "Second", "--description", "Shared", "--json")
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if len(inputs) != 2 || inputs[0].Title != "First" || inputs[1].Title != "Second" {
+		t.Fatalf("AddInputs = %+v", inputs)
+	}
+	for _, input := range inputs {
+		if input.Description != "Shared" {
+			t.Fatalf("Description = %q, want Shared", input.Description)
+		}
+	}
+
+	var outputs []bulkTaskOutput
+	if err := json.Unmarshal([]byte(out), &outputs); err != nil {
+		t.Fatalf("decode JSON %q: %v", out, err)
+	}
+	if len(outputs) != 2 || outputs[0].Task == nil || outputs[1].Task == nil {
+		t.Fatalf("outputs = %+v", outputs)
+	}
+	if outputs[0].Task.Title != "First" || outputs[1].Task.Title != "Second" {
+		t.Fatalf("output titles = %+v", outputs)
+	}
+}
+
+func TestTaskEditBulk(t *testing.T) {
+	var taskIDs []core.TaskID
+	deps := Deps{
+		Tasks: TaskDeps{
+			UpdateInfo: func(_ context.Context, input task.UpdateInfoInput) (task.Task, error) {
+				taskIDs = append(taskIDs, input.TaskID)
+				return sampleTask(), nil
+			},
+		},
+	}
+
+	out, _, err := execute(t, deps, "task", "edit", "TSK-1", "TSK-2", "--title", "Renamed", "--json")
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if len(taskIDs) != 2 || taskIDs[0] != 1 || taskIDs[1] != 2 {
+		t.Fatalf("TaskIDs = %v, want [1 2]", taskIDs)
+	}
+
+	var outputs []bulkTaskOutput
+	if err := json.Unmarshal([]byte(out), &outputs); err != nil {
+		t.Fatalf("decode JSON %q: %v", out, err)
+	}
+	if len(outputs) != 2 || outputs[0].Task == nil || outputs[1].Task == nil {
+		t.Fatalf("outputs = %+v", outputs)
+	}
+}
+
+func TestTaskDeleteBulkPartialFailure(t *testing.T) {
+	deps := Deps{
+		Tasks: TaskDeps{
+			Delete: func(_ context.Context, id core.TaskID) error {
+				if id == 2 {
+					return core.ErrConflict
+				}
+				return nil
+			},
+		},
+	}
+
+	out, _, err := execute(t, deps, "task", "delete", "TSK-1", "TSK-2", "--json")
+	if !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("Execute() error = %v, want ErrConflict", err)
+	}
+
+	var outputs []bulkTaskOutput
+	if err := json.Unmarshal([]byte(out), &outputs); err != nil {
+		t.Fatalf("decode JSON %q: %v", out, err)
+	}
+	if len(outputs) != 2 {
+		t.Fatalf("outputs = %+v", outputs)
+	}
+	if outputs[0].ID != "TSK-1" || !outputs[0].Deleted || outputs[0].Error != "" {
+		t.Fatalf("first result = %+v", outputs[0])
+	}
+	if outputs[1].ID != "TSK-2" || outputs[1].Deleted || !strings.Contains(outputs[1].Error, "conflict") {
+		t.Fatalf("second result = %+v", outputs[1])
+	}
+}
+
 func TestTaskCommandsValidateFlags(t *testing.T) {
 	tests := []struct {
 		name string

@@ -40,6 +40,22 @@ type deleteTaskOutput struct {
 	Deleted bool   `json:"deleted"`
 }
 
+type bulkTaskOutput struct {
+	Index   int         `json:"index"`
+	ID      string      `json:"id,omitempty"`
+	Task    *taskOutput `json:"task,omitempty"`
+	Deleted bool        `json:"deleted,omitempty"`
+	Error   string      `json:"error,omitempty"`
+}
+
+type bulkTaskOutcome struct {
+	Index   int
+	ID      core.TaskID
+	Task    task.Task
+	Deleted bool
+	Err     error
+}
+
 func writeProject(w io.Writer, p project.Project, asJSON bool) error {
 	output := projectOutput{
 		ID:       p.ID.String(),
@@ -97,6 +113,72 @@ func writeDeletedTask(w io.Writer, id core.TaskID, asJSON bool) error {
 
 	_, err := fmt.Fprintf(w, "Deleted %s.\n", id)
 	return err
+}
+
+func writeBulkTasks(w io.Writer, results []bulkTaskOutcome, asJSON bool) error {
+	if asJSON {
+		outputs := make([]bulkTaskOutput, 0, len(results))
+		for _, result := range results {
+			output := bulkTaskOutput{
+				Index:   result.Index,
+				Deleted: result.Deleted,
+			}
+			if result.ID.Valid() {
+				output.ID = result.ID.String()
+			}
+			if result.Err != nil {
+				output.Error = result.Err.Error()
+			} else if result.Deleted {
+				output.ID = result.ID.String()
+			} else {
+				converted := taskToOutput(result.Task)
+				output.ID = converted.ID
+				output.Task = &converted
+			}
+			outputs = append(outputs, output)
+		}
+		return writeJSON(w, outputs)
+	}
+
+	for _, result := range results {
+		switch {
+		case result.Err != nil && result.ID.Valid():
+			if _, err := fmt.Fprintf(w, "Failed %s: %v\n", result.ID, result.Err); err != nil {
+				return err
+			}
+		case result.Err != nil:
+			if _, err := fmt.Fprintf(w, "Failed item %d: %v\n", result.Index+1, result.Err); err != nil {
+				return err
+			}
+		case result.Deleted:
+			if _, err := fmt.Fprintf(w, "Deleted %s.\n", result.ID); err != nil {
+				return err
+			}
+		default:
+			if err := writeTask(w, result.Task, false); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func bulkTaskError(results []bulkTaskOutcome) error {
+	var first error
+	failed := 0
+	for _, result := range results {
+		if result.Err == nil {
+			continue
+		}
+		failed++
+		if first == nil {
+			first = result.Err
+		}
+	}
+	if first == nil {
+		return nil
+	}
+	return fmt.Errorf("%d of %d task operations failed: %w", failed, len(results), first)
 }
 
 func taskToOutput(t task.Task) taskOutput {

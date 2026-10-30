@@ -17,7 +17,8 @@ import (
 const serverInstructions = `Dyad is a local project task ledger.
 Claim metadata is self-reported and advisory. It never blocks an update.
 Use task IDs such as TSK-1. Use create_task, update_task, update_task_status,
-and delete_task to manage tasks.`
+and delete_task for one task, or create_tasks, update_tasks, and delete_tasks
+for batches with per-item results.`
 
 // Server is Dyad's MCP adapter.
 type Server struct {
@@ -52,6 +53,11 @@ func New(projectID core.ProjectID, tasks *task.Service, logger *slog.Logger) *Se
 	}, s.createTask)
 
 	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+		Name:        "create_tasks",
+		Description: "Create multiple tasks in the current Dyad project. Returns one result per input item and allows partial success.",
+	}, s.createTasks)
+
+	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
 		Name:        "list_tasks",
 		Description: "List tasks in the current Dyad project. Optionally filter by status.",
 	}, s.listTasks)
@@ -67,6 +73,11 @@ func New(projectID core.ProjectID, tasks *task.Service, logger *slog.Logger) *Se
 	}, s.updateTask)
 
 	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+		Name:        "update_tasks",
+		Description: "Update metadata for multiple tasks. Returns one result per input item and allows partial success.",
+	}, s.updateTasks)
+
+	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
 		Name:        "update_task_status",
 		Description: "Update a task's status. Claim metadata is not an authorization gate.",
 	}, s.updateTaskStatus)
@@ -75,6 +86,11 @@ func New(projectID core.ProjectID, tasks *task.Service, logger *slog.Logger) *Se
 		Name:        "delete_task",
 		Description: "Delete a task that has no child tasks. Reparent or delete children first.",
 	}, s.deleteTask)
+
+	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+		Name:        "delete_tasks",
+		Description: "Delete multiple leaf tasks in input order. Returns one result per input item and allows partial success.",
+	}, s.deleteTasks)
 
 	return s
 }

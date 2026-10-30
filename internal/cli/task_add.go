@@ -14,25 +14,45 @@ func newTaskAddCommand(deps Deps) *cobra.Command {
 	)
 
 	cmd := &cobra.Command{
-		Use:     "add <title>",
+		Use:     "add <title> [title...]",
 		Aliases: []string{"create"},
-		Short:   "Create a task in the current project",
-		Args:    cobra.ExactArgs(1),
+		Short:   "Create one or more tasks in the current project",
+		Args:    cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			parentID, err := parseParentID(parentValue)
 			if err != nil {
 				return err
 			}
 
-			created, err := deps.Tasks.Add(cmd.Context(), task.AddInput{
-				Title:       args[0],
-				Description: description,
-				ParentID:    parentID,
-			})
-			if err != nil {
+			if len(args) == 1 {
+				created, err := deps.Tasks.Add(cmd.Context(), task.AddInput{
+					Title:       args[0],
+					Description: description,
+					ParentID:    parentID,
+				})
+				if err != nil {
+					return err
+				}
+				return writeTask(cmd.OutOrStdout(), created, asJSON)
+			}
+
+			results := make([]bulkTaskOutcome, len(args))
+			for index, title := range args {
+				created, err := deps.Tasks.Add(cmd.Context(), task.AddInput{
+					Title:       title,
+					Description: description,
+					ParentID:    parentID,
+				})
+				results[index] = bulkTaskOutcome{
+					Index: index,
+					Task:  created,
+					Err:   err,
+				}
+			}
+			if err := writeBulkTasks(cmd.OutOrStdout(), results, asJSON); err != nil {
 				return err
 			}
-			return writeTask(cmd.OutOrStdout(), created, asJSON)
+			return bulkTaskError(results)
 		},
 	}
 

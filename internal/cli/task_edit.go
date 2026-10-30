@@ -20,18 +20,13 @@ func newTaskEditCommand(deps Deps) *cobra.Command {
 	)
 
 	cmd := &cobra.Command{
-		Use:   "edit TSK-n",
-		Short: "Update a task's title, description, or parent",
-		Long: "Update a task's editable metadata. Lifecycle status and claim metadata are not changed; " +
-			"use task update for status transitions.",
-		Args: cobra.ExactArgs(1),
+		Use:   "edit TSK-n [TSK-n...]",
+		Short: "Update one or more tasks' titles, descriptions, or parents",
+		Long: "Update editable task metadata. Lifecycle status and claim metadata are not changed; " +
+			"use task update for status transitions. Multiple IDs apply the same metadata changes to each task.",
+		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			taskID, err := parseTaskIDArg(args[0])
-			if err != nil {
-				return err
-			}
-
-			input := task.UpdateInfoInput{TaskID: taskID}
+			input := task.UpdateInfoInput{}
 			changed := false
 			if cmd.Flags().Changed("title") {
 				input.Title = &title
@@ -64,11 +59,38 @@ func newTaskEditCommand(deps Deps) *cobra.Command {
 				return fmt.Errorf("%w: at least one of --title, --description, --parent, or --clear-parent is required", core.ErrInvalidInput)
 			}
 
-			updated, err := deps.Tasks.UpdateInfo(cmd.Context(), input)
-			if err != nil {
+			if len(args) == 1 {
+				taskID, err := parseTaskIDArg(args[0])
+				if err != nil {
+					return err
+				}
+				input.TaskID = taskID
+				updated, err := deps.Tasks.UpdateInfo(cmd.Context(), input)
+				if err != nil {
+					return err
+				}
+				return writeTask(cmd.OutOrStdout(), updated, asJSON)
+			}
+
+			results := make([]bulkTaskOutcome, len(args))
+			for index, value := range args {
+				taskID, err := parseTaskIDArg(value)
+				outcome := bulkTaskOutcome{Index: index, ID: taskID}
+				if err != nil {
+					outcome.Err = err
+					results[index] = outcome
+					continue
+				}
+				input.TaskID = taskID
+				updated, err := deps.Tasks.UpdateInfo(cmd.Context(), input)
+				outcome.Task = updated
+				outcome.Err = err
+				results[index] = outcome
+			}
+			if err := writeBulkTasks(cmd.OutOrStdout(), results, asJSON); err != nil {
 				return err
 			}
-			return writeTask(cmd.OutOrStdout(), updated, asJSON)
+			return bulkTaskError(results)
 		},
 	}
 

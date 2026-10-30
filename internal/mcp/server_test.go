@@ -117,7 +117,14 @@ func TestServerListsTools(t *testing.T) {
 	for _, tool := range result.Tools {
 		names[tool.Name] = true
 	}
-	for _, name := range []string{"create_task", "list_tasks", "claim_task", "update_task", "update_task_status", "delete_task"} {
+	for _, name := range []string{
+		"create_task", "create_tasks",
+		"list_tasks",
+		"claim_task",
+		"update_task", "update_tasks",
+		"update_task_status",
+		"delete_task", "delete_tasks",
+	} {
 		if !names[name] {
 			t.Fatalf("tool %q not registered; got %+v", name, names)
 		}
@@ -296,6 +303,88 @@ func TestTaskManagementTools(t *testing.T) {
 	}
 	if !strings.Contains(toolText(t, missing), "not found") {
 		t.Fatalf("delete missing task error = %q, want not found", toolText(t, missing))
+	}
+}
+
+func TestBulkTaskTools(t *testing.T) {
+	server, _ := newTestServer(t)
+	session := connectTestClient(t, server)
+
+	created := callTool[bulkTasksOutput](t, session, "create_tasks", map[string]any{
+		"tasks": []map[string]any{
+			{"title": "Bulk one"},
+			{"title": "Bulk two", "description": "second"},
+		},
+	})
+	if len(created.Results) != 2 {
+		t.Fatalf("create_tasks results = %+v", created.Results)
+	}
+	if created.Results[0].Task == nil || created.Results[1].Task == nil {
+		t.Fatalf("create_tasks tasks = %+v", created.Results)
+	}
+	if created.Results[0].ID != "TSK-1" || created.Results[1].ID != "TSK-2" {
+		t.Fatalf("create_tasks ids = %+v", created.Results)
+	}
+
+	updated := callTool[bulkTasksOutput](t, session, "update_tasks", map[string]any{
+		"updates": []map[string]any{
+			{"task_id": "TSK-1", "title": "Renamed one"},
+			{"task_id": "TSK-2", "description": "updated second"},
+		},
+	})
+	if len(updated.Results) != 2 || updated.Results[0].Task == nil || updated.Results[1].Task == nil {
+		t.Fatalf("update_tasks results = %+v", updated.Results)
+	}
+	if updated.Results[0].Task.Title != "Renamed one" {
+		t.Fatalf("first update = %+v", updated.Results[0].Task)
+	}
+	if updated.Results[1].Task.Description != "updated second" {
+		t.Fatalf("second update = %+v", updated.Results[1].Task)
+	}
+
+	parent := callTool[taskView](t, session, "create_task", map[string]any{"title": "Parent"})
+	child := callTool[taskView](t, session, "create_task", map[string]any{
+		"title":     "Child",
+		"parent_id": parent.ID,
+	})
+
+	deleted := callTool[bulkTasksOutput](t, session, "delete_tasks", map[string]any{
+		"task_ids": []string{parent.ID, child.ID},
+	})
+	if len(deleted.Results) != 2 {
+		t.Fatalf("delete_tasks results = %+v", deleted.Results)
+	}
+	if deleted.Results[0].Error == "" || !strings.Contains(deleted.Results[0].Error, "conflict") {
+		t.Fatalf("parent delete result = %+v, want conflict", deleted.Results[0])
+	}
+	if !deleted.Results[1].Deleted || deleted.Results[1].Error != "" {
+		t.Fatalf("child delete result = %+v, want success", deleted.Results[1])
+	}
+
+	deletedParent := callTool[bulkTasksOutput](t, session, "delete_tasks", map[string]any{
+		"task_ids": []string{parent.ID},
+	})
+	if len(deletedParent.Results) != 1 || !deletedParent.Results[0].Deleted {
+		t.Fatalf("parent delete after child = %+v", deletedParent.Results)
+	}
+}
+
+func TestBulkTaskToolsRequireInput(t *testing.T) {
+	server, _ := newTestServer(t)
+	session := connectTestClient(t, server)
+
+	result, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
+		Name:      "create_tasks",
+		Arguments: map[string]any{"tasks": []map[string]any{}},
+	})
+	if err != nil {
+		t.Fatalf("CallTool() protocol error = %v", err)
+	}
+	if !result.IsError {
+		t.Fatal("create_tasks IsError = false, want true")
+	}
+	if !strings.Contains(toolText(t, result), "invalid input") {
+		t.Fatalf("tool error = %q, want invalid input", toolText(t, result))
 	}
 }
 

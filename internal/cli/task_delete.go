@@ -6,20 +6,38 @@ func newTaskDeleteCommand(deps Deps) *cobra.Command {
 	var asJSON bool
 
 	cmd := &cobra.Command{
-		Use:   "delete TSK-n",
-		Short: "Delete a task that has no child tasks",
-		Long:  "Delete a task by ID. Tasks with children are rejected; reparent or delete the children first.",
-		Args:  cobra.ExactArgs(1),
+		Use:   "delete TSK-n [TSK-n...]",
+		Short: "Delete one or more tasks that have no child tasks",
+		Long: "Delete tasks by ID in input order. Tasks with children are rejected; reparent or delete " +
+			"the children first. Partial success is reported per task.",
+		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			taskID, err := parseTaskIDArg(args[0])
-			if err != nil {
-				return err
+			if len(args) == 1 {
+				taskID, err := parseTaskIDArg(args[0])
+				if err != nil {
+					return err
+				}
+				if err := deps.Tasks.Delete(cmd.Context(), taskID); err != nil {
+					return err
+				}
+				return writeDeletedTask(cmd.OutOrStdout(), taskID, asJSON)
 			}
 
-			if err := deps.Tasks.Delete(cmd.Context(), taskID); err != nil {
+			results := make([]bulkTaskOutcome, len(args))
+			for index, value := range args {
+				taskID, err := parseTaskIDArg(value)
+				outcome := bulkTaskOutcome{Index: index, ID: taskID}
+				if err == nil {
+					err = deps.Tasks.Delete(cmd.Context(), taskID)
+					outcome.Deleted = err == nil
+				}
+				outcome.Err = err
+				results[index] = outcome
+			}
+			if err := writeBulkTasks(cmd.OutOrStdout(), results, asJSON); err != nil {
 				return err
 			}
-			return writeDeletedTask(cmd.OutOrStdout(), taskID, asJSON)
+			return bulkTaskError(results)
 		},
 	}
 

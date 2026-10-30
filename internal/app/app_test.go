@@ -182,6 +182,70 @@ func TestRunTaskLifecycleEndToEnd(t *testing.T) {
 	}
 }
 
+func TestRunBulkTaskCommands(t *testing.T) {
+	configRoot := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", configRoot)
+
+	repoRoot := t.TempDir()
+	if err := os.Mkdir(filepath.Join(repoRoot, ".git"), 0o755); err != nil {
+		t.Fatalf("create .git directory: %v", err)
+	}
+	t.Chdir(repoRoot)
+
+	var out, errOut bytes.Buffer
+	application, err := New(&out, &errOut)
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+
+	run := func(args ...string) string {
+		t.Helper()
+		out.Reset()
+		errOut.Reset()
+		if err := application.Run(context.Background(), args); err != nil {
+			t.Fatalf("Run(%v) error = %v, stderr = %q", args, err, errOut.String())
+		}
+		return out.String()
+	}
+
+	type bulkJSON struct {
+		Index   int      `json:"index"`
+		ID      string   `json:"id"`
+		Task    taskJSON `json:"task"`
+		Deleted bool     `json:"deleted"`
+		Error   string   `json:"error"`
+	}
+
+	run("register")
+
+	addOut := run("task", "add", "First", "Second", "--description", "Bulk", "--json")
+	var created []bulkJSON
+	if err := json.Unmarshal([]byte(addOut), &created); err != nil {
+		t.Fatalf("decode bulk add output %q: %v", addOut, err)
+	}
+	if len(created) != 2 || created[0].ID != "TSK-1" || created[1].ID != "TSK-2" {
+		t.Fatalf("bulk created = %+v", created)
+	}
+
+	editOut := run("task", "edit", "TSK-1", "TSK-2", "--title", "Renamed", "--json")
+	var edited []bulkJSON
+	if err := json.Unmarshal([]byte(editOut), &edited); err != nil {
+		t.Fatalf("decode bulk edit output %q: %v", editOut, err)
+	}
+	if len(edited) != 2 || edited[0].Task.Title != "Renamed" || edited[1].Task.Title != "Renamed" {
+		t.Fatalf("bulk edited = %+v", edited)
+	}
+
+	deleteOut := run("task", "delete", "TSK-1", "TSK-2", "--json")
+	var deleted []bulkJSON
+	if err := json.Unmarshal([]byte(deleteOut), &deleted); err != nil {
+		t.Fatalf("decode bulk delete output %q: %v", deleteOut, err)
+	}
+	if len(deleted) != 2 || !deleted[0].Deleted || !deleted[1].Deleted {
+		t.Fatalf("bulk deleted = %+v", deleted)
+	}
+}
+
 func TestTaskCommandsAllowCrossProjectAccess(t *testing.T) {
 	configRoot := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configRoot)
@@ -300,7 +364,14 @@ func TestRunMCPWiring(t *testing.T) {
 	for _, tool := range tools.Tools {
 		names[tool.Name] = true
 	}
-	for _, name := range []string{"create_task", "list_tasks", "claim_task", "update_task", "update_task_status", "delete_task"} {
+	for _, name := range []string{
+		"create_task", "create_tasks",
+		"list_tasks",
+		"claim_task",
+		"update_task", "update_tasks",
+		"update_task_status",
+		"delete_task", "delete_tasks",
+	} {
 		if !names[name] {
 			t.Fatalf("tool %q not registered", name)
 		}
