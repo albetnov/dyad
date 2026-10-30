@@ -1,37 +1,38 @@
 package cli
 
 import (
-	"fmt"
-	"strings"
-
 	"github.com/spf13/cobra"
 
-	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/task"
 )
 
 func newTaskClaimCommand(deps Deps) *cobra.Command {
 	var (
-		agentID string
-		asJSON  bool
+		agentLabel string
+		harness    string
+		model      string
+		sessionID  string
+		asJSON     bool
 	)
 
 	cmd := &cobra.Command{
 		Use:   "claim TSK-n",
-		Short: "Claim an unassigned task",
+		Short: "Record a claim for a task",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			taskID, err := parseTaskIDArg(args[0])
 			if err != nil {
 				return err
 			}
-			if strings.TrimSpace(agentID) == "" {
-				return fmt.Errorf("%w: --agent is required", core.ErrInvalidInput)
-			}
 
 			claimed, err := deps.Tasks.Claim(cmd.Context(), task.ClaimInput{
-				TaskID:  taskID,
-				AgentID: agentID,
+				TaskID: taskID,
+				Agent: task.AgentInfo{
+					Label:     agentLabel,
+					Harness:   harness,
+					Model:     model,
+					SessionID: sessionID,
+				},
 			})
 			if err != nil {
 				return err
@@ -40,7 +41,10 @@ func newTaskClaimCommand(deps Deps) *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&agentID, "agent", "", "agent identifier")
+	cmd.Flags().StringVar(&agentLabel, "agent", "", "self-reported agent label")
+	cmd.Flags().StringVar(&harness, "harness", "", "self-reported harness or client name")
+	cmd.Flags().StringVar(&model, "model", "", "self-reported model name")
+	cmd.Flags().StringVar(&sessionID, "session", "", "session identifier for audit metadata")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print machine-readable JSON")
 
 	return cmd

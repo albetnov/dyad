@@ -4,25 +4,27 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/project"
 )
 
 type taskJSON struct {
-	ID          string `json:"id"`
-	ProjectID   string `json:"project_id"`
-	ParentID    string `json:"parent_id"`
-	Title       string `json:"title"`
-	Description string `json:"description"`
-	Status      string `json:"status"`
-	ClaimedBy   string `json:"claimed_by"`
-	LastSummary string `json:"last_summary"`
+	ID               string `json:"id"`
+	ProjectID        string `json:"project_id"`
+	ParentID         string `json:"parent_id"`
+	Title            string `json:"title"`
+	Description      string `json:"description"`
+	Status           string `json:"status"`
+	ClaimedBy        string `json:"claimed_by"`
+	ClaimedByHarness string `json:"claimed_by_harness"`
+	ClaimedByModel   string `json:"claimed_by_model"`
+	ClaimedBySession string `json:"claimed_by_session"`
+	ClaimedAt        string `json:"claimed_at"`
+	LastSummary      string `json:"last_summary"`
 }
 
 func TestRunRegisterEndToEnd(t *testing.T) {
@@ -113,7 +115,7 @@ func TestRunTaskLifecycleEndToEnd(t *testing.T) {
 		t.Fatalf("listed tasks = %+v", listed)
 	}
 
-	claimOut := run("task", "claim", created.ID, "--agent", "agent-a", "--json")
+	claimOut := run("task", "claim", created.ID, "--agent", "agent-a", "--harness", "OpenCode", "--model", "deepseek-v4.1-flash", "--session", "sess-1", "--json")
 	var claimed taskJSON
 	if err := json.Unmarshal([]byte(claimOut), &claimed); err != nil {
 		t.Fatalf("decode claim output %q: %v", claimOut, err)
@@ -121,8 +123,11 @@ func TestRunTaskLifecycleEndToEnd(t *testing.T) {
 	if claimed.Status != "in_progress" || claimed.ClaimedBy != "agent-a" {
 		t.Fatalf("claimed task = %+v", claimed)
 	}
+	if claimed.ClaimedByHarness != "OpenCode" || claimed.ClaimedByModel != "deepseek-v4.1-flash" || claimed.ClaimedBySession != "sess-1" || claimed.ClaimedAt == "" {
+		t.Fatalf("claim metadata = %+v", claimed)
+	}
 
-	updateOut := run("task", "update", created.ID, "--status", "awaiting_review", "--actor", "agent-a", "--summary", "ready", "--json")
+	updateOut := run("task", "update", created.ID, "--status", "awaiting_review", "--summary", "ready", "--json")
 	var updated taskJSON
 	if err := json.Unmarshal([]byte(updateOut), &updated); err != nil {
 		t.Fatalf("decode update output %q: %v", updateOut, err)
@@ -141,7 +146,7 @@ func TestRunTaskLifecycleEndToEnd(t *testing.T) {
 	}
 }
 
-func TestTaskCommandsRejectCrossProjectTask(t *testing.T) {
+func TestTaskCommandsAllowCrossProjectAccess(t *testing.T) {
 	configRoot := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configRoot)
 
@@ -159,30 +164,37 @@ func TestTaskCommandsRejectCrossProjectTask(t *testing.T) {
 		t.Fatalf("New() error = %v", err)
 	}
 
-	runIn := func(root string, args ...string) error {
+	runIn := func(root string, args ...string) string {
 		t.Helper()
 		t.Chdir(root)
 		out.Reset()
 		errOut.Reset()
-		return application.Run(context.Background(), args)
+		if err := application.Run(context.Background(), args); err != nil {
+			t.Fatalf("Run(%v) error = %v, stderr = %q", args, err, errOut.String())
+		}
+		return out.String()
 	}
 
-	if err := runIn(repoA, "register"); err != nil {
-		t.Fatalf("register repo A: %v", err)
+	runIn(repoA, "register")
+	runIn(repoB, "register")
+	runIn(repoA, "task", "add", "Belongs to A")
+
+	claimOut := runIn(repoB, "task", "claim", "TSK-1", "--agent", "agent-b", "--json")
+	var claimed taskJSON
+	if err := json.Unmarshal([]byte(claimOut), &claimed); err != nil {
+		t.Fatalf("decode claim output %q: %v", claimOut, err)
 	}
-	if err := runIn(repoB, "register"); err != nil {
-		t.Fatalf("register repo B: %v", err)
-	}
-	if err := runIn(repoA, "task", "add", "Belongs to A"); err != nil {
-		t.Fatalf("add task: %v", err)
+	if claimed.Status != "in_progress" || claimed.ClaimedBy != "agent-b" {
+		t.Fatalf("cross-project claim = %+v", claimed)
 	}
 
-	err = runIn(repoB, "task", "claim", "TSK-1", "--agent", "agent-b")
-	if err == nil {
-		t.Fatal("cross-project claim error = nil, want error")
+	updateOut := runIn(repoB, "task", "update", "TSK-1", "--status", "awaiting_review", "--json")
+	var updated taskJSON
+	if err := json.Unmarshal([]byte(updateOut), &updated); err != nil {
+		t.Fatalf("decode update output %q: %v", updateOut, err)
 	}
-	if !errors.Is(err, core.ErrNotFound) {
-		t.Fatalf("cross-project claim error = %v, want ErrNotFound", err)
+	if updated.Status != "awaiting_review" {
+		t.Fatalf("cross-project update = %+v", updated)
 	}
 }
 

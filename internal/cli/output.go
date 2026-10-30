@@ -18,16 +18,20 @@ type projectOutput struct {
 }
 
 type taskOutput struct {
-	ID          string `json:"id"`
-	ProjectID   string `json:"project_id"`
-	ParentID    string `json:"parent_id,omitempty"`
-	Title       string `json:"title"`
-	Description string `json:"description,omitempty"`
-	Status      string `json:"status"`
-	ClaimedBy   string `json:"claimed_by,omitempty"`
-	LastSummary string `json:"last_summary,omitempty"`
-	CreatedAt   string `json:"created_at"`
-	UpdatedAt   string `json:"updated_at"`
+	ID               string `json:"id"`
+	ProjectID        string `json:"project_id"`
+	ParentID         string `json:"parent_id,omitempty"`
+	Title            string `json:"title"`
+	Description      string `json:"description,omitempty"`
+	Status           string `json:"status"`
+	ClaimedBy        string `json:"claimed_by,omitempty"`
+	ClaimedByHarness string `json:"claimed_by_harness,omitempty"`
+	ClaimedByModel   string `json:"claimed_by_model,omitempty"`
+	ClaimedBySession string `json:"claimed_by_session,omitempty"`
+	ClaimedAt        string `json:"claimed_at,omitempty"`
+	LastSummary      string `json:"last_summary,omitempty"`
+	CreatedAt        string `json:"created_at"`
+	UpdatedAt        string `json:"updated_at"`
 }
 
 func writeProject(w io.Writer, p project.Project, asJSON bool) error {
@@ -97,14 +101,29 @@ func taskToOutput(t task.Task) taskOutput {
 	if t.ClaimedBy != nil {
 		output.ClaimedBy = *t.ClaimedBy
 	}
+	if t.ClaimedByHarness != nil {
+		output.ClaimedByHarness = *t.ClaimedByHarness
+	}
+	if t.ClaimedByModel != nil {
+		output.ClaimedByModel = *t.ClaimedByModel
+	}
+	if t.ClaimedBySession != nil {
+		output.ClaimedBySession = *t.ClaimedBySession
+	}
+	if t.ClaimedAt != nil {
+		output.ClaimedAt = t.ClaimedAt.UTC().Format(time.RFC3339Nano)
+	}
 	return output
 }
 
 func claimant(t task.Task) string {
-	if t.ClaimedBy == nil || *t.ClaimedBy == "" {
-		return "unclaimed"
+	if t.ClaimedBy != nil && *t.ClaimedBy != "" {
+		return *t.ClaimedBy
 	}
-	return *t.ClaimedBy
+	if t.ClaimedAt != nil {
+		return "unknown"
+	}
+	return "unclaimed"
 }
 
 func writeJSON(w io.Writer, value any) error {

@@ -36,16 +36,15 @@ type ListInput struct {
 	Status    *Status
 }
 
-// ClaimInput describes an agent claim.
+// ClaimInput records self-reported ownership metadata.
 type ClaimInput struct {
-	TaskID  core.TaskID
-	AgentID string
+	TaskID core.TaskID
+	Agent  AgentInfo
 }
 
 // UpdateStatusInput describes a task status change.
 type UpdateStatusInput struct {
 	TaskID  core.TaskID
-	Actor   string
 	Status  Status
 	Summary string
 }
@@ -119,44 +118,33 @@ func (s *Service) Get(ctx context.Context, id core.TaskID) (Task, error) {
 	return found, nil
 }
 
-// Claim atomically assigns an unassigned task to an agent.
+// Claim records self-reported ownership metadata. Duplicate claims are allowed;
+// the latest claim wins as display metadata.
 func (s *Service) Claim(ctx context.Context, input ClaimInput) (Task, error) {
 	if !input.TaskID.Valid() {
 		return Task{}, fmt.Errorf("%w: task id is required", core.ErrInvalidInput)
-	}
-
-	agentID := strings.TrimSpace(input.AgentID)
-	if agentID == "" {
-		return Task{}, fmt.Errorf("%w: agent id is required", core.ErrInvalidInput)
 	}
 
 	current, err := s.repo.Get(ctx, input.TaskID)
 	if err != nil {
 		return Task{}, fmt.Errorf("load task: %w", err)
 	}
-	if current.Status != StatusUnassigned {
+	if current.Status == StatusDone || current.Status == StatusCancelled {
 		return Task{}, fmt.Errorf("%w: task %s is %s", core.ErrConflict, current.ID, current.Status)
 	}
-	if current.ClaimedBy != nil && strings.TrimSpace(*current.ClaimedBy) != "" {
-		return Task{}, fmt.Errorf("%w: task %s is already claimed", core.ErrConflict, current.ID)
-	}
 
-	claimed, err := s.repo.Claim(ctx, input.TaskID, agentID, s.clock.Now())
+	claimed, err := s.repo.Claim(ctx, input.TaskID, normalizeAgent(input.Agent), s.clock.Now())
 	if err != nil {
 		return Task{}, fmt.Errorf("claim task: %w", err)
 	}
 	return claimed, nil
 }
 
-// UpdateStatus applies a validated status transition.
+// UpdateStatus applies a validated status transition. Claim metadata never
+// authorizes or blocks an update.
 func (s *Service) UpdateStatus(ctx context.Context, input UpdateStatusInput) (Task, error) {
 	if !input.TaskID.Valid() {
 		return Task{}, fmt.Errorf("%w: task id is required", core.ErrInvalidInput)
-	}
-
-	actor := strings.TrimSpace(input.Actor)
-	if actor == "" {
-		return Task{}, fmt.Errorf("%w: actor is required", core.ErrInvalidInput)
 	}
 	if !input.Status.Valid() {
 		return Task{}, fmt.Errorf("%w: invalid status %q", core.ErrInvalidInput, input.Status)
@@ -168,9 +156,6 @@ func (s *Service) UpdateStatus(ctx context.Context, input UpdateStatusInput) (Ta
 	}
 	if !CanTransition(current.Status, input.Status) {
 		return Task{}, fmt.Errorf("%w: %s -> %s", core.ErrInvalidTransition, current.Status, input.Status)
-	}
-	if current.Status == StatusInProgress && current.ClaimedBy != nil && *current.ClaimedBy != actor {
-		return Task{}, fmt.Errorf("%w: task is claimed by %s", core.ErrForbidden, *current.ClaimedBy)
 	}
 
 	updated, err := s.repo.UpdateStatus(
@@ -185,4 +170,13 @@ func (s *Service) UpdateStatus(ctx context.Context, input UpdateStatusInput) (Ta
 		return Task{}, fmt.Errorf("update task status: %w", err)
 	}
 	return updated, nil
+}
+
+func normalizeAgent(agent AgentInfo) AgentInfo {
+	return AgentInfo{
+		Label:     strings.TrimSpace(agent.Label),
+		Harness:   strings.TrimSpace(agent.Harness),
+		Model:     strings.TrimSpace(agent.Model),
+		SessionID: strings.TrimSpace(agent.SessionID),
+	}
 }

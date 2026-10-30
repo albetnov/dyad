@@ -63,16 +63,25 @@ func (r *TaskRepository) List(ctx context.Context, projectID core.ProjectID, sta
 	return tasks, nil
 }
 
-// Claim atomically claims an unassigned, unclaimed task.
-func (r *TaskRepository) Claim(ctx context.Context, id core.TaskID, agentID string, at time.Time) (task.Task, error) {
+// Claim records self-reported ownership metadata. It moves an unassigned task
+// to in_progress, leaves other active statuses unchanged, and allows duplicate
+// claims: the latest claim wins as display metadata.
+func (r *TaskRepository) Claim(ctx context.Context, id core.TaskID, agent task.AgentInfo, at time.Time) (task.Task, error) {
 	result := r.db.WithContext(ctx).
 		Model(&taskRow{}).
-		Where("id = ? AND status = ?", int64(id), string(task.StatusUnassigned)).
-		Where("claimed_by IS NULL").
+		Where("id = ? AND status NOT IN (?, ?)", int64(id), string(task.StatusDone), string(task.StatusCancelled)).
 		UpdateColumns(map[string]any{
-			"status":     string(task.StatusInProgress),
-			"claimed_by": agentID,
-			"updated_at": at,
+			"status": gorm.Expr(
+				"CASE WHEN status = ? THEN ? ELSE status END",
+				string(task.StatusUnassigned),
+				string(task.StatusInProgress),
+			),
+			"claimed_by":         nullableString(agent.Label),
+			"claimed_by_harness": nullableString(agent.Harness),
+			"claimed_by_model":   nullableString(agent.Model),
+			"claimed_by_session": nullableString(agent.SessionID),
+			"claimed_at":         at,
+			"updated_at":         at,
 		})
 	if result.Error != nil {
 		return task.Task{}, translateError(result.Error)
@@ -81,7 +90,7 @@ func (r *TaskRepository) Claim(ctx context.Context, id core.TaskID, agentID stri
 		if _, err := r.Get(ctx, id); err != nil {
 			return task.Task{}, err
 		}
-		return task.Task{}, fmt.Errorf("%w: task %s is not unassigned", core.ErrConflict, id)
+		return task.Task{}, fmt.Errorf("%w: task %s is finished", core.ErrConflict, id)
 	}
 	return r.Get(ctx, id)
 }
@@ -110,44 +119,69 @@ func (r *TaskRepository) UpdateStatus(ctx context.Context, id core.TaskID, from 
 
 func taskRowFromTask(t task.Task) taskRow {
 	row := taskRow{
-		ID:          int64(t.ID),
-		ProjectID:   int64(t.ProjectID),
-		Title:       t.Title,
-		Description: t.Description,
-		Status:      string(t.Status),
-		LastSummary: t.LastSummary,
-		CreatedAt:   t.CreatedAt,
-		UpdatedAt:   t.UpdatedAt,
+		ID:               int64(t.ID),
+		ProjectID:        int64(t.ProjectID),
+		Title:            t.Title,
+		Description:      t.Description,
+		Status:           string(t.Status),
+		ClaimedBy:        cloneString(t.ClaimedBy),
+		ClaimedByHarness: cloneString(t.ClaimedByHarness),
+		ClaimedByModel:   cloneString(t.ClaimedByModel),
+		ClaimedBySession: cloneString(t.ClaimedBySession),
+		ClaimedAt:        cloneTime(t.ClaimedAt),
+		LastSummary:      t.LastSummary,
+		CreatedAt:        t.CreatedAt,
+		UpdatedAt:        t.UpdatedAt,
 	}
 	if t.ParentID != nil {
 		id := int64(*t.ParentID)
 		row.ParentID = &id
-	}
-	if t.ClaimedBy != nil {
-		claimedBy := *t.ClaimedBy
-		row.ClaimedBy = &claimedBy
 	}
 	return row
 }
 
 func taskFromRow(row taskRow) task.Task {
 	t := task.Task{
-		ID:          core.TaskID(row.ID),
-		ProjectID:   core.ProjectID(row.ProjectID),
-		Title:       row.Title,
-		Description: row.Description,
-		Status:      task.Status(row.Status),
-		LastSummary: row.LastSummary,
-		CreatedAt:   row.CreatedAt,
-		UpdatedAt:   row.UpdatedAt,
+		ID:               core.TaskID(row.ID),
+		ProjectID:        core.ProjectID(row.ProjectID),
+		Title:            row.Title,
+		Description:      row.Description,
+		Status:           task.Status(row.Status),
+		ClaimedBy:        cloneString(row.ClaimedBy),
+		ClaimedByHarness: cloneString(row.ClaimedByHarness),
+		ClaimedByModel:   cloneString(row.ClaimedByModel),
+		ClaimedBySession: cloneString(row.ClaimedBySession),
+		ClaimedAt:        cloneTime(row.ClaimedAt),
+		LastSummary:      row.LastSummary,
+		CreatedAt:        row.CreatedAt,
+		UpdatedAt:        row.UpdatedAt,
 	}
 	if row.ParentID != nil {
 		id := core.TaskID(*row.ParentID)
 		t.ParentID = &id
 	}
-	if row.ClaimedBy != nil {
-		claimedBy := *row.ClaimedBy
-		t.ClaimedBy = &claimedBy
-	}
 	return t
+}
+
+func cloneString(value *string) *string {
+	if value == nil {
+		return nil
+	}
+	cloned := *value
+	return &cloned
+}
+
+func cloneTime(value *time.Time) *time.Time {
+	if value == nil {
+		return nil
+	}
+	cloned := *value
+	return &cloned
+}
+
+func nullableString(value string) any {
+	if value == "" {
+		return nil
+	}
+	return value
 }

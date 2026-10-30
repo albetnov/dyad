@@ -123,7 +123,12 @@ func TestTaskRepositoryClaim(t *testing.T) {
 	created := createTestTask(t, repo, task.Task{ProjectID: 1, Title: "Claim me"})
 	claimedAt := testNow.Add(time.Minute)
 
-	claimed, err := repo.Claim(ctx, created.ID, "agent-a", claimedAt)
+	claimed, err := repo.Claim(ctx, created.ID, task.AgentInfo{
+		Label:     "agent-a",
+		Harness:   "Claude Code",
+		Model:     "claude-3-7-sonnet",
+		SessionID: "sess-a",
+	}, claimedAt)
 	if err != nil {
 		t.Fatalf("Claim() error = %v", err)
 	}
@@ -133,18 +138,55 @@ func TestTaskRepositoryClaim(t *testing.T) {
 	if claimed.ClaimedBy == nil || *claimed.ClaimedBy != "agent-a" {
 		t.Fatalf("ClaimedBy = %v, want agent-a", claimed.ClaimedBy)
 	}
+	if claimed.ClaimedByHarness == nil || *claimed.ClaimedByHarness != "Claude Code" {
+		t.Fatalf("ClaimedByHarness = %v", claimed.ClaimedByHarness)
+	}
+	if claimed.ClaimedByModel == nil || *claimed.ClaimedByModel != "claude-3-7-sonnet" {
+		t.Fatalf("ClaimedByModel = %v", claimed.ClaimedByModel)
+	}
+	if claimed.ClaimedBySession == nil || *claimed.ClaimedBySession != "sess-a" {
+		t.Fatalf("ClaimedBySession = %v", claimed.ClaimedBySession)
+	}
+	if claimed.ClaimedAt == nil || !claimed.ClaimedAt.Equal(claimedAt) {
+		t.Fatalf("ClaimedAt = %v, want %v", claimed.ClaimedAt, claimedAt)
+	}
 	if !claimed.UpdatedAt.Equal(claimedAt) {
 		t.Fatalf("UpdatedAt = %v, want %v", claimed.UpdatedAt, claimedAt)
 	}
 
-	_, err = repo.Claim(ctx, created.ID, "agent-b", claimedAt)
-	if !errors.Is(err, core.ErrConflict) {
-		t.Fatalf("second Claim() error = %v, want ErrConflict", err)
+	secondAt := claimedAt.Add(time.Minute)
+	second, err := repo.Claim(ctx, created.ID, task.AgentInfo{Label: "agent-b"}, secondAt)
+	if err != nil {
+		t.Fatalf("second Claim() error = %v, want success", err)
+	}
+	if second.ClaimedBy == nil || *second.ClaimedBy != "agent-b" {
+		t.Fatalf("second ClaimedBy = %v, want agent-b", second.ClaimedBy)
+	}
+	if second.Status != task.StatusInProgress {
+		t.Fatalf("second Status = %q, want %q", second.Status, task.StatusInProgress)
+	}
+	if !second.ClaimedAt.Equal(secondAt) {
+		t.Fatalf("second ClaimedAt = %v, want %v", second.ClaimedAt, secondAt)
 	}
 
-	_, err = repo.Claim(ctx, core.TaskID(99), "agent-a", claimedAt)
+	_, err = repo.Claim(ctx, core.TaskID(99), task.AgentInfo{Label: "agent-a"}, claimedAt)
 	if !errors.Is(err, core.ErrNotFound) {
 		t.Fatalf("missing Claim() error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestTaskRepositoryClaimTerminal(t *testing.T) {
+	db := openTestDB(t)
+	repo := NewTaskRepository(db.Gorm)
+	created := createTestTask(t, repo, task.Task{
+		ProjectID: 1,
+		Title:     "Done",
+		Status:    task.StatusDone,
+	})
+
+	_, err := repo.Claim(context.Background(), created.ID, task.AgentInfo{Label: "agent-a"}, testNow)
+	if !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("Claim(done) error = %v, want ErrConflict", err)
 	}
 }
 
@@ -163,27 +205,33 @@ func TestTaskRepositoryClaimConcurrent(t *testing.T) {
 	for _, agent := range []string{"agent-a", "agent-b"} {
 		go func(agent string) {
 			<-start
-			_, err := repo.Claim(context.Background(), created.ID, agent, testNow)
+			_, err := repo.Claim(context.Background(), created.ID, task.AgentInfo{Label: agent}, testNow)
 			results <- result{agent: agent, err: err}
 		}(agent)
 	}
 	close(start)
 
 	successes := 0
-	conflicts := 0
 	for i := 0; i < 2; i++ {
 		result := <-results
-		switch {
-		case result.err == nil:
-			successes++
-		case errors.Is(result.err, core.ErrConflict):
-			conflicts++
-		default:
+		if result.err != nil {
 			t.Fatalf("Claim(%s) error = %v", result.agent, result.err)
 		}
+		successes++
 	}
-	if successes != 1 || conflicts != 1 {
-		t.Fatalf("successes = %d, conflicts = %d, want 1 and 1", successes, conflicts)
+	if successes != 2 {
+		t.Fatalf("successes = %d, want 2", successes)
+	}
+
+	saved, err := repo.Get(context.Background(), created.ID)
+	if err != nil {
+		t.Fatalf("Get() error = %v", err)
+	}
+	if saved.Status != task.StatusInProgress {
+		t.Fatalf("Status = %q, want %q", saved.Status, task.StatusInProgress)
+	}
+	if saved.ClaimedBy == nil || (*saved.ClaimedBy != "agent-a" && *saved.ClaimedBy != "agent-b") {
+		t.Fatalf("ClaimedBy = %v, want one of the claimants", saved.ClaimedBy)
 	}
 }
 

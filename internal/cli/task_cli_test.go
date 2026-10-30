@@ -16,16 +16,24 @@ var cliTestNow = time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
 
 func sampleTask() task.Task {
 	claimedBy := "agent-a"
+	harness := "Claude Code"
+	model := "claude-3-7-sonnet"
+	session := "sess-1"
+	claimedAt := cliTestNow
 	return task.Task{
-		ID:          core.TaskID(1),
-		ProjectID:   core.ProjectID(1),
-		Title:       "Implement ledger",
-		Description: "Details",
-		Status:      task.StatusInProgress,
-		ClaimedBy:   &claimedBy,
-		LastSummary: "ready",
-		CreatedAt:   cliTestNow,
-		UpdatedAt:   cliTestNow,
+		ID:               core.TaskID(1),
+		ProjectID:        core.ProjectID(1),
+		Title:            "Implement ledger",
+		Description:      "Details",
+		Status:           task.StatusInProgress,
+		ClaimedBy:        &claimedBy,
+		ClaimedByHarness: &harness,
+		ClaimedByModel:   &model,
+		ClaimedBySession: &session,
+		ClaimedAt:        &claimedAt,
+		LastSummary:      "ready",
+		CreatedAt:        cliTestNow,
+		UpdatedAt:        cliTestNow,
 	}
 }
 
@@ -60,6 +68,9 @@ func TestTaskAddCommand(t *testing.T) {
 	}
 	if output.ID != "TSK-1" || output.Status != "in_progress" || output.ClaimedBy != "agent-a" {
 		t.Fatalf("output = %+v", output)
+	}
+	if output.ClaimedByHarness != "Claude Code" || output.ClaimedByModel != "claude-3-7-sonnet" || output.ClaimedBySession != "sess-1" {
+		t.Fatalf("claim metadata output = %+v", output)
 	}
 }
 
@@ -140,11 +151,11 @@ func TestTaskClaimCommand(t *testing.T) {
 		},
 	}
 
-	_, _, err := execute(t, deps, "task", "claim", "TSK-3", "--agent", "agent-a")
+	_, _, err := execute(t, deps, "task", "claim", "TSK-3", "--agent", "agent-a", "--harness", "Claude Code", "--model", "claude-3-7-sonnet", "--session", "sess-1")
 	if err != nil {
 		t.Fatalf("Execute() error = %v", err)
 	}
-	if got.TaskID != 3 || got.AgentID != "agent-a" {
+	if got.TaskID != 3 || got.Agent.Label != "agent-a" || got.Agent.Harness != "Claude Code" || got.Agent.Model != "claude-3-7-sonnet" || got.Agent.SessionID != "sess-1" {
 		t.Fatalf("ClaimInput = %+v", got)
 	}
 }
@@ -175,11 +186,11 @@ func TestTaskUpdateCommand(t *testing.T) {
 		},
 	}
 
-	_, _, err := execute(t, deps, "task", "update", "TSK-4", "--status", "awaiting_review", "--actor", "agent-a", "--summary", "ready")
+	_, _, err := execute(t, deps, "task", "update", "TSK-4", "--status", "awaiting_review", "--summary", "ready")
 	if err != nil {
 		t.Fatalf("Execute() error = %v", err)
 	}
-	if got.TaskID != 4 || got.Status != task.StatusAwaitingReview || got.Actor != "agent-a" || got.Summary != "ready" {
+	if got.TaskID != 4 || got.Status != task.StatusAwaitingReview || got.Summary != "ready" {
 		t.Fatalf("UpdateStatusInput = %+v", got)
 	}
 }
@@ -189,10 +200,8 @@ func TestTaskCommandsValidateFlags(t *testing.T) {
 		name string
 		args []string
 	}{
-		{name: "claim missing agent", args: []string{"task", "claim", "TSK-1"}},
-		{name: "update missing status", args: []string{"task", "update", "TSK-1", "--actor", "agent-a"}},
-		{name: "update missing actor", args: []string{"task", "update", "TSK-1", "--status", "done"}},
-		{name: "invalid task id", args: []string{"task", "claim", "not-a-task", "--agent", "agent-a"}},
+		{name: "update missing status", args: []string{"task", "update", "TSK-1"}},
+		{name: "invalid task id", args: []string{"task", "claim", "not-a-task"}},
 		{name: "invalid status", args: []string{"task", "list", "--status", "finished"}},
 	}
 

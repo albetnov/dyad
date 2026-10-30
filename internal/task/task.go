@@ -14,7 +14,15 @@ type Task struct {
 	Title       string
 	Description string
 	Status      Status
-	ClaimedBy   *string
+
+	// Claim fields are self-reported audit metadata. They are display hints,
+	// not an authorization boundary.
+	ClaimedBy        *string
+	ClaimedByHarness *string
+	ClaimedByModel   *string
+	ClaimedBySession *string
+	ClaimedAt        *time.Time
+
 	LastSummary string
 	CreatedAt   time.Time
 	UpdatedAt   time.Time

@@ -95,29 +95,25 @@ func (a *App) listTasks(ctx context.Context, input task.ListInput) ([]task.Task,
 }
 
 func (a *App) claimTask(ctx context.Context, input task.ClaimInput) (task.Task, error) {
-	runtime, err := a.openTaskRuntime(ctx)
+	db, err := a.openDB(ctx)
 	if err != nil {
 		return task.Task{}, err
 	}
-	defer runtime.Close()
+	defer db.Close()
 
-	if err := runtime.requireTask(ctx, input.TaskID); err != nil {
-		return task.Task{}, err
-	}
-	return runtime.service.Claim(ctx, input)
+	service := task.NewService(sqlite.NewTaskRepository(db.Gorm), a.clock)
+	return service.Claim(ctx, input)
 }
 
 func (a *App) updateTaskStatus(ctx context.Context, input task.UpdateStatusInput) (task.Task, error) {
-	runtime, err := a.openTaskRuntime(ctx)
+	db, err := a.openDB(ctx)
 	if err != nil {
 		return task.Task{}, err
 	}
-	defer runtime.Close()
+	defer db.Close()
 
-	if err := runtime.requireTask(ctx, input.TaskID); err != nil {
-		return task.Task{}, err
-	}
-	return runtime.service.UpdateStatus(ctx, input)
+	service := task.NewService(sqlite.NewTaskRepository(db.Gorm), a.clock)
+	return service.UpdateStatus(ctx, input)
 }
 
 func (a *App) openDB(ctx context.Context) (*sqlite.DB, error) {
@@ -163,15 +159,4 @@ func (a *App) openTaskRuntime(ctx context.Context) (*taskRuntime, error) {
 
 func (r *taskRuntime) Close() error {
 	return r.db.Close()
-}
-
-func (r *taskRuntime) requireTask(ctx context.Context, id core.TaskID) error {
-	found, err := r.service.Get(ctx, id)
-	if err != nil {
-		return err
-	}
-	if found.ProjectID != r.project.ID {
-		return fmt.Errorf("%w: task %s does not belong to %s", core.ErrNotFound, id, r.project.Name)
-	}
-	return nil
 }

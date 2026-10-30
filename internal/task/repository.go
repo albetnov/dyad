@@ -7,15 +7,24 @@ import (
 	"github.com/albetnov/dyad/internal/core"
 )
 
+// AgentInfo is self-reported claim metadata. It is recorded for display and
+// audit purposes only; it never authorizes or blocks an update.
+type AgentInfo struct {
+	Label     string
+	Harness   string
+	Model     string
+	SessionID string
+}
+
 // Repository persists tasks.
 type Repository interface {
 	Create(ctx context.Context, task Task) (Task, error)
 	Get(ctx context.Context, id core.TaskID) (Task, error)
 	List(ctx context.Context, projectID core.ProjectID, status *Status) ([]Task, error)
 
-	// Claim atomically moves an unassigned task to in_progress. It returns a
-	// conflict if another caller won the race.
-	Claim(ctx context.Context, id core.TaskID, agentID string, at time.Time) (Task, error)
+	// Claim records self-reported ownership metadata. It may move an
+	// unassigned task to in_progress. It must not reject a duplicate claim.
+	Claim(ctx context.Context, id core.TaskID, agent AgentInfo, at time.Time) (Task, error)
 
 	// UpdateStatus atomically applies a transition from the expected status.
 	// It returns a conflict if the task's status changed since it was read.
