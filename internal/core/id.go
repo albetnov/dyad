@@ -1,0 +1,73 @@
+package core
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+// ProjectID is the typed identifier for a project.
+type ProjectID int64
+
+// String returns the human-readable project identifier.
+func (id ProjectID) String() string {
+	return fmt.Sprintf("PROJ-%d", int64(id))
+}
+
+// Valid reports whether the identifier is positive.
+func (id ProjectID) Valid() bool {
+	return id > 0
+}
+
+// ParseProjectID parses "PROJ-12" or "12".
+func ParseProjectID(value string) (ProjectID, error) {
+	n, err := parsePrefixedID(value, "PROJ")
+	if err != nil {
+		return 0, fmt.Errorf("parse project id: %w", err)
+	}
+	return ProjectID(n), nil
+}
+
+// TaskID is the typed identifier for a task.
+type TaskID int64
+
+// String returns the human-readable task identifier.
+func (id TaskID) String() string {
+	return fmt.Sprintf("TSK-%d", int64(id))
+}
+
+// Valid reports whether the identifier is positive.
+func (id TaskID) Valid() bool {
+	return id > 0
+}
+
+// ParseTaskID parses "TSK-12" or "12".
+func ParseTaskID(value string) (TaskID, error) {
+	n, err := parsePrefixedID(value, "TSK")
+	if err != nil {
+		return 0, fmt.Errorf("parse task id: %w", err)
+	}
+	return TaskID(n), nil
+}
+
+func parsePrefixedID(value, prefix string) (int64, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return 0, fmt.Errorf("%w: empty identifier", ErrInvalidInput)
+	}
+
+	upper := strings.ToUpper(value)
+	prefix += "-"
+	switch {
+	case strings.HasPrefix(upper, prefix):
+		value = value[len(prefix):]
+	case strings.Contains(value, "-"):
+		return 0, fmt.Errorf("%w: expected %s<n>, got %q", ErrInvalidInput, prefix, value)
+	}
+
+	n, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || n <= 0 {
+		return 0, fmt.Errorf("%w: invalid identifier %q", ErrInvalidInput, value)
+	}
+	return n, nil
+}
