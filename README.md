@@ -71,6 +71,25 @@ brew install dyad-dev/tap/dyad
 
 ```
 
+#### Let your coding agent do the install
+
+If you already work with an AI coding agent (Claude Code, Cursor, Codex, OpenCode, or similar), paste this prompt and let it set Dyad up for you:
+
+```text
+Install Dyad on this machine.
+
+1. Run: go install github.com/albetnov/dyad/cmd/dyad@latest
+2. Ensure "$(go env GOPATH)/bin" is on PATH, then verify with: dyad --help
+3. Register the current repository: dyad register
+4. Add a stdio MCP server named "dyad" with command "dyad" and args ["mcp"]
+   to your MCP configuration for this project.
+5. Confirm the setup by listing tasks: dyad task list
+
+Report each step and any errors you hit. Do not write any Dyad files into the repository.
+```
+
+The agent should keep all Dyad state in `~/.config/dyad/` and leave the working tree untouched.
+
 ### 2. Register Your Project
 
 Navigate to your codebase directory and register it with Dyad:
@@ -87,7 +106,8 @@ This registers `$PWD` in `~/.config/dyad/dyad.db` without writing any files to y
 
 ```bash
 # Create a task (task create is an alias for task add)
-dyad task add "Implement OAuth middleware" --description "Acceptance notes in Markdown"
+dyad task add "Implement OAuth middleware" --description "Acceptance notes in Markdown" \
+  --path-scope "src/auth/**" --acceptance "Unit tests pass"
 dyad task list --status in_progress
 
 # Record advisory claim metadata
@@ -96,8 +116,14 @@ dyad task claim TSK-1 --agent claude --harness "Claude Code" --model claude-3-7-
 # Advance the lifecycle
 dyad task update TSK-1 --status awaiting_review --summary "Ready for review"
 
+# Render a prompt-ready execution bundle
+dyad task bundle TSK-1
+dyad task bundle TSK-1 --json
+
 # Edit metadata without changing status or claim data
 dyad task edit TSK-1 --title "Implement OAuth 2.1 middleware" --description "Updated notes"
+dyad task edit TSK-1 --path-scope "tests/auth/**" --acceptance "Integration test passes"
+dyad task edit TSK-1 --clear-path-scopes --clear-acceptance
 dyad task edit TSK-1 --parent TSK-2
 dyad task edit TSK-1 --clear-parent
 
@@ -110,6 +136,8 @@ dyad task edit TSK-1 TSK-2 --title "Shared title"
 dyad task delete TSK-1 TSK-2
 
 ```
+
+Path scopes are relative to the project root and may include globs. Acceptance criteria are ordered and can be marked satisfied through MCP.
 
 Add `--json` to any task command for machine-readable output. Bulk commands return per-item results and allow partial success; delete processes IDs in input order.
 
@@ -158,11 +186,12 @@ Navigate to **MCP Settings** and add a new stdio server:
 | MCP Tool | Description & Agent Protocol |
 | --- | --- |
 | `list_tasks` | Lists tasks in the resolved project, optionally filtered by status. |
-| `create_task` | Creates an unassigned task, optionally attached to a parent task. |
-| `create_tasks` | Creates multiple tasks and returns one result per item. |
+| `get_task_execution_bundle` | Returns a prompt-ready task bundle with metadata, context, claim data, parent, and direct children. |
+| `create_task` | Creates an unassigned task with optional parent, path scopes, and acceptance criteria. |
+| `create_tasks` | Creates multiple tasks with optional per-item context and returns one result per item. |
 | `claim_task` | Records self-reported claimant metadata for an `agent_id`. Duplicate claims are allowed and do not block updates. |
-| `update_task` | Updates title, description, or parent metadata without changing lifecycle status or claim data. |
-| `update_tasks` | Applies per-item metadata updates and returns one result per item. |
+| `update_task` | Updates title, description, parent, path scopes, or acceptance criteria without changing lifecycle status or claim data. |
+| `update_tasks` | Applies per-item metadata and context updates and returns one result per item. |
 | `update_task_status` | Advances task status and records a summary. Claim identity is not an authorization gate. |
 | `delete_task` | Deletes a leaf task. Tasks with children must be reparented or deleted first. |
 | `delete_tasks` | Deletes multiple leaf tasks in input order and returns one result per item. |
@@ -173,7 +202,6 @@ Bulk tools allow partial success. Inspect each result's `error` field rather tha
 
 | MCP Tool | Description & Agent Protocol |
 | --- | --- |
-| `get_task_execution_bundle` | Fetches task spec, path scopes, linked ADRs, and blocking open questions in a single prompt bundle. |
 | `raise_open_question` | Flags technical ambiguity and links it to specific file paths (`path_scopes`). |
 | `raise_decision_request` | Proposes or records an Architectural Decision Record (ADR) to establish project boundaries. |
 | `declare_release` | Registers a milestone release with Git commit metadata. |
@@ -194,35 +222,46 @@ dyad import ./releases/v1.0.0-context.dyadpack --strategy=upsert
 ## 🔄 The Human + Agent Workflow
 
 ```
-       Human Developer (TUI)                    AI Agent (MCP)
-  ┌─────────────────────────────┐       ┌─────────────────────────────┐
-  │ 1. Creates Task & Specs     │       │                             │
-  │    (dyad)                   │       │                             │
-  └──────────────┬──────────────┘       └──────────────┬──────────────┘
-                 │                                     │
-                 │            2. Claims Task           │
-                 ├────────────────────────────────────►│
-                 │     ('claim_task' via MCP)          │
-                 │                                     │
-                 │        3. Encounters Ambiguity      │
-                 │◄────────────────────────────────────┤
-                 │     ('raise_open_question')         │
-                 │                                     │
-  ┌──────────────┴──────────────┐                      │
-  │ 4. Resolves Question into   │                      │
-  │    Accepted ADR             │                      │
-  └──────────────┬──────────────┘                      │
-                 │                                     │
-                 │     5. Completes Work with Context  │
-                 ├────────────────────────────────────►│
-                 │   ('update_task_status' -> done)    │
-                 │                                     │
-  ┌──────────────┴──────────────┐                      │
-  │ 6. Inspects & Approves in   │                      │
-  │    Terminal UI              │                      │
-  └─────────────────────────────┘                      └─────────────────────────────┘
-
+           Human Developer (TUI)                          AI Agent (MCP)
+                     │                                           │
+     ┌───────────────┴──────────────┐                            │
+     │ 1. Creates task and spec     │                            │
+     └───────────────┬──────────────┘                            │
+                     ├───claim_task (MCP)───────────────────────►│
+                     │                                           │
+                     │                           ┌───────────────┴──────────────┐
+                     │                           │ 2. Claims task, starts work  │
+                     │                           └───────────────┬──────────────┘
+                     │◄──raise_open_question─────────────────────┤
+                     │                                           │
+     ┌───────────────┴──────────────┐                            │
+     │ 3. Resolves into an ADR      │                            │
+     └───────────────┬──────────────┘                            │
+                     ├───update_task_status─────────────────────►│
+                     │                                           │
+                     │                           ┌───────────────┴──────────────┐
+                     │                           │ 4. Completes the work        │
+                     │                           └───────────────┬──────────────┘
+                     │◄──done────────────────────────────────────┤
+                     │                                           │
+     ┌───────────────┴──────────────┐                            │
+     │ 5. Reviews and approves      │                            │
+     └──────────────────────────────┘                            ▼
 ```
+
+## 🧹 Uninstall
+
+Remove the Dyad binary and the entire local config directory, including the database, attachments, and `config.toml`:
+
+```bash
+# Asks separately: remove the binary? clear the config and data?
+dyad --uninstall
+
+# Still asks to remove the binary, but skips the config-clearing prompt
+dyad --uninstall --clear
+```
+
+Declining binary removal cancels the uninstall. Declining config clearing removes only the binary. The config directory is `~/.config/dyad/` or `$XDG_CONFIG_HOME/dyad/`.
 
 ## 📄 License
 
