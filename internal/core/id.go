@@ -72,6 +72,28 @@ func ParseDecisionID(value string) (DecisionID, error) {
 	return DecisionID(n), nil
 }
 
+// QuestionID is the typed identifier for an open question.
+type QuestionID int64
+
+// String returns the human-readable question identifier.
+func (id QuestionID) String() string {
+	return fmt.Sprintf("Q-%d", int64(id))
+}
+
+// Valid reports whether the identifier is positive.
+func (id QuestionID) Valid() bool {
+	return id > 0
+}
+
+// ParseQuestionID parses "Q-12" or "12".
+func ParseQuestionID(value string) (QuestionID, error) {
+	n, err := parsePrefixedID(value, "Q")
+	if err != nil {
+		return 0, fmt.Errorf("parse question id: %w", err)
+	}
+	return QuestionID(n), nil
+}
+
 func parsePrefixedID(value, prefix string) (int64, error) {
 	value = strings.TrimSpace(value)
 	if value == "" {
