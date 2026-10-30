@@ -166,21 +166,28 @@ TUI testing:
 
 - Use `github.com/libtnb/sqlite`, which wraps `modernc.org/sqlite`, with `gorm.io/gorm` v1.31+. Builds stay CGO-free.
 - Keep GORM row structs in `internal/store/sqlite`. Feature packages stay GORM-free; map rows to domain types at the adapter boundary.
-- Use `gorm.G[T](db)` for repository CRUD. `AutoMigrate` is not part of the generics API; call `db.AutoMigrate(&projectRow{}, &taskRow{})` at boot.
+- Use `gorm.G[T](db)` for repository reads and creates. For atomic multi-column writes, use `UpdateColumns` on the same `*gorm.DB` because the generics API does not expose it.
+- AutoMigrate is not part of the generics API; call `db.AutoMigrate(&projectRow{}, &taskRow{})` at boot.
 - AutoMigrate owns additive schema changes. It does not drop or rename columns; make those changes with explicit SQL through GORM at boot when they become necessary.
 - AutoMigrate does not manage FTS5 virtual tables. Create those with explicit SQL.
 - Enable `journal_mode=WAL`, a busy timeout, `foreign_keys=ON`, and `synchronous=NORMAL` through the DSN. Limit the process connection pool to one connection.
 - Configure GORM's logger to stderr or a file. Never let it write to stdout, especially under `dyad mcp`.
 - Set GORM's `NowFunc` from `core.Clock` and enable `TranslateError`.
-- Make claims atomic with a conditional generic update, for example:
+- Make claims atomic with a conditional multi-column update, for example:
 
 ```go
-rows, err := gorm.G[taskRow](db).
+result := db.WithContext(ctx).
+    Model(&taskRow{}).
     Where("id = ? AND status = ?", id, "unassigned").
-    Updates(ctx, taskRow{Status: "in_progress", ClaimedBy: &agentID})
+    Where("claimed_by IS NULL").
+    UpdateColumns(map[string]any{
+        "status":     "in_progress",
+        "claimed_by": agentID,
+        "updated_at": at,
+    })
 ```
 
-Check rows affected and return a domain conflict if another agent won the race.
+Check `RowsAffected` and return a domain conflict if another agent won the race.
 
 - Store timestamps as UTC.
 - Test repositories against a real SQLite file in `t.TempDir()`. Do not mock SQL behavior.
