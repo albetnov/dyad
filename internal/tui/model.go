@@ -41,6 +41,16 @@ const (
 	railNarrow   = 8
 	railFloor    = 15 * time.Minute
 
+	// taskTileRows is the height of one task tile: top edge, title, claim,
+	// bottom edge. taskTileGap separates consecutive tiles, and yields when it
+	// would cost a whole tile. maxTaskTileInset caps how far a nested tile
+	// steps in, and minTaskTileWidth stops the frame before the ID and claim
+	// mark lose their room.
+	taskTileRows     = 4
+	taskTileGap      = 1
+	maxTaskTileInset = 8
+	minTaskTileWidth = 24
+
 	// tickInterval is the animation frame interval.
 	tickInterval = 80 * time.Millisecond
 )
@@ -627,10 +637,22 @@ func (m Model) inspectorRows() int {
 	return max(1, m.paneRows)
 }
 
-// treeRows is the number of task rows the tree card can show below its search
-// strip, when one is present.
+// treeRows is the number of complete task tiles the tree card can show below
+// its search strip.
 func (m Model) treeRows() int {
-	return max(1, m.paneRows-m.treeStripRows())
+	count, _ := m.treeTiles()
+	return count
+}
+
+// treeTiles reports how many complete tiles the tree card shows and the pitch
+// between their top edges. The gap between tiles yields when keeping it would
+// hide a whole task.
+func (m Model) treeTiles() (count, pitch int) {
+	rows := max(0, m.paneRows-m.treeStripRows())
+	if withGap := (rows + taskTileGap) / (taskTileRows + taskTileGap); withGap >= 2 {
+		return withGap, taskTileRows + taskTileGap
+	}
+	return max(1, rows/taskTileRows), taskTileRows
 }
 
 // treeStripRows is the number of task rows the search strip takes.

@@ -434,13 +434,27 @@ func TestRailDrawsDelayWindows(t *testing.T) {
 		t.Fatalf("card edge = %q, want TASKS, IDLE and the 20m delay", edge)
 	}
 
+	// The task ID names the tile, so the meter is read from its claim row.
 	bars := map[string]int{}
-	for _, line := range lines {
+	delays := map[string]string{}
+	for i, line := range lines {
 		plain := ansi.Strip(line)
-		for _, id := range []string{"TSK-1", "TSK-2", "TSK-3"} {
-			if strings.Contains(plain, id) {
-				bars[id] = strings.Count(strings.ReplaceAll(plain, id, ""), "\u2501")
+		id := ""
+		for _, candidate := range []string{"TSK-1", "TSK-2", "TSK-3"} {
+			if at := strings.Index(plain, "\u256d\u2500 "+candidate); at >= 0 && at < m.treeWidth {
+				id = candidate
 			}
+		}
+		if id == "" || i+2 >= len(lines) {
+			continue
+		}
+		claim := strings.TrimRight(ansi.Truncate(ansi.Strip(lines[i+2]), m.treeWidth, ""), "\u2551\u2502 ")
+		bars[id] = strings.Count(claim, "\u2501")
+		if fields := strings.Fields(claim); len(fields) > 0 {
+			delays[id] = fields[len(fields)-1]
+		}
+		if strings.Contains(plain, "\u2501") {
+			t.Fatalf("%s drew a bar on its title row: %q", id, plain)
 		}
 	}
 	if bars["TSK-3"] != railCells {
@@ -452,11 +466,8 @@ func TestRailDrawsDelayWindows(t *testing.T) {
 	if bars["TSK-1"] != 0 {
 		t.Fatalf("done task TSK-1 drew %d cells, want no bar", bars["TSK-1"])
 	}
-	for _, line := range lines {
-		plain := ansi.Strip(line)
-		if strings.Contains(plain, "TSK-3") && !strings.Contains(plain, "\u2502\u2501") {
-			t.Fatalf("TSK-3 bar does not start at the column rule: %q", plain)
-		}
+	if delays["TSK-3"] != "20m" || delays["TSK-2"] != "6m" {
+		t.Fatalf("delays = %v, want TSK-3 20m and TSK-2 6m", delays)
 	}
 }
 
@@ -496,9 +507,9 @@ func TestColorFrameUsesCommittedPalette(t *testing.T) {
 
 	for _, want := range []struct{ name, code string }{
 		{"header ground", "48;5;235m"},
-		{"amber ink", "38;5;214m"},
-		{"motion ink", "38;5;43m"},
-		{"held ink", "38;5;203m"},
+		{"amber ink", "38;5;214"},
+		{"motion ink", "38;5;43"},
+		{"held ink", "38;5;203"},
 	} {
 		if !strings.Contains(frame, want.code) {
 			t.Fatalf("frame is missing the %s (%q):\n%q", want.name, want.code, frame)
@@ -517,24 +528,33 @@ func TestRailKeepsYoungClaimsVisible(t *testing.T) {
 	m, _ = send(t, m, tea.WindowSizeMsg{Width: 120, Height: 24})
 	m, _ = send(t, m, loadedMsg{project: fixtureProject(), tasks: tasks})
 
-	line := ""
-	for _, candidate := range strings.Split(ansi.Strip(m.View().Content), "\n") {
-		if strings.Contains(candidate, "Fresh claim") {
-			line = candidate
+	lines := strings.Split(ansi.Strip(m.View().Content), "\n")
+	for i, line := range lines {
+		if at := strings.Index(line, "\u256d\u2500 TSK-1"); at < 0 || at >= m.treeWidth {
+			continue
 		}
+		if i+2 >= len(lines) {
+			t.Fatal("the fresh claim tile has no claim row")
+		}
+		if got := strings.Count(lines[i+2], "\u2501"); got < 2 {
+			t.Fatalf("fresh claim drew %d cells, want at least 2: %q", got, lines[i+2])
+		}
+		return
 	}
-	if got := strings.Count(strings.ReplaceAll(line, "TSK-1", ""), "\u2501"); got < 2 {
-		t.Fatalf("fresh claim drew %d cells, want at least 2: %q", got, line)
-	}
+	t.Fatalf("fresh claim tile is not on screen:\n%s", strings.Join(lines, "\n"))
 }
 
-func TestNarrowTreeShowsStateWords(t *testing.T) {
-	m, _ := sizedLoaded(t, baseOptions(), 60, 24)
+func TestNarrowTreeShowsStateStamps(t *testing.T) {
+	m, _ := sizedLoaded(t, baseOptions(), 60, 30)
 	frame := ansi.Strip(m.View().Content)
-	for _, want := range []string{"active", "review", "blocked", "done", "open"} {
+	for _, want := range []string{"DONE", "IN PROGRESS", "REVIEW", "BLOCKED", "OPEN"} {
 		if !strings.Contains(frame, want) {
-			t.Fatalf("narrow tree is missing the %q state: \n%s", want, frame)
+			t.Fatalf("narrow tree is missing the %q stamp: \n%s", want, frame)
 		}
+	}
+	first := strings.Split(frame, "\n")[1]
+	if strings.Contains(first, "IDLE") {
+		t.Fatalf("narrow tree kept the idle meter: %q", first)
 	}
 }
 
@@ -543,7 +563,7 @@ func TestFocusChangesSelectionTreatment(t *testing.T) {
 		for _, line := range strings.Split(m.View().Content, "\n") {
 			plain := ansi.Strip(line)
 			if strings.HasPrefix(plain, "\u2551") || strings.HasPrefix(plain, "\u2502") {
-				if strings.Contains(plain, "TSK-2") && strings.Contains(plain, "OAuth") {
+				if strings.Contains(plain, "OAuth") {
 					return line
 				}
 			}
@@ -580,10 +600,10 @@ func TestLightBackgroundSwapsPalette(t *testing.T) {
 	m, _ = send(t, m, tea.BackgroundColorMsg{Color: color.RGBA{R: 255, G: 255, B: 255, A: 255}})
 
 	frame := m.View().Content
-	if !strings.Contains(frame, "\x1b[38;5;30m") {
+	if !strings.Contains(frame, "38;5;30") {
 		t.Fatalf("light frame is missing the adapted motion colour:\n%q", frame)
 	}
-	if strings.Contains(frame, "\x1b[38;5;43m") {
+	if strings.Contains(frame, "38;5;43") {
 		t.Fatalf("light frame kept the dark motion colour:\n%q", frame)
 	}
 	if !m.light {

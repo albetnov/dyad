@@ -1,24 +1,24 @@
 [1;7m [m[1;7mDyad[m[1;7m  [m[7mmaneku[m[1;7m  [m[7;2mupdated 2m ago[m[1;7m  [m[1;7m 1 in flight [m[1;7m  [m[1;7m 2 held [m[1;7m  [m[7;2mmono[m
 ╔═ [1mTASKS[m ══════════════════════════════════════════════════╗
-║  [2m TSK-1  [mRepo contract and module path         [2m     done[m ║
-║[1;7m▌[m[1;7m·[m[1;7;2m TSK-2  [m[1;7mOAuth middleware[m[1;7m                    [m     active ║
-║   ?[2m TSK-3  [mRoute wiring                        [2m   review[m ║
-║   ![2m TSK-4  [mFTS search                          [2m  blocked[m ║
-║  [2m TSK-5  [mTUI shell                             [2m     open[m ║
+║ ╭─ [1mTSK-1[m ──────────────────────────────────────────────╮ ║
+║ │ [2m [m  Repo contract and module path              [1;7m DONE [m │ ║
+║ │ [2munclaimed[m                                            │ ║
+║ ╰──────────────────────────────────────────────────────╯ ║
 ║                                                          ║
+║ [1;7m╭─ [m[1;7mTSK-2[m[1;7m ─────────────────────────────── [m[1;7;2mSELF-REPORTED[m[1;7m ╮[m ║
+║[1;7m▌[m[1;7m│[m[1;7m [m[1;7;2m▾[m[1;7m·[m[1;7m OAuth middleware[m[1;7m                    [m[1;7m IN PROGRESS [m[1;7m [m[1;7m│[m ║
+║ [1;7m│[m[1;7m [m[1;7;2magent-a · omp · deepseek-v4.1-flash[m[1;7m                 [m[1;7m[m[1;7m [m[1;7m│[m ║
+║ [1;7m╰──────────────────────────────────────────────────────╯[m ║
 ║                                                          ║
+║   ╭─ [1mTSK-3[m ───────────────────────────── [2mSELF-REPORTED[m ╮ ║
+║   │ [2m [m? Route wiring                           [1;7m REVIEW [m │ ║
+║   │ [2munknown[m                                            │ ║
+║   ╰────────────────────────────────────────────────────╯ ║
 ║                                                          ║
-║                                                          ║
-║                                                          ║
-║                                                          ║
-║                                                          ║
-║                                                          ║
-║                                                          ║
-║                                                          ║
-║                                                          ║
-║                                                          ║
-║                                                          ║
-║                                                          ║
+║   ╭─ [1mTSK-4[m ───────────────────────────── [2mSELF-REPORTED[m ╮ ║
+║   │ [2m [m! FTS search                            [1;7m BLOCKED [m │ ║
+║   │ [2munknown[m                                            │ ║
+║   ╰────────────────────────────────────────────────────╯ ║
 ║                                                          ║
 ╚══════════════════════════════════════════════════════════╝
  [1mq[m [2mquit[m  [1mtab[m [2minspector[m  [1ma[m [2mnew[m  [1me[m [2medit[m  [1ms[m [2mstatus[m  [1mc[m [2mclaim[m    

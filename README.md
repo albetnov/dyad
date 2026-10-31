@@ -172,7 +172,7 @@ Add `--json` to any task command for machine-readable output. Bulk commands retu
 dyad tui
 ```
 
-The dashboard is a full-screen shell: the task tree on the left, the selected task's inspector on the right, and an editor that replaces the inspector when you create, edit, transition, or inspect context records. It needs a terminal of at least 60x12; below that it shows a "terminal too small" message. Wide terminals show both panes, narrower ones show one pane toggled with `Tab`.
+The dashboard is a full-screen shell: the task tree on the left as a list of outlined tiles, the selected task's inspector on the right, and an editor that replaces the inspector when you create, edit, transition, or inspect context records. It needs a terminal of at least 60x12; below that it shows a "terminal too small" message. Wide terminals show both panes, narrower ones show one pane toggled with `Tab`.
 
 | Keys | Action |
 |---|---|
@@ -195,9 +195,9 @@ In a task form, `Tab` and `Shift+Tab` move between fields, `Enter` saves, and `E
 
 Mutations run through the same feature services as the CLI and MCP server, reload the ledger after every write, and surface validation or transition errors in the editor instead of closing it. Claim identity is self-reported: the TUI records `$USER` with the `dyad tui` harness and the inspector always labels it `[SELF-REPORTED]`. Search is a live filter over the loaded project's task IDs and titles, keeping ancestors visible; global FTS search across projects arrives with P1.9.
 
-The shell is a docket desk: each panel is a card with its name set into the top edge, and the card that owns the keyboard is double-ruled in amber while the others stay rounded and muted. State is a stamp: `IN PROGRESS` in teal for work in motion, `REVIEW` and `BLOCKED` in coral for work waiting on you, and `PARTIAL 60%` in amber for partial delivery. From 88 columns every open claim draws a bar on one shared idle meter (10 cells at 100+, 8 at 88-99), so quiet work stands out. The header bar is the only painted band, the footer is a line of amber keycaps, and `NO_COLOR` keeps every distinction through text, stamps, frames, and attributes.
+The shell is a docket desk: each panel is a card with its name set into the top edge, and the card that owns the keyboard is double-ruled in amber while the others stay rounded and muted. Every task is its own outlined tile: the ID and a `SELF-REPORTED` claim mark sit in the top edge, the title shares a row with the state stamp, and the claimant shares a row with the idle meter. Parent tiles show `▾` expanded or `▸` collapsed before their state mark; child tiles step their frame in two cells per level while keeping their right edge, so depth reads at a glance and the meters stay aligned. Only the selected tile is filled, and it is amber-framed while the tree owns the keyboard. State is a stamp: `IN PROGRESS` in teal for work in motion, `REVIEW` and `BLOCKED` in coral for work waiting on you, and `PARTIAL 60%` in amber for partial delivery. From 88 columns every open claim draws a bar on the shared idle meter (10 cells at 100+, 8 at 88-99) with its exact delay, so quiet work stands out. The header bar is the only painted band, the footer is a line of amber keycaps, and `NO_COLOR` keeps every distinction through text, stamps, frames, and attributes.
 
-Mouse clicks select rows, collapse or expand a row by clicking its state-mark cell, focus the inspector, and run the footer's `q` / `r` / `tab` hints; the wheel moves the tree selection, scrolls the inspector, or steps through a drawer. Hold `Shift` to select terminal text while mouse capture is on. Clicks on the tree are ignored while a form or the search line owns the keyboard.
+Mouse clicks select tiles, collapse or expand a parent by clicking its disclosure or state-mark cell, focus the inspector, and run the footer's `q` / `r` / `tab` hints; the wheel moves the tree selection, scrolls the inspector, or steps through a drawer. Hold `Shift` to select terminal text while mouse capture is on. Clicks on the tree are ignored while a form or the search line owns the keyboard.
 
 | Environment variable | Effect |
 |---|---|

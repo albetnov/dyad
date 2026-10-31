@@ -1,24 +1,24 @@
 [1;7m [m[1;7mDyad[m[1;7m  [m[7mmaneku[m[1;7m         [m[7;2mupdated 2m ago[m[1;7m  [m[1;7m 1 in flight [m[1;7m  [m[1;7m 2 held [m[1;7m  [m[1;7m 5 records [m[1;7m  [m[7;2mmono[m
 ╔═ [1mTASKS[m ══════════════════════╗ ╭─ [1mTSK-2  OAuth middleware[m ───────────────────╮
-║  [2m TSK-1  [mRepo contract an... ║ │ [1;7m IN PROGRESS [m  [1;7m PARTIAL 60% [m  [2mreason DEC-3[m  │
-║[1;7m▌[m[1;7m·[m[1;7;2m TSK-2  [m[1;7mOAuth middleware[m[1;7m   [m ║ │                                             │
-║   ?[2m TSK-3  [mRoute wiring      ║ │ [2mCLAIM   [m  agent-a · omp · deepseek-v4.1-... │
-║   ![2m TSK-4  [mFTS search        ║ │           [2m[SELF-REPORTED][m                   │
-║  [2m TSK-5  [mTUI shell           ║ │ [2mWINDOW  [m  claimed 42m ago · moved 6m ago    │
-║                              ║ │                                             │
-║                              ║ │ [2m───────────────────────────────────────────[m │
-║                              ║ │                                             │
-║                              ║ │ [2mPATH SCOPES[m                                 │
+║ ╭─ [1mTSK-1[m ──────────────────╮ ║ │ [1;7m IN PROGRESS [m  [1;7m PARTIAL 60% [m  [2mreason DEC-3[m  │
+║ │ [2m [m  Repo contrac...[1;7m DONE [m │ ║ │                                             │
+║ │ [2munclaimed[m                │ ║ │ [2mCLAIM   [m  agent-a · omp · deepseek-v4.1-... │
+║ ╰──────────────────────────╯ ║ │           [2m[SELF-REPORTED][m                   │
+║                              ║ │ [2mWINDOW  [m  claimed 42m ago · moved 6m ago    │
+║ [1;7m╭─ [m[1;7mTSK-2[m[1;7m ─── [m[1;7;2mSELF-REPORTED[m[1;7m ╮[m ║ │                                             │
+║[1;7m▌[m[1;7m│[m[1;7m [m[1;7;2m▾[m[1;7m·[m[1;7m OAuth...[m[1;7m IN PROGRESS [m[1;7m [m[1;7m│[m ║ │ [2m───────────────────────────────────────────[m │
+║ [1;7m│[m[1;7m [m[1;7;2magent-a · omp · deeps...[m[1;7m[m[1;7m [m[1;7m│[m ║ │                                             │
+║ [1;7m╰──────────────────────────╯[m ║ │ [2mPATH SCOPES[m                                 │
 ║                              ║ │   src/auth/**                               │
-║                              ║ │   tests/auth_test.go                        │
-║                              ║ │                                             │
-║                              ║ │ [2mACCEPTANCE CRITERIA[m                         │
-║                              ║ │   [x] Unit tests pass                       │
+║   ╭─ [1mTSK-3[m ─ [2mSELF-REPORTED[m ╮ ║ │   tests/auth_test.go                        │
+║   │ [2m [m? Route wi...[1;7m REVIEW [m │ ║ │                                             │
+║   │ [2munknown[m                │ ║ │ [2mACCEPTANCE CRITERIA[m                         │
+║   ╰────────────────────────╯ ║ │   [x] Unit tests pass                       │
 ║                              ║ │   [ ] Integration test passes               │
-║                              ║ │                                             │
-║                              ║ │ [2mDECISIONS[m                                   │
-║                              ║ │   DEC-1  Use WAL mode                       │
-║                              ║ │   DEC-3  Defer refresh token rotation       │
+║   ╭─ [1mTSK-4[m ─ [2mSELF-REPORTED[m ╮ ║ │                                             │
+║   │ [2m [m! FTS search[1;7m BLOCKED [m │ ║ │ [2mDECISIONS[m                                   │
+║   │ [2munknown[m                │ ║ │   DEC-1  Use WAL mode                       │
+║   ╰────────────────────────╯ ║ │   DEC-3  Defer refresh token rotation       │
 ║                              ║ │                                             │
 ╚══════════════════════════════╝ ╰─────────────────────────────────────────────╯
  [1mq[m [2mquit[m  [1mtab[m [2mpane[m  [1ma[m [2mnew[m  [1me[m [2medit[m  [1ms[m [2mstatus[m  [1mc[m [2mclaim[m  [1m/[m [2msearch[m  [1md[m [2madrs[m  [1mQ[m [2masks[m   

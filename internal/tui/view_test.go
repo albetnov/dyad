@@ -62,10 +62,21 @@ func prepareDecisions(t *testing.T, m Model) Model {
 func frameCases() []frameCase {
 	return []frameCase{
 		{name: "wide_120x30", width: 120, height: 30},
+		{
+			name: "wide_nested_120x30", width: 120, height: 30,
+			prepare: func(t *testing.T, m Model) Model {
+				m, cmd := send(t, m, keyPress('j'))
+				if cmd != nil {
+					m, _ = send(t, m, runCmd(t, cmd))
+				}
+				return m
+			},
+		},
 		{name: "wide_90x24", width: 90, height: 24},
 		{name: "wide_80x24", width: 80, height: 24},
 		{name: "narrow_60x24", width: 60, height: 24},
 		{name: "narrow_inspector_60x24", width: 60, height: 24, inspectorTab: true},
+		{name: "narrow_60x12", width: 60, height: 12},
 		{name: "too_small_50x10", width: 50, height: 10},
 		{name: "form_new_80x24", width: 80, height: 24, prepare: prepareNewForm},
 		{name: "form_new_60x24", width: 60, height: 24, prepare: prepareNewForm},
@@ -361,15 +372,74 @@ func TestColorFramesMatchMonoLayout(t *testing.T) {
 	}
 }
 
-// treeRow returns the styled line and index of a task row inside the tree card.
+func TestTileDepthGeometry(t *testing.T) {
+	for _, c := range []struct {
+		depth, width, offset, content int
+	}{
+		{0, 44, 0, 0},
+		{1, 44, 2, 0},
+		{5, 44, 8, 2},
+		{1, 28, 2, 0},
+		{2, 28, 4, 0},
+		{3, 28, 4, 2},
+		{1, 24, 0, 2},
+	} {
+		offset, content := tileDepth(c.depth, c.width)
+		if offset != c.offset || content != c.content {
+			t.Fatalf("tileDepth(%d, %d) = %d, %d; want %d, %d",
+				c.depth, c.width, offset, content, c.offset, c.content)
+		}
+		if offset%2 != 0 {
+			t.Fatalf("tileDepth(%d, %d) offset = %d, want an even step", c.depth, c.width, offset)
+		}
+	}
+
+	if !tileMarkFits(24, 5) {
+		t.Fatal("a 24-cell tile cannot carry TSK-1 and its claim mark")
+	}
+	if tileMarkFits(23, 5) {
+		t.Fatal("a 23-cell tile claims room for TSK-1 and its claim mark")
+	}
+	if tileMarkFits(24, 6) {
+		t.Fatal("a 24-cell tile claims room for a six-cell ID and its claim mark")
+	}
+}
+
+func TestTreeDisclosureTracksCollapse(t *testing.T) {
+	m, _ := sizedLoaded(t, baseOptions(), 120, 30)
+	m, _ = send(t, m, keyPress('j'))
+
+	line, _ := treeRow(t, m, "TSK-2", "OAuth middleware")
+	if !strings.Contains(ansi.Strip(line), "\u25be") {
+		t.Fatalf("expanded parent tile has no disclosure: %q", ansi.Strip(line))
+	}
+
+	m, _ = send(t, m, specialKey(tea.KeyEnter))
+	line, _ = treeRow(t, m, "TSK-2", "OAuth middleware")
+	if !strings.Contains(ansi.Strip(line), "\u25b8") {
+		t.Fatalf("collapsed parent tile has no disclosure: %q", ansi.Strip(line))
+	}
+
+	leaf, _ := treeRow(t, m, "TSK-1", "Repo contract and module path")
+	if strings.ContainsAny(ansi.Strip(leaf), "\u25be\u25b8") {
+		t.Fatalf("leaf tile carries a disclosure: %q", ansi.Strip(leaf))
+	}
+}
+
+// treeRow returns the styled title line and index of a task tile inside the
+// tree card. The tile's top edge, one line above, names the task.
 func treeRow(t *testing.T, m Model, id, title string) (string, int) {
 	t.Helper()
-	for i, line := range strings.Split(m.View().Content, "\n") {
+	lines := strings.Split(m.View().Content, "\n")
+	for i, line := range lines {
 		plain := ansi.Strip(line)
 		if !strings.HasPrefix(plain, "\u2551") && !strings.HasPrefix(plain, "\u2502") {
 			continue
 		}
-		if strings.Contains(plain, id) && strings.Contains(plain, title) {
+		if !strings.Contains(plain, title) || i == 0 {
+			continue
+		}
+		if edge := ansi.Strip(lines[i-1]); strings.Contains(edge, "\u256d\u2500 "+id) {
 			return line, i
 		}
 	}
@@ -421,8 +491,11 @@ func TestSelectedRowCarriesTab(t *testing.T) {
 	if got := []rune(ansi.Strip(line))[1]; got != ' ' {
 		t.Fatalf("unfocused selection tab = %q, want a plain padding cell", got)
 	}
-	if !hasSGR(line, "4") || hasSGR(line, "7") {
+	if !strings.Contains(line, "\x1b[4mO") && !strings.Contains(line, "\x1b[4;4mO") {
 		t.Fatalf("unfocused selection is not underlined: %q", line)
+	}
+	if strings.Contains(line, "\x1b[7mO") || strings.Contains(line, "\x1b[1;7mO") {
+		t.Fatalf("unfocused selection is still reversed: %q", line)
 	}
 }
 
@@ -657,10 +730,10 @@ func TestNarrowDrawerFollowsFocus(t *testing.T) {
 		t.Fatalf("footer still advertises drawer keys: %q", line)
 	}
 	before := m.selectedID
-	if _, ok := m.treeRowAt(5, 4); !ok {
+	if _, ok := m.treeRowAt(5, 8); !ok {
 		t.Fatal("the visible tree rows are not clickable")
 	}
-	m, _ = send(t, m, click(5, 4))
+	m, _ = send(t, m, click(5, 8))
 	if m.selectedID == before {
 		t.Fatalf("clicking the visible tree did not move the selection")
 	}

@@ -31,7 +31,10 @@ func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 		m.inspectorOffset = 0
 		m.scrollTarget = 0
 		m.ensureTreeVisible()
-		if msg.X == 2+2*m.rows[index].Depth && m.rows[index].HasChildren {
+		_, pitch := m.treeTiles()
+		line := msg.Y - 2 - m.treeStripRows()
+		markX := 4 + 2*m.rows[index].Depth
+		if line%pitch == 1 && (msg.X == markX || msg.X == markX+1) && m.rows[index].HasChildren {
 			m.toggle()
 		}
 		cmd := m.detailCmd()
@@ -87,8 +90,9 @@ func (m Model) handleMouseWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// treeRowAt maps a screen cell to the visible row index it belongs to. The card
-// top edge is row 1 and the first content row is row 2.
+// treeRowAt maps a screen cell to the task tile it belongs to. The card top
+// edge is row 1 and the first content row is row 2; clicks on the gap between
+// tiles belong to no row.
 func (m Model) treeRowAt(x, y int) (int, bool) {
 	if !m.treeContains(x, y) {
 		return 0, false
@@ -97,8 +101,13 @@ func (m Model) treeRowAt(x, y int) (int, bool) {
 	if y < top {
 		return 0, false
 	}
-	index := m.treeOffset + (y - top)
-	if index < 0 || index >= len(m.rows) {
+	visible, pitch := m.treeTiles()
+	line := y - top
+	index := m.treeOffset + line/pitch
+	if index < 0 || index >= len(m.rows) || index >= m.treeOffset+visible {
+		return 0, false
+	}
+	if line%pitch >= taskTileRows {
 		return 0, false
 	}
 	return index, true

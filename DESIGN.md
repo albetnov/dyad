@@ -10,6 +10,7 @@ colors:
   selection-grey: "#3a3a3a"
   border-grey: "#444444"
   muted-grey: "#8a8a8a"
+  tile-muted: "#bcbcbc"
   chip-ink: "#262626"
   light-amber: "#af5f00"
   light-teal: "#008787"
@@ -19,6 +20,7 @@ colors:
   light-selection-grey: "#d0d0d0"
   light-border-grey: "#bcbcbc"
   light-muted-grey: "#585858"
+  light-tile-muted: "#585858"
   light-chip-ink: "#eeeeee"
 typography:
   card-title:
@@ -42,6 +44,7 @@ spacing:
   card-border: "1 cell"
   card-padding: "1 cell left and right"
   card-gutter: "1 blank column"
+  tile-gap: "1 blank row between tiles (yields at the 60x12 floor)"
   masthead-column: "8 cells + 2 cells"
   section-item-indent: "2 cells"
   idle-meter: "10 cells at 100+ columns, 8 at 88-99, none below 88"
@@ -67,8 +70,15 @@ components:
   selected-row:
     backgroundColor: "{colors.selection-grey}"
     textColor: "terminal foreground, bold"
+  task-tile:
+    backgroundColor: "transparent"
+    textColor: "terminal foreground"
+    border: "1 cell, rounded tile-muted, amber when selected"
+  task-tile-selected:
+    backgroundColor: "{colors.selection-grey}"
+    textColor: "terminal foreground, bold"
   idle-meter-bar:
-    backgroundColor: "{colors.inset-grey}"
+    backgroundColor: "{colors.border-grey}"
     textColor: "{colors.motion-teal} in motion, {colors.held-coral} held"
 ---
 
@@ -83,12 +93,13 @@ Dyad's terminal shell is a clerk's desk of case files. Every panel is a card wit
 The shell is also the ledger's editing surface. Creating, editing, transitioning, and claiming happen in the inspector card, never in a modal that hides the board; the tree card stays visible and every write has an explicit save. Parent and scope fields are searchable dropdowns rather than free text, decisions and questions open as drawers in the same card, and search drops a query strip into the tree.
 
 **Key Characteristics:**
-- Cards, not panes: a 1-cell frame, a 1-cell padding column, and a name in the top edge.
-- Focus is a shape: the current card is double-ruled and its name is amber; the others stay rounded and muted.
-- One painted band: the header bar is the only full-width ground. Card bodies never paint their background.
+- Cards, not panes: a 1-cell frame, a 1-cell padding column, and a name in the top edge. The task list repeats that grammar at row scale.
+- Every task is an outlined tile: its ID sits in the top edge, the title and state stamp share a row, the claimant and idle meter share the next, and one blank row separates tiles.
+- Focus is a shape: the current card is double-ruled and its name is amber; the others stay rounded and muted. The selected tile is filled and amber-framed while the tree owns the keyboard.
+- One painted band: the header bar is the only full-width ground. Card bodies and unselected tiles stay transparent; only the selected tile is filled.
 - State is a stamp: status, decision state, priority, and counts are filled chips with words in them.
-- One meter, real time: only open claims draw a bar, and the bar is time since that claim last moved.
-- Density is ruled and exact: fixed label column, tabular IDs and durations, one blank row between sections.
+- One meter, real time: only open claims draw a bar, the bar is time since that claim last moved, and its exact delay sits beside it on the claim row.
+- Density is ruled and exact: fixed label column, tabular IDs and durations, one blank row between sections and tiles.
 
 ## Colors
 
@@ -101,17 +112,18 @@ The palette carries three signals on the terminal's own ground, plus the greys t
 
 ### Neutral
 - **Header Slate** (#262626, ANSI 235): the header bar's ground, and only the bar. Light grounds use **Light Header Slate** (#dadada, ANSI 253) with dark ink.
-- **Inset Grey** (#303030, ANSI 236): everything that is a well rather than a page — the meter track, muted chip grounds, the search strip, and the focused field's value well. Light: ANSI 254.
-- **Selection Grey** (#3a3a3a, ANSI 237): the selected row's fill and the tab that starts it. Light: ANSI 252.
-- **Border Grey** (#444444, ANSI 238): unfocused card frames and hairlines inside a card. Light: ANSI 250.
+- **Inset Grey** (#303030, ANSI 236): everything that is a well rather than a page — muted chip grounds, the search strip, and the focused field's value well. Light: ANSI 254.
+- **Selection Grey** (#3a3a3a, ANSI 237): the selected task tile's fill and the tab that starts it. Light: ANSI 252.
+- **Border Grey** (#444444, ANSI 238): unfocused card frames, the idle meter's track, and hairlines inside a card. Light: ANSI 250.
 - **Muted Grey** (#8a8a8a, ANSI 245): IDs, card names, labels, metadata, priorities. Light: ANSI 240.
+- **Tile Muted** (#bcbcbc, ANSI 250): claimant identity, `[SELF-REPORTED]`, and meter delays on a task tile; one tone that survives both the terminal ground and the selected tile's fill. Light stays at ANSI 240.
 - **Chip Ink** (#262626 on vivid dark; #eeeeee on vivid light): the text inside a saturated stamp.
 - Content ink is the terminal's default foreground; the app never overrides it, and never paints a page background.
 
 ### Named Rules
 **The Signal-Only Rule.** Every saturated cell encodes a named state or the focused file. If a cell is amber, teal, or coral, a reader can name what it means.
 
-**The One Band Rule.** The header bar is the only full-width painted field. Card bodies are transparent; insets, chips, selected rows, field wells, and meter tracks paint only their own cells.
+**The One Band Rule.** The header bar is the only full-width painted field. Card bodies and unselected tiles are transparent; insets, chips, the selected tile, field wells, and meter tracks paint only their own cells.
 
 **The Words-Before-Colour Rule.** Every stamp and state also reads as text. `NO_COLOR` keeps every distinction through glyphs, spacing, weight, reverse video, underline, and the double frame.
 
@@ -124,10 +136,10 @@ The palette carries three signals on the terminal's own ground, plus the greys t
 **Character:** One voice, four steps. The interface never imitates a poster or an editor's chrome; it borrows a filing clerk's register: names set into card edges, stamps set in caps, values plain.
 
 ### Hierarchy
-- **Card title** (bold): the name in a card's top edge — `TASKS`, `DECISIONS`, `NEW TASK`, or the record it holds (`TSK-2  OAuth middleware`). Muted when the card is unfocused, amber when it is the file in hand.
-- **Record title** (bold): the selected decision or question in a drawer's detail half.
+- **Card title** (bold): the name in a card's top edge — `TASKS`, `DECISIONS`, `NEW TASK`, the record a case file holds (`TSK-2  OAuth middleware`), or a task tile's ID (`TSK-2`). Muted when the container is unfocused, amber when it is the file in hand.
+- **Record title** (bold): the selected decision or question in a drawer's detail half, and the task title on a tile's first content row.
 - **Body** (regular): titles, values, scopes, criteria, decisions, questions, wrapped text.
-- **Label** (regular, uppercase, muted): `CLAIM`, `WINDOW`, `CURRENT`, `MOVE TO`, section names. Uppercase is the tracking; there is no added letter spacing.
+- **Label** (regular, uppercase, muted): `CLAIM`, `WINDOW`, `CURRENT`, `MOVE TO`, `SELF-REPORTED` on a tile edge, `[SELF-REPORTED]` in the case file, section names. Uppercase is the tracking; there is no added letter spacing.
 
 ### Named Rules
 **The Four Steps Rule.** A screen uses card title, record title, body, and label and nothing between. Emphasis comes from weight, case, and colour, never from size tricks.
@@ -140,9 +152,11 @@ A fixed frame: one header bar, the card deck, one footer hint line. The deck is 
 
 - **Wide (80+ columns):** two cards side by side with a one-column gutter. The tree card is `clamp(40% of width, 30, 50)`; the inspector card takes the rest.
 - **Meter branch (88+ columns):** the tree card's rows end with the idle meter. The meter takes 10 cells at 100+ columns and 8 cells at 88-99, separated from the titles by one cell and a faint `│`. Titles truncate with `...` before the meter may shrink.
-- **Narrow (below 80 columns):** one card at a time, toggled with `Tab`; `Esc` closes a form or drawer and returns to the tree. The visible card is always the focused one, so it is always double-ruled. The tree reserves a 9-cell right-aligned state column so no state hides behind the pane toggle.
+- **Narrow (below 80 columns):** one card at a time, toggled with `Tab`; `Esc` closes a form or drawer and returns to the tree. The visible card is always the focused one, so it is always double-ruled. Tiles keep their stamps and drop the meter, so no state hides behind the pane toggle.
 - **Floor (below 60x12):** a truthful size message, centred, replaces the deck.
 - **Card content:** one cell of padding inside each vertical frame; the text area is `width-4`.
+- **Task tiles:** each tile is four rows: top edge, title and stamp, claimant and meter, bottom edge. Tiles share the card's content width so the meter keeps one left edge, and one blank row separates them. At the 60x12 floor the gap yields, showing two adjacent tiles instead of one.
+- **Nested tiles:** a child's frame steps in two cells per level and keeps its right edge, so depth reads as a stepped stack while the meters stay aligned. The step stops at eight cells or when the tile would lose room for its ID and claim mark; deeper levels continue the indent inside the tile. The selected row's tab moves with the frame, sitting in the cell immediately left of the title row.
 - **Case-file card:** a stamp row, one blank row, then `CLAIM` and its indented `[SELF-REPORTED]` row, `WINDOW`, `PARENT`, then one hairline between two blank rows and the sections. Labels own 8 cells plus two spaces; section items indent two cells; one blank row separates sections.
 - **Editor:** fields as `LABEL` + 2 spaces + value. The focused value is a well that spans the rest of the card's content width, with a one-cell amber caret. `DESC` replaces `DESCRIPTION` so every label keeps the column.
 - **Field dropdowns:** a nested card inside the form, full content width, named `SCOPES` or `PARENT` in its own top edge, with the filter row and at most five option rows; the right label reports `position/total`, or the scope catalog's `loading` / `! catalog`. Below sixteen content rows (terminal height 19 or less) they flatten into an inset filter row and indented option rows, which keeps every field and the status report visible at the 60x12 floor.
@@ -163,6 +177,7 @@ Two frame weights and a small stamp vocabulary:
 - **Stamp** — a chip: ` text ` with a filled ground and bold ink.
 - **Meter bar** `━` — foreground glyphs on an inset track, so the meter survives copy, grep, and terminals without background painting.
 - **State marks** — `!` blocked, `?` awaiting review, `·` in progress, blank otherwise.
+- **Disclosure** — `▾` expanded and `▸` collapsed, one muted cell on a parent tile's title row before its state mark; leaves keep the cell blank.
 - **Caret** — one amber-reversed cell inside a focused field.
 
 ## Components
@@ -173,8 +188,10 @@ The one painted band. Left: a leading space, `Dyad` in amber bold, two spaces, t
 ### Card frame
 One cell of border, one cell of padding, and the card's name set into the top edge: `corner`, one edge cell, a space, the name, a space, edge fill, an optional right label, corner. The right label (the meter's `IDLE 0 · 20m`, a drawer's count, a sheet's position) is dropped before the name loses its room; the name truncates with `..`.
 
-### Task row
-`indent mark ID title`, then the meter, or a right-aligned state word at narrow widths. Depth indents two cells per level, then one cell for the state mark. The selected row in the focused card is a filled bar that starts at the tab in the padding; in the unfocused card it is underlined. The title truncates before the meter shrinks.
+### Task tile
+An outlined card of four rows on the terminal's own ground; only the selected tile is filled. The top edge names the task (`TSK-n`) and, when the record carries claim metadata, right-aligns `SELF-REPORTED`. The title row holds the disclosure cell (`▾` expanded, `▸` collapsed, blank for leaves), the state mark, the title, and the right-aligned status stamp. The claim row holds the claimant (`agent · harness · model`, or `unclaimed`/`unknown`) and the idle meter with its delay, both in Tile Muted; when the edge is too narrow for the claim mark, the row carries `SELF-REPORTED` instead. Depth indents the frame two cells per level, capped so the tile keeps room for its ID and mark; deeper levels indent the content. The selected tile in the focused card is filled with selection grey, framed in amber, carries the tab immediately left of its title row, and names the task in amber; in the unfocused card its title is underlined. The title truncates before the stamp; the claimant truncates before the meter.
+
+The tile frame is rounded and muted even though the card around it may be double-ruled; focus still belongs to the card, and selection belongs to the tile.
 
 | State | Mark | Narrow word | Stamp |
 |---|---|---|---|
@@ -186,7 +203,7 @@ One cell of border, one cell of padding, and the card's name set into the top ed
 | `cancelled` | blank | `cancelled` | `CANCELLED`, muted |
 
 ### Idle meter (signature)
-At 88+ columns every task row ends with a meter: 10 cells at 100+, 8 at 88-99, its scale in the card's top edge (`IDLE 0 · 20m`). Only open claims draw a bar; its length is how long that claim has gone without movement, so a long bar is a task that has gone quiet. Teal while in motion, coral while held. Done, cancelled, and unassigned records show the empty track. The scale floors at 15 minutes and every bar keeps two cells, so a claim made seconds ago still reads as a mark. Bars share one left edge: length, not position, carries the comparison.
+At 88+ columns every task tile ends with a meter on its claim row: 10 cells at 100+, 8 at 88-99, its scale in the tree card's top edge (`IDLE 0 · 20m`), and the claim's exact delay after the bar. Only open claims draw a bar; its length is how long that claim has gone without movement, so a long bar is a task that has gone quiet. Teal while in motion, coral while held. Done, cancelled, and unassigned records show the empty track. The scale floors at 15 minutes and every bar keeps two cells, so a claim made seconds ago still reads as a mark. Bars share one left edge: length, not position, carries the comparison.
 
 ### Case-file card
 The inspector. A stamp row — the status chip, then `PARTIAL n%` in amber when delivery is partial, followed by the muted reason — then one blank row, `CLAIM` (`agent · harness · model`) with an indented `[SELF-REPORTED]`, `WINDOW` (`claimed 42m ago · moved 6m ago`), `PARENT` when present, one hairline, and the sections `PATH SCOPES`, `ACCEPTANCE CRITERIA`, `DECISIONS`, `OPEN QUESTIONS`. Empty sections disappear; the session ID never renders. The record's identity lives in the card's top edge, not in a heading row.
@@ -218,11 +235,11 @@ Below 60x12 the deck is replaced by three centred lines: `terminal too small: ne
 ## Do's and Don'ts
 
 ### Do:
-- **Do** give every panel a frame and a name in its top edge; the edge is the heading, not a separate row.
+- **Do** give every panel a frame and a name in its top edge; the edge is the heading, not a separate row. Task tiles follow the same rule at row scale.
 - **Do** make focus structural: double frame and amber name for the card in hand.
 - **Do** render every state as words first, then as a filled stamp; colour is reinforcement.
-- **Do** keep the header bar the one painted band, and keep every card body transparent.
-- **Do** use the inset ground for wells and tracks, and the selection fill for the selected row.
+- **Do** keep the header bar the one painted band, and keep every card body and unselected tile transparent; only the selected tile is filled.
+- **Do** use the inset ground for wells and chips; border grey for the meter track; and the selection fill for the selected tile.
 - **Do** derive durations from the injected clock and claim timestamps, so goldens and screenshots stay truthful.
 - **Do** keep the meter to open claims; done records never draw a bar.
 - **Do** keep the tree card visible while the inspector edits or a drawer browses; the desk is the context.
@@ -231,7 +248,7 @@ Below 60x12 the deck is replaced by three centred lines: `terminal too small: ne
 
 ### Don't:
 - **Don't** paint the terminal background or assume a dark one; the bar and the insets are the only grounds.
-- **Don't** add a second frame weight, an icon set, or a decorative glyph family; rounded, double, `▌`, `━`, `·`, `?`, `!` are the whole vocabulary.
+- **Don't** add a second frame weight, an icon set, or a decorative glyph family; rounded, double, `▌`, `━`, `·`, `?`, `!`, `▸`, `▾` are the whole vocabulary.
 - **Don't** put a heading row inside a card that already has a name in its edge.
 - **Don't** encode state in colour alone; `NO_COLOR` must keep every distinction through text, weight, reverse video, underline, and the double frame.
 - **Don't** number sections or add eyebrows; uppercase labels carry the structure.

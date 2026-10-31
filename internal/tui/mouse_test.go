@@ -23,7 +23,7 @@ func wheel(button tea.MouseButton, x, y int) tea.MouseWheelMsg {
 func TestMouseClickSelectsRow(t *testing.T) {
 	m, _ := sizedLoaded(t, mouseOptions(), 80, 24)
 
-	m, cmd := send(t, m, click(5, 4))
+	m, cmd := send(t, m, click(5, 13))
 	if m.selectedID != 3 {
 		t.Fatalf("selectedID = %s, want TSK-3", m.selectedID)
 	}
@@ -35,10 +35,25 @@ func TestMouseClickSelectsRow(t *testing.T) {
 	}
 }
 
+func TestMouseClickGapBetweenTiles(t *testing.T) {
+	m, _ := sizedLoaded(t, mouseOptions(), 80, 24)
+	before := m.selectedID
+
+	// Row 6 is the gap between the first two tiles; row 7 is TSK-2's top edge.
+	m, _ = send(t, m, click(5, 6))
+	if m.selectedID != before {
+		t.Fatalf("clicking the tile gap selected %s", m.selectedID)
+	}
+	m, _ = send(t, m, click(5, 7))
+	if m.selectedID != 2 {
+		t.Fatalf("clicking the second tile selected %s, want TSK-2", m.selectedID)
+	}
+}
+
 func TestMouseClickMarkerToggles(t *testing.T) {
 	m, _ := sizedLoaded(t, mouseOptions(), 80, 24)
 
-	m, _ = send(t, m, click(2, 3))
+	m, _ = send(t, m, click(4, 8))
 	if !m.collapsed[2] {
 		t.Fatal("clicking the TSK-2 marker did not collapse it")
 	}

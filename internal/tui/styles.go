@@ -3,9 +3,10 @@ package tui
 import "charm.land/lipgloss/v2"
 
 // Styles holds the shell's semantic style tokens for the docket desk: cards
-// whose names sit in the top edge, filled state chips, one painted header bar,
-// and an inset idle meter. Card bodies never paint their own background, so
-// every token except Header, the chips, the insets, the selection rows, the
+// whose names sit in the top edge, outlined task tiles with one filled
+// selection, filled state chips, one painted header bar, and a metered claim
+// row. Card bodies and unselected tiles never paint their own background, so
+// every token except Header, the chips, the insets, the selected tile, the
 // field wells, and the meter track leaves the ground to the terminal.
 type Styles struct {
 	Header      lipgloss.Style // the one full-width painted bar
@@ -20,6 +21,8 @@ type Styles struct {
 
 	Border      lipgloss.Style // unfocused card frame
 	FocusBorder lipgloss.Style // focused card frame
+	TileEdge    lipgloss.Style // outlined task tile frame
+	TileMuted   lipgloss.Style // claimant metadata on a task tile
 	CardTitle   lipgloss.Style // name set into an unfocused card edge
 	FocusTitle  lipgloss.Style // name set into the focused card edge
 
@@ -60,6 +63,8 @@ func newStyles(color, light bool) Styles {
 
 			Border:      lipgloss.NewStyle(),
 			FocusBorder: lipgloss.NewStyle(),
+			TileEdge:    lipgloss.NewStyle(),
+			TileMuted:   lipgloss.NewStyle().Faint(true),
 			CardTitle:   lipgloss.NewStyle().Bold(true),
 			FocusTitle:  lipgloss.NewStyle().Bold(true),
 
@@ -89,12 +94,14 @@ func newStyles(color, light bool) Styles {
 	headerInk, headerGround, headerMuted := "250", "235", "245"
 	headerBone, chipInk := "255", "235"
 	borderGrey, mutedGrey, doneGrey := "238", "245", "244"
+	tileMutedGrey := "250"
 	insetGrey, selectionGrey := "236", "237"
 	if light {
 		amber, teal, coral = "130", "30", "124"
 		headerInk, headerGround, headerMuted = "235", "253", "240"
 		headerBone, chipInk = "235", "255"
 		borderGrey, mutedGrey, doneGrey = "250", "240", "245"
+		tileMutedGrey = "240"
 		insetGrey, selectionGrey = "254", "252"
 	}
 
@@ -111,6 +118,8 @@ func newStyles(color, light bool) Styles {
 
 		Border:      lipgloss.NewStyle().Foreground(lipgloss.Color(borderGrey)),
 		FocusBorder: lipgloss.NewStyle().Foreground(lipgloss.Color(amber)),
+		TileEdge:    lipgloss.NewStyle().Foreground(lipgloss.Color(mutedGrey)),
+		TileMuted:   lipgloss.NewStyle().Foreground(lipgloss.Color(tileMutedGrey)),
 		CardTitle:   lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(mutedGrey)),
 		FocusTitle:  lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(amber)),
 
@@ -129,8 +138,8 @@ func newStyles(color, light bool) Styles {
 		Marker:       lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(amber)).Background(lipgloss.Color(selectionGrey)),
 		Caret:        lipgloss.NewStyle().Foreground(lipgloss.Color(chipInk)).Background(lipgloss.Color(amber)),
 
-		BarMotion: lipgloss.NewStyle().Foreground(lipgloss.Color(teal)).Background(lipgloss.Color(insetGrey)),
-		BarHeld:   lipgloss.NewStyle().Foreground(lipgloss.Color(coral)).Background(lipgloss.Color(insetGrey)),
-		Track:     lipgloss.NewStyle().Background(lipgloss.Color(insetGrey)),
+		BarMotion: lipgloss.NewStyle().Foreground(lipgloss.Color(teal)).Background(lipgloss.Color(borderGrey)),
+		BarHeld:   lipgloss.NewStyle().Foreground(lipgloss.Color(coral)).Background(lipgloss.Color(borderGrey)),
+		Track:     lipgloss.NewStyle().Background(lipgloss.Color(borderGrey)),
 	}
 }
