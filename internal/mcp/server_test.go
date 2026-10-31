@@ -407,6 +407,49 @@ func TestTaskExecutionBundleTool(t *testing.T) {
 	}
 
 	session := connectTestClient(t, server)
+
+	matching := callTool[decisionView](t, session, "raise_decision_request", map[string]any{
+		"title":       "Matching decision",
+		"decision":    "Use matching",
+		"path_scopes": []string{"src/**"},
+	})
+	callTool[decisionView](t, session, "update_decision_status", map[string]any{
+		"decision_id": matching.ID,
+		"status":      "accepted",
+	})
+
+	unrelated := callTool[decisionView](t, session, "raise_decision_request", map[string]any{
+		"title":       "Unrelated decision",
+		"decision":    "Docs only",
+		"path_scopes": []string{"docs/**"},
+	})
+	callTool[decisionView](t, session, "update_decision_status", map[string]any{
+		"decision_id": unrelated.ID,
+		"status":      "accepted",
+	})
+
+	projectWide := callTool[decisionView](t, session, "raise_decision_request", map[string]any{
+		"title":    "Project-wide decision",
+		"decision": "Always apply",
+	})
+	callTool[decisionView](t, session, "update_decision_status", map[string]any{
+		"decision_id": projectWide.ID,
+		"status":      "accepted",
+	})
+
+	callTool[questionView](t, session, "raise_open_question", map[string]any{
+		"question": "Matching question?",
+		"task_id":  child.ID.String(),
+		"priority": "high",
+	})
+	callTool[questionView](t, session, "raise_open_question", map[string]any{
+		"question":    "Unrelated question?",
+		"path_scopes": []string{"docs/**"},
+	})
+	callTool[questionView](t, session, "raise_open_question", map[string]any{
+		"question": "Project-wide question?",
+	})
+
 	result, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
 		Name:      "get_task_execution_bundle",
 		Arguments: map[string]any{"task_id": child.ID.String()},
@@ -444,7 +487,23 @@ func TestTaskExecutionBundleTool(t *testing.T) {
 	if bundle.Task.ClaimedBy != "agent-a" {
 		t.Fatalf("bundle claimed_by = %q", bundle.Task.ClaimedBy)
 	}
+	if len(bundle.Decisions) != 2 || bundle.Decisions[0].ID != "DEC-1" || bundle.Decisions[1].ID != "DEC-3" {
+		t.Fatalf("bundle decisions = %+v, want DEC-1, DEC-3", bundle.Decisions)
+	}
+	if len(bundle.Questions) != 2 || bundle.Questions[0].ID != "Q-1" || bundle.Questions[1].ID != "Q-3" {
+		t.Fatalf("bundle questions = %+v, want Q-1, Q-3", bundle.Questions)
+	}
 	text := toolText(t, result)
+	for _, want := range []string{"## Linked decisions", "## Open questions", "Use matching", "Matching question?", "(high)"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("bundle markdown = %q, missing %q", text, want)
+		}
+	}
+	for _, unwanted := range []string{"Docs only", "Unrelated question?"} {
+		if strings.Contains(text, unwanted) {
+			t.Fatalf("bundle markdown = %q, unexpected %q", text, unwanted)
+		}
+	}
 	if !strings.Contains(text, "# "+child.ID.String()) ||
 		!strings.Contains(text, "src/**") ||
 		!strings.Contains(text, "[self-reported]") {

@@ -10,6 +10,7 @@ import (
 
 	mcpgo "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/albetnov/dyad/internal/bundle"
 	"github.com/albetnov/dyad/internal/cli"
 	"github.com/albetnov/dyad/internal/config"
 	"github.com/albetnov/dyad/internal/core"
@@ -169,15 +170,17 @@ func (a *App) deleteTask(ctx context.Context, id core.TaskID) error {
 	return service.Delete(ctx, id)
 }
 
-func (a *App) taskBundle(ctx context.Context, id core.TaskID) (task.ExecutionBundle, error) {
+func (a *App) taskBundle(ctx context.Context, id core.TaskID) (bundle.Bundle, error) {
 	db, err := a.openDB(ctx)
 	if err != nil {
-		return task.ExecutionBundle{}, err
+		return bundle.Bundle{}, err
 	}
 	defer db.Close()
 
-	service := task.NewService(sqlite.NewTaskRepository(db.Gorm), a.clock)
-	return service.Bundle(ctx, id)
+	taskService := task.NewService(sqlite.NewTaskRepository(db.Gorm), a.clock)
+	decisionService := decision.NewService(sqlite.NewDecisionRepository(db.Gorm), a.clock)
+	questionService := question.NewService(sqlite.NewQuestionRepository(db.Gorm), taskService, decisionService, a.clock)
+	return bundle.Build(ctx, id, taskService, decisionService, questionService)
 }
 
 func (a *App) createDecision(ctx context.Context, input decision.CreateInput) (decision.Decision, error) {

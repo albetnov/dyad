@@ -207,7 +207,7 @@ Navigate to **MCP Settings** and add a new stdio server:
 | MCP Tool | Description & Agent Protocol |
 | --- | --- |
 | `list_tasks` | Lists tasks in the resolved project, optionally filtered by status. |
-| `get_task_execution_bundle` | Returns a prompt-ready task bundle with metadata, context, claim data, parent, and direct children. |
+| `get_task_execution_bundle` | Returns a prompt-ready task bundle with metadata, context, claim data, parent, direct children, matching accepted ADRs, and open questions. |
 | `create_task` | Creates an unassigned task with optional parent, path scopes, and acceptance criteria. |
 | `create_tasks` | Creates multiple tasks with optional per-item context and returns one result per item. |
 | `claim_task` | Records self-reported claimant metadata for an `agent_id`. Duplicate claims are allowed and do not block updates. |

@@ -8,6 +8,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/albetnov/dyad/internal/bundle"
 	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/decision"
 	"github.com/albetnov/dyad/internal/project"
@@ -105,10 +106,12 @@ type bulkTaskOutcome struct {
 }
 
 type executionBundleOutput struct {
-	Task     taskOutput   `json:"task"`
-	Parent   *taskOutput  `json:"parent,omitempty"`
-	Children []taskOutput `json:"children"`
-	Markdown string       `json:"markdown"`
+	Task      taskOutput       `json:"task"`
+	Parent    *taskOutput      `json:"parent,omitempty"`
+	Children  []taskOutput     `json:"children"`
+	Decisions []decisionOutput `json:"decisions"`
+	Questions []questionOutput `json:"questions"`
+	Markdown  string           `json:"markdown"`
 }
 
 func writeProject(w io.Writer, p project.Project, asJSON bool) error {
@@ -437,24 +440,36 @@ func writeBulkTasks(w io.Writer, results []bulkTaskOutcome, asJSON bool) error {
 	return nil
 }
 
-func writeBundle(w io.Writer, bundle task.ExecutionBundle, asJSON bool) error {
+func writeBundle(w io.Writer, b bundle.Bundle, asJSON bool) error {
 	if !asJSON {
-		_, err := fmt.Fprintln(w, bundle.Markdown())
+		_, err := fmt.Fprintln(w, b.Markdown())
 		return err
 	}
 
-	children := make([]taskOutput, 0, len(bundle.Children))
-	for _, child := range bundle.Children {
+	children := make([]taskOutput, 0, len(b.Children))
+	for _, child := range b.Children {
 		children = append(children, taskToOutput(child))
 	}
 
-	output := executionBundleOutput{
-		Task:     taskToOutput(bundle.Task),
-		Children: children,
-		Markdown: bundle.Markdown(),
+	decisions := make([]decisionOutput, 0, len(b.Decisions))
+	for _, d := range b.Decisions {
+		decisions = append(decisions, decisionToOutput(d))
 	}
-	if bundle.Parent != nil {
-		parent := taskToOutput(*bundle.Parent)
+
+	questions := make([]questionOutput, 0, len(b.Questions))
+	for _, q := range b.Questions {
+		questions = append(questions, questionToOutput(q))
+	}
+
+	output := executionBundleOutput{
+		Task:      taskToOutput(b.Task),
+		Children:  children,
+		Decisions: decisions,
+		Questions: questions,
+		Markdown:  b.Markdown(),
+	}
+	if b.Parent != nil {
+		parent := taskToOutput(*b.Parent)
 		output.Parent = &parent
 	}
 	return writeJSON(w, output)

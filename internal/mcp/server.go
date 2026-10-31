@@ -21,7 +21,7 @@ Claim metadata is self-reported and advisory. It never blocks an update.
 Use task IDs such as TSK-1. Use create_task, update_task, update_task_status,
 and delete_task for one task, or create_tasks, update_tasks, and delete_tasks
 for batches with per-item results. Use get_task_execution_bundle for prompt-ready
-task context including parent and child tasks. Use raise_decision_request,
+task context including parent, children, matching accepted decisions, and open questions. Use raise_decision_request,
 list_decisions, get_decision, update_decision_status, and supersede_decision
 for architectural decision records. Use raise_open_question, list_questions,
 get_question, and resolve_open_question for contextual open questions.`
@@ -74,7 +74,7 @@ func New(projectID core.ProjectID, tasks *task.Service, decisions *decision.Serv
 
 	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
 		Name:        "get_task_execution_bundle",
-		Description: "Return a prompt-ready execution bundle for a task, including metadata, path scopes, acceptance criteria, claim data, parent, and direct children.",
+		Description: "Return a prompt-ready execution bundle for a task, including metadata, path scopes, acceptance criteria, claim data, parent, direct children, matching accepted decisions, and open questions.",
 	}, s.getTaskExecutionBundle)
 
 	mcpgo.AddTool(s.sdk, &mcpgo.Tool{

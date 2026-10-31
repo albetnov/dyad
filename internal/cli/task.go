@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/albetnov/dyad/internal/bundle"
 	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/task"
 )
@@ -20,7 +21,7 @@ type TaskDeps struct {
 	UpdateStatus func(context.Context, task.UpdateStatusInput) (task.Task, error)
 	UpdateInfo   func(context.Context, task.UpdateInfoInput) (task.Task, error)
 	Delete       func(context.Context, core.TaskID) error
-	Bundle       func(context.Context, core.TaskID) (task.ExecutionBundle, error)
+	Bundle       func(context.Context, core.TaskID) (bundle.Bundle, error)
 }
 
 func newTaskCommand(deps Deps) *cobra.Command {

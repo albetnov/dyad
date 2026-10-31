@@ -8,6 +8,7 @@ import (
 
 	mcpgo "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/albetnov/dyad/internal/bundle"
 	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/decision"
 	"github.com/albetnov/dyad/internal/question"
@@ -27,10 +28,12 @@ type getTaskExecutionBundleInput struct {
 }
 
 type executionBundleView struct {
-	Task     taskView   `json:"task" jsonschema:"the requested task with structured context"`
-	Parent   *taskView  `json:"parent,omitempty" jsonschema:"parent task, when present"`
-	Children []taskView `json:"children" jsonschema:"direct child tasks ordered by task ID"`
-	Markdown string     `json:"markdown" jsonschema:"prompt-ready Markdown rendering of the bundle"`
+	Task      taskView       `json:"task" jsonschema:"the requested task with structured context"`
+	Parent    *taskView      `json:"parent,omitempty" jsonschema:"parent task, when present"`
+	Children  []taskView     `json:"children" jsonschema:"direct child tasks ordered by task ID"`
+	Decisions []decisionView `json:"decisions" jsonschema:"accepted decisions matching the task path scopes, ordered by decision ID"`
+	Questions []questionView `json:"questions" jsonschema:"open questions matching the task or path scopes, ordered by question ID"`
+	Markdown  string         `json:"markdown" jsonschema:"prompt-ready Markdown rendering of the bundle"`
 }
 
 type raiseDecisionRequestInput struct {
@@ -456,12 +459,12 @@ func (s *Server) getTaskExecutionBundle(ctx context.Context, _ *mcpgo.CallToolRe
 		return nil, executionBundleView{}, toolError(err)
 	}
 
-	bundle, err := s.tasks.Bundle(ctx, taskID)
+	b, err := bundle.Build(ctx, taskID, s.tasks, s.decisions, s.questions)
 	if err != nil {
 		return nil, executionBundleView{}, toolError(err)
 	}
 
-	view := newExecutionBundleView(bundle)
+	view := newExecutionBundleView(b)
 	result := &mcpgo.CallToolResult{
 		Content: []mcpgo.Content{
 			&mcpgo.TextContent{Text: view.Markdown},
@@ -760,19 +763,31 @@ func newDecisionView(d decision.Decision) decisionView {
 	return view
 }
 
-func newExecutionBundleView(bundle task.ExecutionBundle) executionBundleView {
-	children := make([]taskView, 0, len(bundle.Children))
-	for _, child := range bundle.Children {
+func newExecutionBundleView(b bundle.Bundle) executionBundleView {
+	children := make([]taskView, 0, len(b.Children))
+	for _, child := range b.Children {
 		children = append(children, newTaskView(child))
 	}
 
-	view := executionBundleView{
-		Task:     newTaskView(bundle.Task),
-		Children: children,
-		Markdown: bundle.Markdown(),
+	decisions := make([]decisionView, 0, len(b.Decisions))
+	for _, d := range b.Decisions {
+		decisions = append(decisions, newDecisionView(d))
 	}
-	if bundle.Parent != nil {
-		parent := newTaskView(*bundle.Parent)
+
+	questions := make([]questionView, 0, len(b.Questions))
+	for _, q := range b.Questions {
+		questions = append(questions, newQuestionView(q))
+	}
+
+	view := executionBundleView{
+		Task:      newTaskView(b.Task),
+		Children:  children,
+		Decisions: decisions,
+		Questions: questions,
+		Markdown:  b.Markdown(),
+	}
+	if b.Parent != nil {
+		parent := newTaskView(*b.Parent)
 		view.Parent = &parent
 	}
 	return view

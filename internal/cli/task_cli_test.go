@@ -8,7 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/albetnov/dyad/internal/bundle"
 	"github.com/albetnov/dyad/internal/core"
+	"github.com/albetnov/dyad/internal/decision"
+	"github.com/albetnov/dyad/internal/question"
 	"github.com/albetnov/dyad/internal/task"
 )
 
@@ -374,12 +377,28 @@ func TestTaskBundleCommand(t *testing.T) {
 	var gotID core.TaskID
 	deps := Deps{
 		Tasks: TaskDeps{
-			Bundle: func(_ context.Context, id core.TaskID) (task.ExecutionBundle, error) {
+			Bundle: func(_ context.Context, id core.TaskID) (bundle.Bundle, error) {
 				gotID = id
-				return task.ExecutionBundle{
+				return bundle.Bundle{
 					Task:     sampleTask(),
 					Parent:   &parent,
 					Children: []task.Task{child},
+					Decisions: []decision.Decision{{
+						ID:         core.DecisionID(1),
+						ProjectID:  core.ProjectID(1),
+						Title:      "Use WAL",
+						Decision:   "Enable WAL through the DSN.",
+						PathScopes: []string{"src/**"},
+						Status:     decision.StatusAccepted,
+					}},
+					Questions: []question.Question{{
+						ID:        core.QuestionID(1),
+						ProjectID: core.ProjectID(1),
+						TaskID:    new(core.TaskID(1)),
+						Question:  "Should claims expire?",
+						Priority:  question.PriorityHigh,
+						Status:    question.StatusOpen,
+					}},
 				}, nil
 			},
 		},
@@ -392,7 +411,10 @@ func TestTaskBundleCommand(t *testing.T) {
 	if gotID != 1 {
 		t.Fatalf("Bundle ID = %v, want 1", gotID)
 	}
-	for _, want := range []string{"# TSK-1 — Implement ledger", "Parent task", "Child task", "Path scopes", "Acceptance criteria"} {
+	for _, want := range []string{
+		"# TSK-1 — Implement ledger", "Parent task", "Child task", "Path scopes", "Acceptance criteria",
+		"## Linked decisions", "## Open questions", "Enable WAL through the DSN.", "Should claims expire?",
+	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("output %q missing %q", out, want)
 		}
@@ -412,6 +434,12 @@ func TestTaskBundleCommand(t *testing.T) {
 	if len(output.Children) != 1 || output.Children[0].ID != "TSK-3" {
 		t.Fatalf("bundle children = %+v", output.Children)
 	}
+	if len(output.Decisions) != 1 || output.Decisions[0].ID != "DEC-1" {
+		t.Fatalf("bundle decisions = %+v", output.Decisions)
+	}
+	if len(output.Questions) != 1 || output.Questions[0].ID != "Q-1" {
+		t.Fatalf("bundle questions = %+v", output.Questions)
+	}
 	if !strings.Contains(output.Markdown, "# TSK-1") {
 		t.Fatalf("bundle markdown = %q", output.Markdown)
 	}
@@ -420,8 +448,8 @@ func TestTaskBundleCommand(t *testing.T) {
 func TestTaskBundleErrorPropagates(t *testing.T) {
 	deps := Deps{
 		Tasks: TaskDeps{
-			Bundle: func(_ context.Context, _ core.TaskID) (task.ExecutionBundle, error) {
-				return task.ExecutionBundle{}, core.ErrNotFound
+			Bundle: func(_ context.Context, _ core.TaskID) (bundle.Bundle, error) {
+				return bundle.Bundle{}, core.ErrNotFound
 			},
 		},
 	}
