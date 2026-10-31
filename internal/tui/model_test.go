@@ -1,0 +1,588 @@
+package tui
+
+import (
+	"context"
+	"errors"
+	"image/color"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/albetnov/dyad/internal/bundle"
+	"github.com/albetnov/dyad/internal/core"
+	"github.com/albetnov/dyad/internal/task"
+)
+
+func baseOptions() Options {
+	return Options{Color: false, Mouse: false, Motion: false, Now: fixedNow}
+}
+
+func keyPress(r rune) tea.KeyPressMsg {
+	return tea.KeyPressMsg{Code: r, Text: string(r)}
+}
+
+func specialKey(code rune) tea.KeyPressMsg {
+	return tea.KeyPressMsg{Code: code}
+}
+
+func ctrlKey(r rune) tea.KeyPressMsg {
+	return tea.KeyPressMsg{Code: r, Mod: tea.ModCtrl}
+}
+
+func TestLoadBuildsTree(t *testing.T) {
+	m, loader := newTestModel(t, baseOptions())
+	m, _ = send(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	m, cmd := send(t, m, loadedMsgFor(t, loader))
+
+	wantDepths := []int{0, 0, 1, 1, 0}
+	wantChildren := []bool{false, true, false, false, false}
+	if len(m.rows) != len(wantDepths) {
+		t.Fatalf("rows = %d, want %d", len(m.rows), len(wantDepths))
+	}
+	for i := range wantDepths {
+		if m.rows[i].Depth != wantDepths[i] {
+			t.Fatalf("row %d depth = %d, want %d", i, m.rows[i].Depth, wantDepths[i])
+		}
+		if m.rows[i].HasChildren != wantChildren[i] {
+			t.Fatalf("row %d hasChildren = %v, want %v", i, m.rows[i].HasChildren, wantChildren[i])
+		}
+		if want := core.TaskID(i + 1); m.rows[i].Task.ID != want {
+			t.Fatalf("row %d ID = %s, want %s", i, m.rows[i].Task.ID, want)
+		}
+	}
+	if m.selected != 0 || m.selectedID != 1 {
+		t.Fatalf("selection = (%d, %s), want (0, TSK-1)", m.selected, m.selectedID)
+	}
+
+	msg, ok := runCmd(t, cmd).(detailMsg)
+	if !ok {
+		t.Fatalf("load command returned %T, want detailMsg", msg)
+	}
+	if msg.taskID != 1 {
+		t.Fatalf("detail taskID = %s, want TSK-1", msg.taskID)
+	}
+	if msg.err != nil {
+		t.Fatalf("detail error = %v", msg.err)
+	}
+}
+
+func TestMoveSelectionLoadsDetail(t *testing.T) {
+	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
+
+	m, cmd := send(t, m, keyPress('j'))
+	if m.selectedID != 2 {
+		t.Fatalf("selectedID = %s, want TSK-2", m.selectedID)
+	}
+	if msg := runCmd(t, cmd).(detailMsg); msg.taskID != 2 {
+		t.Fatalf("detail taskID = %s, want TSK-2", msg.taskID)
+	}
+
+	m, cmd = send(t, m, keyPress('k'))
+	if m.selectedID != 1 {
+		t.Fatalf("selectedID = %s, want TSK-1", m.selectedID)
+	}
+	if msg := runCmd(t, cmd).(detailMsg); msg.taskID != 1 {
+		t.Fatalf("detail taskID = %s, want TSK-1", msg.taskID)
+	}
+}
+
+func TestCollapseAndExpand(t *testing.T) {
+	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
+	m, _ = send(t, m, keyPress('j'))
+
+	m, _ = send(t, m, keyPress('h'))
+	if len(m.rows) != 3 {
+		t.Fatalf("rows after collapse = %d, want 3", len(m.rows))
+	}
+	if m.selectedID != 2 {
+		t.Fatalf("selectedID after collapse = %s, want TSK-2", m.selectedID)
+	}
+	for _, r := range m.rows {
+		if r.Task.ID == 3 || r.Task.ID == 4 {
+			t.Fatalf("collapsed tree still shows %s", r.Task.ID)
+		}
+	}
+
+	m, _ = send(t, m, keyPress('l'))
+	if len(m.rows) != 5 {
+		t.Fatalf("rows after expand = %d, want 5", len(m.rows))
+	}
+
+	m, _ = send(t, m, specialKey(tea.KeyEnter))
+	if len(m.rows) != 3 {
+		t.Fatalf("rows after enter collapse = %d, want 3", len(m.rows))
+	}
+	m, _ = send(t, m, specialKey(tea.KeyEnter))
+	if len(m.rows) != 5 {
+		t.Fatalf("rows after enter expand = %d, want 5", len(m.rows))
+	}
+}
+
+func TestFoldMovesToParentAndUnfoldToChild(t *testing.T) {
+	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
+	m, _ = send(t, m, keyPress('j'))
+	m, _ = send(t, m, keyPress('j'))
+	if m.selectedID != 3 {
+		t.Fatalf("selectedID = %s, want TSK-3", m.selectedID)
+	}
+
+	m, _ = send(t, m, keyPress('h'))
+	if m.selectedID != 2 {
+		t.Fatalf("selectedID after fold = %s, want TSK-2", m.selectedID)
+	}
+	if len(m.rows) != 5 {
+		t.Fatalf("folding a leaf changed the rows to %d, want 5", len(m.rows))
+	}
+
+	m, _ = send(t, m, keyPress('l'))
+	if m.selectedID != 3 {
+		t.Fatalf("selectedID after unfold = %s, want TSK-3", m.selectedID)
+	}
+}
+
+func TestSelectionSurvivesRefresh(t *testing.T) {
+	m, loader := sizedLoaded(t, baseOptions(), 80, 24)
+	m, _ = send(t, m, keyPress('j'))
+	m, _ = send(t, m, keyPress('j'))
+	if m.selectedID != 3 {
+		t.Fatalf("selectedID = %s, want TSK-3", m.selectedID)
+	}
+
+	kept := make([]task.Task, 0, len(loader.tasks))
+	for _, task := range loader.tasks {
+		if task.ID != 3 {
+			kept = append(kept, task)
+		}
+	}
+	m, _ = send(t, m, loadedMsg{project: loader.project, tasks: kept})
+	if m.selectedID != 4 {
+		t.Fatalf("selectedID after refresh = %s, want TSK-4", m.selectedID)
+	}
+}
+
+func TestTabTogglesFocus(t *testing.T) {
+	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
+
+	m, _ = send(t, m, specialKey(tea.KeyTab))
+	if m.focus != FocusInspector {
+		t.Fatalf("focus = %v, want FocusInspector", m.focus)
+	}
+	m, _ = send(t, m, specialKey(tea.KeyTab))
+	if m.focus != FocusTree {
+		t.Fatalf("focus = %v, want FocusTree", m.focus)
+	}
+}
+
+func TestEscReturnsToTreeOnlyWhenNarrow(t *testing.T) {
+	narrow, _ := sizedLoaded(t, baseOptions(), 60, 24)
+	narrow, _ = send(t, narrow, specialKey(tea.KeyTab))
+	narrow, _ = send(t, narrow, specialKey(tea.KeyEscape))
+	if narrow.focus != FocusTree {
+		t.Fatalf("narrow focus after esc = %v, want FocusTree", narrow.focus)
+	}
+
+	wide, _ := sizedLoaded(t, baseOptions(), 80, 24)
+	wide, _ = send(t, wide, specialKey(tea.KeyTab))
+	wide, _ = send(t, wide, specialKey(tea.KeyEscape))
+	if wide.focus != FocusInspector {
+		t.Fatalf("wide focus after esc = %v, want FocusInspector", wide.focus)
+	}
+}
+
+func TestQuitKeys(t *testing.T) {
+	for _, key := range []tea.KeyPressMsg{keyPress('q'), ctrlKey('c')} {
+		m, _ := sizedLoaded(t, baseOptions(), 80, 24)
+		_, cmd := send(t, m, key)
+		if _, ok := runCmd(t, cmd).(tea.QuitMsg); !ok {
+			t.Fatalf("key %q did not quit", key.String())
+		}
+	}
+}
+
+func TestTooSmallState(t *testing.T) {
+	m, _ := sizedLoaded(t, baseOptions(), 59, 10)
+	frame := m.View().Content
+	if !strings.Contains(frame, "terminal too small: need 60x12") {
+		t.Fatalf("frame missing size message:\n%s", frame)
+	}
+	if !strings.Contains(frame, "current: 59x10") {
+		t.Fatalf("frame missing current size:\n%s", frame)
+	}
+
+	_, cmd := send(t, m, keyPress('q'))
+	if _, ok := runCmd(t, cmd).(tea.QuitMsg); !ok {
+		t.Fatal("q did not quit while the terminal is too small")
+	}
+}
+
+func TestNoColorHasNoColorSequences(t *testing.T) {
+	m, _ := sizedLoaded(t, Options{Color: false, Now: fixedNow}, 80, 24)
+	frame := m.View().Content
+	if strings.Contains(frame, "\x1b[38") || strings.Contains(frame, "\x1b[48") {
+		t.Fatalf("frame contains color sequences with color disabled:\n%q", frame)
+	}
+	if !strings.Contains(frame, "\x1b[7m") {
+		t.Fatalf("frame is missing reverse video for band and selection:\n%q", frame)
+	}
+}
+
+func TestInspectorContent(t *testing.T) {
+	m, _ := sizedLoaded(t, baseOptions(), 120, 40)
+	m, _ = send(t, m, keyPress('j'))
+	m, _ = send(t, m, detailMsg{taskID: 2, detail: fixtureDetail()[2]})
+
+	frame := ansi.Strip(m.View().Content)
+	for _, want := range []string{
+		"in_progress",
+		"60% · reason DEC-3",
+		"agent-a · omp · deepseek-v4.1-flash",
+		"[SELF-REPORTED]",
+		"claimed 42m ago · moved 6m ago",
+		"src/auth/**",
+		"[x] Unit tests pass",
+		"[ ] Integration test passes",
+		"DEC-1  Use WAL mode",
+		"DEC-3  Defer refresh token rotation",
+		"Q-1  Should claims expire?  high",
+		"Q-2  Which cookie flags?  medium",
+	} {
+		if !strings.Contains(frame, want) {
+			t.Fatalf("frame missing %q:\n%s", want, frame)
+		}
+	}
+	if strings.Contains(frame, "sess-") {
+		t.Fatalf("frame leaks the claim session ID:\n%s", frame)
+	}
+}
+
+func TestInspectorScroll(t *testing.T) {
+	m, _ := sizedLoaded(t, baseOptions(), 80, 14)
+	m, _ = send(t, m, keyPress('j'))
+	m, _ = send(t, m, detailMsg{taskID: 2, detail: fixtureDetail()[2]})
+	wantMax := m.maxInspectorOffset()
+	if wantMax <= 0 {
+		t.Fatalf("maxInspectorOffset() = %d, want the card to overflow", wantMax)
+	}
+
+	m, _ = send(t, m, specialKey(tea.KeyTab))
+	m, _ = send(t, m, keyPress('j'))
+	if m.inspectorOffset != 1 {
+		t.Fatalf("inspectorOffset after j = %d, want 1", m.inspectorOffset)
+	}
+
+	m, _ = send(t, m, keyPress('G'))
+	if m.inspectorOffset != wantMax {
+		t.Fatalf("inspectorOffset after G = %d, want %d", m.inspectorOffset, wantMax)
+	}
+	m, _ = send(t, m, keyPress('g'))
+	if m.inspectorOffset != 0 {
+		t.Fatalf("inspectorOffset after g = %d, want 0", m.inspectorOffset)
+	}
+}
+
+func TestDetailErrorLine(t *testing.T) {
+	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
+	m, _ = send(t, m, keyPress('j'))
+	m, _ = send(t, m, detailMsg{taskID: 2, err: errors.New("boom")})
+
+	frame := m.View().Content
+	if !strings.Contains(frame, "! boom") {
+		t.Fatalf("frame missing detail error:\n%s", frame)
+	}
+}
+
+func TestStaleDetailIgnored(t *testing.T) {
+	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
+	m, _ = send(t, m, keyPress('j'))
+	fresh := fixtureDetail()[2]
+	m, _ = send(t, m, detailMsg{taskID: 2, detail: fresh})
+
+	m, _ = send(t, m, detailMsg{taskID: 1, detail: bundle.Bundle{Task: task.Task{ID: 1, Title: "stale"}}})
+	if m.detail.Task.ID != 2 {
+		t.Fatalf("detail task = %s, want TSK-2", m.detail.Task.ID)
+	}
+	if m.detail.Task.Title != "OAuth middleware" {
+		t.Fatalf("detail title = %q, want OAuth middleware", m.detail.Task.Title)
+	}
+}
+
+func TestLoadErrorState(t *testing.T) {
+	loader := &fakeLoader{loadErr: errors.New("db offline")}
+	options := baseOptions()
+	m := New(context.Background(), loader, options)
+	m, _ = send(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	m, _ = send(t, m, loadedMsg{err: loader.loadErr})
+
+	frame := m.View().Content
+	if !strings.Contains(frame, "! db offline") {
+		t.Fatalf("frame missing the load error:\n%s", frame)
+	}
+	if !strings.Contains(frame, "r retry") {
+		t.Fatalf("frame missing the retry hint:\n%s", frame)
+	}
+	if line, _ := m.footerLayout(); line != "q quit | r refresh" {
+		t.Fatalf("footer = %q, want the offline hints", line)
+	}
+
+	_, cmd := send(t, m, keyPress('r'))
+	msg, ok := runCmd(t, cmd).(loadedMsg)
+	if !ok {
+		t.Fatalf("retry returned %T, want loadedMsg", msg)
+	}
+	if msg.err == nil {
+		t.Fatal("retry did not report the load error")
+	}
+}
+
+func TestSpinnerAppearsAfterDelay(t *testing.T) {
+	options := baseOptions()
+	options.Motion = true
+	m, _ := sizedLoaded(t, options, 80, 24)
+	m.refreshing = true
+
+	m, _ = send(t, m, tickMsg{})
+	m, _ = send(t, m, tickMsg{})
+	band := strings.SplitN(m.View().Content, "\n", 2)[0]
+	if !strings.Contains(band, "loading") {
+		t.Fatalf("band = %q, want loading", band)
+	}
+	spinner := false
+	for _, frame := range spinnerFrames {
+		if strings.Contains(band, frame) {
+			spinner = true
+		}
+	}
+	if !spinner {
+		t.Fatalf("band = %q, want a spinner frame", band)
+	}
+
+	m, _ = send(t, m, loadedMsgFor(t, newFakeLoader()))
+	m, cmd := send(t, m, tickMsg{})
+	band = strings.SplitN(m.View().Content, "\n", 2)[0]
+	if !strings.Contains(band, "in flight") {
+		t.Fatalf("band = %q, want the live counts", band)
+	}
+	if cmd != nil {
+		t.Fatalf("idle tick returned a command, want nil")
+	}
+}
+
+func TestScrollEasesWithMotion(t *testing.T) {
+	options := baseOptions()
+	options.Motion = true
+	m, _ := sizedLoaded(t, options, 80, 14)
+	m, _ = send(t, m, keyPress('j'))
+	m, _ = send(t, m, detailMsg{taskID: 2, detail: fixtureDetail()[2]})
+	wantMax := m.maxInspectorOffset()
+	m, _ = send(t, m, specialKey(tea.KeyTab))
+
+	m, cmd := send(t, m, keyPress('G'))
+	if m.scrollTarget != wantMax {
+		t.Fatalf("scrollTarget = %d, want %d", m.scrollTarget, wantMax)
+	}
+	if m.inspectorOffset != 0 {
+		t.Fatalf("inspectorOffset = %d, want 0 before easing", m.inspectorOffset)
+	}
+	if cmd == nil {
+		t.Fatal("G returned no tick command with motion enabled")
+	}
+
+	for tickCount := 0; m.inspectorOffset != wantMax; tickCount++ {
+		if tickCount > 100 {
+			t.Fatalf("easing stalled at %d, want %d", m.inspectorOffset, wantMax)
+		}
+		m, cmd = send(t, m, tickMsg{})
+		if m.inspectorOffset != wantMax && cmd == nil {
+			t.Fatalf("easing stopped early at %d, want %d", m.inspectorOffset, wantMax)
+		}
+	}
+	if cmd := m.startTicks(); cmd != nil {
+		t.Fatal("settled easing still arms a tick")
+	}
+}
+
+func TestScrollJumpsWithoutMotion(t *testing.T) {
+	m, _ := sizedLoaded(t, baseOptions(), 80, 14)
+	m, _ = send(t, m, keyPress('j'))
+	m, _ = send(t, m, detailMsg{taskID: 2, detail: fixtureDetail()[2]})
+	wantMax := m.maxInspectorOffset()
+	m, _ = send(t, m, specialKey(tea.KeyTab))
+
+	m, cmd := send(t, m, keyPress('G'))
+	if m.inspectorOffset != wantMax {
+		t.Fatalf("inspectorOffset = %d, want %d", m.inspectorOffset, wantMax)
+	}
+	if cmd != nil {
+		t.Fatal("G returned a tick command without motion")
+	}
+}
+
+func TestRailDrawsDelayWindows(t *testing.T) {
+	m, _ := sizedLoaded(t, baseOptions(), 120, 30)
+	if got := m.railWidth(); got != railCells {
+		t.Fatalf("railWidth() = %d, want %d", got, railCells)
+	}
+
+	lines := strings.Split(m.View().Content, "\n")
+	scale := lines[2]
+	if !strings.Contains(scale, "TASKS") || !strings.Contains(scale, "IDLE") || !strings.Contains(scale, "20m") {
+		t.Fatalf("scale header = %q, want TASKS, IDLE and the 20m delay", scale)
+	}
+	if !strings.Contains(scale, "\u2502") {
+		t.Fatalf("scale header = %q, want the rail column rule", scale)
+	}
+
+	bars := map[string]int{}
+	for _, line := range lines {
+		plain := ansi.Strip(line)
+		for _, id := range []string{"TSK-1", "TSK-2", "TSK-3"} {
+			if strings.Contains(plain, id) && strings.Contains(plain, "\u2502") {
+				bars[id] = strings.Count(strings.ReplaceAll(plain, id, ""), "\u2501")
+			}
+		}
+	}
+	if bars["TSK-3"] != railCells {
+		t.Fatalf("longest delay (TSK-3) drew %d cells, want %d", bars["TSK-3"], railCells)
+	}
+	if bars["TSK-2"] <= 0 || bars["TSK-2"] >= railCells {
+		t.Fatalf("TSK-2 delay drew %d cells, want a shorter bar than the longest", bars["TSK-2"])
+	}
+	if bars["TSK-1"] != 0 {
+		t.Fatalf("done task TSK-1 drew %d cells, want no bar", bars["TSK-1"])
+	}
+	for _, line := range lines {
+		plain := ansi.Strip(line)
+		if strings.Contains(plain, "TSK-3") && strings.Contains(plain, "\u2502") && !strings.Contains(plain, "\u2502\u2501") {
+			t.Fatalf("TSK-3 bar does not start at the column rule: %q", plain)
+		}
+	}
+}
+
+func TestRailWidthSteps(t *testing.T) {
+	at := func(width int) int {
+		m, _ := sizedLoaded(t, baseOptions(), width, 24)
+		return m.railWidth()
+	}
+	if got := at(80); got != 0 {
+		t.Fatalf("railWidth() = %d, want 0 at 80 columns", got)
+	}
+	if got := at(90); got != railNarrow {
+		t.Fatalf("railWidth() = %d, want %d at 90 columns", got, railNarrow)
+	}
+	if got := at(120); got != railCells {
+		t.Fatalf("railWidth() = %d, want %d at 120 columns", got, railCells)
+	}
+
+	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
+	unclaimed, _ := sizedLoaded(t, baseOptions(), 120, 30)
+	unclaimed.tasks = []task.Task{{ID: 1, ProjectID: 1, Title: "Unclaimed", Status: task.StatusUnassigned}}
+	unclaimed.rows = flattenTasks(unclaimed.tasks, unclaimed.collapsed)
+	if got := unclaimed.railWidth(); got != 0 {
+		t.Fatalf("railWidth() = %d, want 0 when no record carries a claim", got)
+	}
+	for _, line := range strings.Split(m.View().Content, "\n") {
+		if strings.Contains(line, "----") {
+			t.Fatalf("frame drew a rail below the threshold: %q", line)
+		}
+	}
+}
+
+func TestColorFrameUsesCommittedPalette(t *testing.T) {
+	options := Options{Color: true, Now: fixedNow}
+	m, _ := sizedLoaded(t, options, 120, 30)
+	frame := m.View().Content
+
+	for _, want := range []struct{ name, code string }{
+		{"band ground", "48;5;235m"},
+		{"signal ink", "38;5;149m"},
+		{"delay ink", "38;5;203m"},
+	} {
+		if !strings.Contains(frame, want.code) {
+			t.Fatalf("frame is missing the %s (%q):\n%q", want.name, want.code, frame)
+		}
+	}
+}
+
+func TestRailKeepsYoungClaimsVisible(t *testing.T) {
+	tasks := []task.Task{{
+		ID: 1, ProjectID: 1, Title: "Fresh claim", Status: task.StatusInProgress,
+		ClaimedAt: &baseTime, CreatedAt: baseTime, UpdatedAt: baseTime,
+	}}
+	m := New(context.Background(), &fakeLoader{project: fixtureProject(), tasks: tasks}, baseOptions())
+	m.now = func() time.Time { return baseTime }
+	m, _ = send(t, m, tea.WindowSizeMsg{Width: 120, Height: 24})
+	m, _ = send(t, m, loadedMsg{project: fixtureProject(), tasks: tasks})
+
+	line := ""
+	for _, candidate := range strings.Split(ansi.Strip(m.View().Content), "\n") {
+		if strings.HasPrefix(candidate, "\u00b7 TSK-1") {
+			line = candidate
+		}
+	}
+	if got := strings.Count(strings.ReplaceAll(line, "TSK-1", ""), "\u2501"); got < 2 {
+		t.Fatalf("fresh claim drew %d cells, want at least 2: %q", got, line)
+	}
+}
+
+func TestNarrowTreeShowsStateWords(t *testing.T) {
+	m, _ := sizedLoaded(t, baseOptions(), 60, 24)
+	frame := ansi.Strip(m.View().Content)
+	for _, want := range []string{"active", "review", "blocked", "done", "open"} {
+		if !strings.Contains(frame, want) {
+			t.Fatalf("narrow tree is missing the %q state: \n%s", want, frame)
+		}
+	}
+}
+
+func TestFocusChangesSelectionTreatment(t *testing.T) {
+	tree := func(m Model) string {
+		for _, line := range strings.Split(m.View().Content, "\n") {
+			if strings.HasPrefix(ansi.Strip(line), "\u00b7 TSK-2") {
+				return line
+			}
+		}
+		return ""
+	}
+
+	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
+	m, _ = send(t, m, keyPress('j'))
+	if line := tree(m); !strings.Contains(line, "\x1b[7m") {
+		t.Fatalf("focused selection is not reverse video: %q", line)
+	}
+
+	m, _ = send(t, m, specialKey(tea.KeyTab))
+	if line := tree(m); !strings.Contains(line, "\x1b[4m") || strings.Contains(line, "\x1b[7m") {
+		t.Fatalf("unfocused selection is not underlined: %q", line)
+	}
+}
+
+func TestBandShowsFreshness(t *testing.T) {
+	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
+	band := strings.SplitN(ansi.Strip(m.View().Content), "\n", 2)[0]
+	if !strings.Contains(band, "updated 2m ago") {
+		t.Fatalf("band = %q, want the freshness line", band)
+	}
+	if !strings.Contains(band, "mono") {
+		t.Fatalf("band = %q, want the mono tag that explains the missing colour", band)
+	}
+}
+
+func TestLightBackgroundSwapsPalette(t *testing.T) {
+	options := Options{Color: true, Now: fixedNow}
+	m, _ := sizedLoaded(t, options, 120, 30)
+	m, _ = send(t, m, tea.BackgroundColorMsg{Color: color.RGBA{R: 255, G: 255, B: 255, A: 255}})
+
+	frame := m.View().Content
+	if !strings.Contains(frame, "\x1b[38;5;64m") {
+		t.Fatalf("light frame is missing the adapted signal colour:\n%q", frame)
+	}
+	if strings.Contains(frame, "\x1b[38;5;149m") {
+		t.Fatalf("light frame kept the dark signal colour:\n%q", frame)
+	}
+	if !m.light {
+		t.Fatal("model did not record the light background")
+	}
+}

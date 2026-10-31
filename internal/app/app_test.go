@@ -782,3 +782,26 @@ func TestHelpDoesNotCreateDatabase(t *testing.T) {
 		t.Fatalf("database file exists after --help: %v", err)
 	}
 }
+
+func TestTUIColorEnabled(t *testing.T) {
+	tests := []struct {
+		name string
+		env  map[string]string
+		want bool
+	}{
+		{name: "default colour", env: map[string]string{}, want: true},
+		{name: "no color env", env: map[string]string{"NO_COLOR": "1"}, want: false},
+		{name: "explicit always beats no color", env: map[string]string{"NO_COLOR": "1", "DYAD_COLOR": "always"}, want: true},
+		{name: "explicit never", env: map[string]string{"DYAD_COLOR": "never"}, want: false},
+		{name: "case and spacing", env: map[string]string{"NO_COLOR": "1", "DYAD_COLOR": " Always "}, want: true},
+		{name: "unknown falls back to no color", env: map[string]string{"NO_COLOR": "1", "DYAD_COLOR": "maybe"}, want: false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			getenv := func(key string) string { return test.env[key] }
+			if got := tuiColorEnabled(getenv); got != test.want {
+				t.Fatalf("tuiColorEnabled() = %v, want %v", got, test.want)
+			}
+		})
+	}
+}

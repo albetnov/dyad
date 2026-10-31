@@ -34,6 +34,7 @@ type Deps struct {
 	Decisions DecisionDeps
 	Questions QuestionDeps
 	MCP       MCPFunc
+	TUI       TUIFunc
 	Uninstall UninstallFunc
 	In        io.Reader
 	Out       io.Writer
@@ -83,6 +84,7 @@ func NewRootCommand(deps Deps) *cobra.Command {
 	root.AddCommand(newDecisionCommand(deps))
 	root.AddCommand(newQuestionCommand(deps))
 	root.AddCommand(newMCPCommand(deps))
+	root.AddCommand(newTUICommand(deps))
 
 	return root
 }

@@ -1,0 +1,24 @@
+[1;7mDyad[m[7m  maneku[m[1;7m       [m[7mupdated 2m ago[m[7m  ·  [m[1;7m1[m[7m in flight[m[7m  ·  [m[7m2[m[7m held[m
+[2m────────────────────────────────────────────────────────────[m
+[2mTASKS[m
+  TSK-1  Repo contract and module path             [2m     done[m
+[7m· TSK-2  OAuth middleware                        [m     active
+  ? TSK-3  Route wiring                            [2m   review[m
+  ! TSK-4  FTS search                              [2m  blocked[m
+  TSK-5  TUI shell                                 [2m     open[m
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+[2m────────────────────────────────────────────────────────────[m
+[1;7mq[m[7m quit[m[7m | [m[1;7mtab[m[7m inspector[m[7m | [m[1;7mj/k[m[7m move[m[7m | [m[1;7mh/l[m[7m fold[m[7m | [m[1;7menter[m[7m toggle[m[1;7m [m

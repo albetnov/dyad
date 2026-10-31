@@ -1,0 +1,30 @@
+package cli
+
+import (
+	"context"
+	"errors"
+
+	"github.com/spf13/cobra"
+)
+
+// TUIFunc launches the interactive dashboard.
+type TUIFunc func(context.Context) error
+
+func newTUICommand(deps Deps) *cobra.Command {
+	return &cobra.Command{
+		Use:   "tui",
+		Short: "Open the read-only interactive dashboard",
+		Long: "Open the read-only interactive dashboard.\n\n" +
+			"Mouse is enabled by default; hold Shift to select terminal text while it runs, " +
+			"or set DYAD_NO_MOUSE=1 to disable mouse capture. " +
+			"Set DYAD_NO_MOTION=1 to disable the refresh spinner and eased scrolling. " +
+			"NO_COLOR disables color.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if deps.TUI == nil {
+				return errors.New("tui command is not configured")
+			}
+			return deps.TUI(cmd.Context())
+		},
+	}
+}

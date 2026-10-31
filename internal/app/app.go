@@ -7,7 +7,9 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"strings"
 
+	"github.com/mattn/go-isatty"
 	mcpgo "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/albetnov/dyad/internal/bundle"
@@ -20,6 +22,7 @@ import (
 	"github.com/albetnov/dyad/internal/question"
 	"github.com/albetnov/dyad/internal/store/sqlite"
 	"github.com/albetnov/dyad/internal/task"
+	"github.com/albetnov/dyad/internal/tui"
 )
 
 // App is the composition root for the Dyad binary.
@@ -84,6 +87,7 @@ func (a *App) Run(ctx context.Context, args []string) error {
 			Resolve: a.resolveQuestion,
 		},
 		MCP:       a.runMCP,
+		TUI:       a.runTUI,
 		Uninstall: a.uninstall,
 		In:        a.in,
 		Out:       a.out,
@@ -371,6 +375,79 @@ func (a *App) runMCPTransport(ctx context.Context, transport mcpgo.Transport) er
 
 	server := dyadmcp.New(currentProject.ID, taskService, decisionService, questionService, logger)
 	return server.Run(ctx, transport)
+}
+
+func (a *App) runTUI(ctx context.Context) error {
+	file, ok := a.out.(*os.File)
+	if !ok || (!isatty.IsTerminal(file.Fd()) && !isatty.IsCygwinTerminal(file.Fd())) {
+		return fmt.Errorf("%w: dyad tui requires a terminal", core.ErrInvalidInput)
+	}
+
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+
+	current, err := a.resolveProject(ctx, db)
+	if err != nil {
+		return err
+	}
+
+	loader := tuiLoader{
+		current:   current,
+		tasks:     a.taskService(db),
+		decisions: a.decisionService(db),
+		questions: a.questionService(db),
+	}
+	color := tuiColorEnabled(os.Getenv)
+	if previous, ok := os.LookupEnv("NO_COLOR"); ok && color {
+		// The renderer's profile detection honours NO_COLOR too; an explicit
+		// DYAD_COLOR=always has to reach both the styles and the renderer.
+		os.Unsetenv("NO_COLOR")
+		defer func() { _ = os.Setenv("NO_COLOR", previous) }()
+	}
+	return tui.Run(ctx, loader, a.out, tui.Options{
+		Color:  color,
+		Mouse:  os.Getenv("DYAD_NO_MOUSE") == "",
+		Motion: os.Getenv("DYAD_NO_MOTION") == "",
+	})
+}
+
+// tuiColorEnabled resolves colour from the environment. NO_COLOR disables it;
+// DYAD_COLOR is the explicit override, so a user whose shell exports NO_COLOR
+// can still ask for colour without unpicking their profile.
+func tuiColorEnabled(getenv func(string) string) bool {
+	switch strings.ToLower(strings.TrimSpace(getenv("DYAD_COLOR"))) {
+	case "always", "1", "true", "yes":
+		return true
+	case "never", "0", "false", "no":
+		return false
+	}
+	return getenv("NO_COLOR") == ""
+}
+
+// tuiLoader adapts Dyad's feature services to the dashboard's read-only data
+// needs over a single database connection.
+type tuiLoader struct {
+	current   project.Project
+	tasks     *task.Service
+	decisions *decision.Service
+	questions *question.Service
+}
+
+// Load returns the current project and all of its tasks.
+func (l tuiLoader) Load(ctx context.Context) (project.Project, []task.Task, error) {
+	tasks, err := l.tasks.List(ctx, task.ListInput{ProjectID: l.current.ID})
+	if err != nil {
+		return project.Project{}, nil, err
+	}
+	return l.current, tasks, nil
+}
+
+// Detail returns the execution bundle already rendered by bundle.Build.
+func (l tuiLoader) Detail(ctx context.Context, taskID core.TaskID) (bundle.Bundle, error) {
+	return bundle.Build(ctx, taskID, l.tasks, l.decisions, l.questions)
 }
 
 func (a *App) openDB(ctx context.Context) (*sqlite.DB, error) {

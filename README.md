@@ -24,7 +24,7 @@ Traditional project management tools (Jira, Linear, Trello) were built for human
 
 ### 🖥️ 1. Terminal Flight Deck (TUI)
 
-Vim-keybinding navigable interface (`h`/`j`/`k`/`l`) to manage tasks, review agent pull requests, inspect markdown specs, and monitor live agent execution logs directly in your terminal.
+Vim-keybinding navigable interface (`h`/`j`/`k`/`l`) to review the task tree and inspect a task's status, claim metadata, path scopes, acceptance criteria, accepted decisions, and open questions directly in your terminal. The first shipped shell is read-only.
 
 ### 🛡️ 2. Immutable Decision Logs (ADRs)
 
@@ -168,13 +168,35 @@ Add `--json` to any task command for machine-readable output. Bulk commands retu
 ### 4. Launch the TUI
 
 ```bash
-# Auto-detects project based on current working directory
-dyad
-
-# Or launch global dashboard from anywhere
-dyad --global
-
+# Opens the read-only dashboard for the project resolved from $PWD
+dyad tui
 ```
+
+The dashboard is a full-screen, read-only shell: the task tree on the left, the selected task's inspector on the right. It needs a terminal of at least 60x12; below that it shows a "terminal too small" message. Wide terminals show both panes, narrower ones show one pane toggled with `Tab`.
+
+| Keys | Action |
+|---|---|
+| `j` / `k`, arrows | Move in the tree, scroll the inspector |
+| `h` / `l`, arrows | Fold, unfold, or move between parent and child |
+| `Enter` | Toggle the selected row |
+| `Tab` | Switch panes (wide) or show the other pane (narrow) |
+| `Esc` | Return to the tree at narrow widths |
+| `g` / `G`, `PgUp` / `PgDn` | Top, bottom, page scroll in the inspector |
+| `r` | Reload the project |
+| `q` / `Ctrl+C` | Quit |
+
+The shell is a working timetable: a slate signal-board band carries the ledger's freshness and live counts (`updated 2m ago · 1 in flight · 2 held · 5 records`), the tree marks blocked work with `!`, review with `?`, and work in motion with `·` (plus state words at narrow widths), and from 88 columns every open claim shows how long it has gone without movement as a bar on one shared rail (`IDLE`), so quiet work stands out. The palette follows the terminal background, focus is visible as reverse video in the focused pane and underline in the other, and `NO_COLOR` keeps every distinction through text, marks, and attributes.
+
+Mouse clicks select rows, toggle the `+`/`-` markers, focus the inspector, and trigger the footer hints; the wheel moves the tree selection or scrolls the inspector. Hold `Shift` to select terminal text while mouse capture is on.
+
+| Environment variable | Effect |
+|---|---|
+| `NO_COLOR` | Disables color; the band shows a `mono` tag, and text, marks, and attributes keep every distinction |
+| `DYAD_COLOR=always` | Forces color even when `NO_COLOR` is exported; `DYAD_COLOR=never` disables it explicitly |
+| `DYAD_NO_MOUSE=1` | Disables mouse capture |
+| `DYAD_NO_MOTION=1` | Disables the refresh spinner and eased scrolling |
+
+Pipe `dyad tui` through a non-terminal and it exits with an error instead of drawing a broken frame.
 
 ## 🔌 Connecting AI Agents (MCP Setup)
 
