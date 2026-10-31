@@ -23,7 +23,7 @@ func wheel(button tea.MouseButton, x, y int) tea.MouseWheelMsg {
 func TestMouseClickSelectsRow(t *testing.T) {
 	m, _ := sizedLoaded(t, mouseOptions(), 80, 24)
 
-	m, cmd := send(t, m, click(5, 3+2))
+	m, cmd := send(t, m, click(5, 4))
 	if m.selectedID != 3 {
 		t.Fatalf("selectedID = %s, want TSK-3", m.selectedID)
 	}
@@ -38,7 +38,7 @@ func TestMouseClickSelectsRow(t *testing.T) {
 func TestMouseClickMarkerToggles(t *testing.T) {
 	m, _ := sizedLoaded(t, mouseOptions(), 80, 24)
 
-	m, _ = send(t, m, click(0, 3+1))
+	m, _ = send(t, m, click(2, 3))
 	if !m.collapsed[2] {
 		t.Fatal("clicking the TSK-2 marker did not collapse it")
 	}
@@ -53,7 +53,7 @@ func TestMouseClickMarkerToggles(t *testing.T) {
 func TestMouseClickFocusesInspector(t *testing.T) {
 	m, _ := sizedLoaded(t, mouseOptions(), 80, 24)
 
-	m, _ = send(t, m, click(m.treeWidth+2+5, 3+5))
+	m, _ = send(t, m, click(m.treeWidth+3+5, 2+5))
 	if m.focus != FocusInspector {
 		t.Fatalf("focus = %v, want FocusInspector", m.focus)
 	}
@@ -76,11 +76,11 @@ func TestMouseClickFooterQuit(t *testing.T) {
 func TestMouseWheelTreeMovesSelection(t *testing.T) {
 	m, _ := sizedLoaded(t, mouseOptions(), 80, 24)
 
-	m, _ = send(t, m, wheel(tea.MouseWheelDown, 2, 3+2))
+	m, _ = send(t, m, wheel(tea.MouseWheelDown, 2, 2+2))
 	if m.selectedID != 2 {
 		t.Fatalf("selectedID after wheel down = %s, want TSK-2", m.selectedID)
 	}
-	m, _ = send(t, m, wheel(tea.MouseWheelUp, 2, 3+2))
+	m, _ = send(t, m, wheel(tea.MouseWheelUp, 2, 2+2))
 	if m.selectedID != 1 {
 		t.Fatalf("selectedID after wheel up = %s, want TSK-1", m.selectedID)
 	}
@@ -96,9 +96,42 @@ func TestMouseWheelInspectorScrolls(t *testing.T) {
 		t.Fatalf("inspector does not overflow: max = %d", m.maxInspectorOffset())
 	}
 
-	m, _ = send(t, m, wheel(tea.MouseWheelDown, m.treeWidth+3, 3+8))
+	m, _ = send(t, m, wheel(tea.MouseWheelDown, m.treeWidth+3, 2+8))
 	if m.inspectorOffset != 3 {
 		t.Fatalf("inspectorOffset = %d, want 3", m.inspectorOffset)
+	}
+}
+
+func TestMouseWheelNavigatesDrawer(t *testing.T) {
+	m, _ := sizedLoaded(t, mouseOptions(), 80, 24)
+	m, cmd := send(t, m, keyPress('d'))
+	m, _ = send(t, m, runCmd(t, cmd))
+
+	m, _ = send(t, m, wheel(tea.MouseWheelDown, m.treeWidth+3, 2+8))
+	if m.drawerIndex != 1 {
+		t.Fatalf("drawerIndex = %d, want the wheel to select DEC-2", m.drawerIndex)
+	}
+}
+
+func TestMouseIgnoredWhileEditing(t *testing.T) {
+	m, _ := sizedLoaded(t, mouseOptions(), 80, 24)
+	m, _ = send(t, m, keyPress('a'))
+
+	before := m.selectedID
+	m, _ = send(t, m, click(5, 4))
+	if m.selectedID != before {
+		t.Fatalf("tree click moved the selection to %s while the form was open", m.selectedID)
+	}
+	m, _ = send(t, m, wheel(tea.MouseWheelDown, 2, 2+2))
+	if m.selectedID != before {
+		t.Fatalf("wheel moved the selection to %s while the form was open", m.selectedID)
+	}
+
+	m, _ = send(t, m, specialKey(tea.KeyEscape))
+	m, _ = send(t, m, keyPress('/'))
+	m, _ = send(t, m, click(5, 4))
+	if m.selectedID != before {
+		t.Fatalf("tree click moved the selection to %s while searching", m.selectedID)
 	}
 }
 
@@ -110,7 +143,7 @@ func TestMouseDisabled(t *testing.T) {
 	}
 
 	before := m.selectedID
-	m, _ = send(t, m, click(5, 3+2))
+	m, _ = send(t, m, click(5, 4))
 	if m.selectedID != before {
 		t.Fatalf("selectedID = %s, want unchanged %s", m.selectedID, before)
 	}

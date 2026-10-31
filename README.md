@@ -24,7 +24,7 @@ Traditional project management tools (Jira, Linear, Trello) were built for human
 
 ### 🖥️ 1. Terminal Flight Deck (TUI)
 
-Vim-keybinding navigable interface (`h`/`j`/`k`/`l`) to review the task tree and inspect a task's status, claim metadata, path scopes, acceptance criteria, accepted decisions, and open questions directly in your terminal. The first shipped shell is read-only.
+Vim-keybinding navigable interface (`h`/`j`/`k`/`l`) to review the task tree and inspect a task's status, claim metadata, path scopes, acceptance criteria, accepted decisions, and open questions directly in your terminal. Create, edit, transition, and claim tasks in the inspector; open decision and question drawers; and filter the tree as you type.
 
 ### 🛡️ 2. Immutable Decision Logs (ADRs)
 
@@ -168,11 +168,11 @@ Add `--json` to any task command for machine-readable output. Bulk commands retu
 ### 4. Launch the TUI
 
 ```bash
-# Opens the read-only dashboard for the project resolved from $PWD
+# Opens the dashboard for the project resolved from $PWD
 dyad tui
 ```
 
-The dashboard is a full-screen, read-only shell: the task tree on the left, the selected task's inspector on the right. It needs a terminal of at least 60x12; below that it shows a "terminal too small" message. Wide terminals show both panes, narrower ones show one pane toggled with `Tab`.
+The dashboard is a full-screen shell: the task tree on the left, the selected task's inspector on the right, and an editor that replaces the inspector when you create, edit, transition, or inspect context records. It needs a terminal of at least 60x12; below that it shows a "terminal too small" message. Wide terminals show both panes, narrower ones show one pane toggled with `Tab`.
 
 | Keys | Action |
 |---|---|
@@ -180,18 +180,28 @@ The dashboard is a full-screen, read-only shell: the task tree on the left, the 
 | `h` / `l`, arrows | Fold, unfold, or move between parent and child |
 | `Enter` | Toggle the selected row |
 | `Tab` | Switch panes (wide) or show the other pane (narrow) |
-| `Esc` | Return to the tree at narrow widths |
+| `Esc` | Close a drawer or editor, return to the tree, or clear a search |
 | `g` / `G`, `PgUp` / `PgDn` | Top, bottom, page scroll in the inspector |
+| `a` | Create a task (title, parent, path scopes, criteria, description) |
+| `e` | Edit the selected task's metadata |
+| `s` | Choose an allowed status transition and an optional summary |
+| `c` | Claim the selected task as the configured self-reported identity |
+| `d` / `Q` | Toggle the decisions or questions drawer |
+| `/` | Filter the tree by task ID or title; `Enter` applies, `Esc` clears |
 | `r` | Reload the project |
 | `q` / `Ctrl+C` | Quit |
 
-The shell is a working timetable: a slate signal-board band carries the ledger's freshness and live counts (`updated 2m ago · 1 in flight · 2 held · 5 records`), the tree marks blocked work with `!`, review with `?`, and work in motion with `·` (plus state words at narrow widths), and from 88 columns every open claim shows how long it has gone without movement as a bar on one shared rail (`IDLE`), so quiet work stands out. The palette follows the terminal background, focus is visible as reverse video in the focused pane and underline in the other, and `NO_COLOR` keeps every distinction through text, marks, and attributes.
+In a task form, `Tab` and `Shift+Tab` move between fields, `Enter` saves, and `Esc` cancels. Criteria use `[x] done; [ ] pending`. `PARENT` and `SCOPES` are searchable pickers: `Space` or typing opens them, text filters the options, `↑`/`↓` move, `Enter` chooses, and `Esc` returns to the form. `PARENT` is single-choice over the project's tasks, matched by ID or title, with a `no parent` row to clear the field; the task being edited and its descendants are excluded so the picker cannot propose a cycle. `SCOPES` is multi-choice and lists unique path scopes already used by the project's tasks, decisions, and questions, plus the current selection; it never lists task rows, and `Enter` toggles a known scope or adds the typed value. In the status picker, `j` / `k` choose the transition, `Tab` reaches the summary field, and `Enter` applies it. Terminal transitions (`done`, `cancelled`) require a second `Enter` after the picker warns in place. In a drawer, `j` / `k` choose a record, `PgUp` / `PgDn` scroll its detail, and `Esc` closes the drawer.
 
-Mouse clicks select rows, toggle the `+`/`-` markers, focus the inspector, and trigger the footer hints; the wheel moves the tree selection or scrolls the inspector. Hold `Shift` to select terminal text while mouse capture is on.
+Mutations run through the same feature services as the CLI and MCP server, reload the ledger after every write, and surface validation or transition errors in the editor instead of closing it. Claim identity is self-reported: the TUI records `$USER` with the `dyad tui` harness and the inspector always labels it `[SELF-REPORTED]`. Search is a live filter over the loaded project's task IDs and titles, keeping ancestors visible; global FTS search across projects arrives with P1.9.
+
+The shell is a docket desk: each panel is a card with its name set into the top edge, and the card that owns the keyboard is double-ruled in amber while the others stay rounded and muted. State is a stamp: `IN PROGRESS` in teal for work in motion, `REVIEW` and `BLOCKED` in coral for work waiting on you, and `PARTIAL 60%` in amber for partial delivery. From 88 columns every open claim draws a bar on one shared idle meter (10 cells at 100+, 8 at 88-99), so quiet work stands out. The header bar is the only painted band, the footer is a line of amber keycaps, and `NO_COLOR` keeps every distinction through text, stamps, frames, and attributes.
+
+Mouse clicks select rows, collapse or expand a row by clicking its state-mark cell, focus the inspector, and run the footer's `q` / `r` / `tab` hints; the wheel moves the tree selection, scrolls the inspector, or steps through a drawer. Hold `Shift` to select terminal text while mouse capture is on. Clicks on the tree are ignored while a form or the search line owns the keyboard.
 
 | Environment variable | Effect |
 |---|---|
-| `NO_COLOR` | Disables color; the band shows a `mono` tag, and text, marks, and attributes keep every distinction |
+| `NO_COLOR` | Disables color; the header shows a `mono` tag, and text, stamps, frames, and attributes keep every distinction |
 | `DYAD_COLOR=always` | Forces color even when `NO_COLOR` is exported; `DYAD_COLOR=never` disables it explicitly |
 | `DYAD_NO_MOUSE=1` | Disables mouse capture |
 | `DYAD_NO_MOTION=1` | Disables the refresh spinner and eased scrolling |

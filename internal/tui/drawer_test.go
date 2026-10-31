@@ -1,0 +1,246 @@
+package tui
+
+import (
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/albetnov/dyad/internal/core"
+)
+
+func TestSearchFiltersLiveAndKeepsAncestors(t *testing.T) {
+	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
+	m, _ = send(t, m, keyPress('/'))
+	if !m.searchEditing || m.focus != FocusTree {
+		t.Fatalf("search = %v focus = %v, want the tree query line", m.searchEditing, m.focus)
+	}
+	m = typeText(t, m, "route")
+
+	want := []int{2, 3}
+	if len(m.rows) != len(want) {
+		t.Fatalf("rows = %d, want %d", len(m.rows), len(want))
+	}
+	for i, id := range want {
+		if m.rows[i].Task.ID != coreID(id) {
+			t.Fatalf("row %d = %s, want TSK-%d", i, m.rows[i].Task.ID, id)
+		}
+	}
+	if m.selectedID != 2 {
+		t.Fatalf("selected = %s, want the first match TSK-2", m.selectedID)
+	}
+	frame := ansi.Strip(m.View().Content)
+	if !strings.Contains(frame, "/route") {
+		t.Fatalf("tree card is missing the search query:\n%s", frame)
+	}
+	if strings.Contains(frame, "TSK-1") || strings.Contains(frame, "TSK-5") {
+		t.Fatalf("frame still shows non-matching tasks:\n%s", frame)
+	}
+
+	m, _ = send(t, m, specialKey(tea.KeyEnter))
+	if m.searchEditing {
+		t.Fatal("enter did not apply the query")
+	}
+	if len(m.rows) != 2 {
+		t.Fatalf("applied query rows = %d, want 2", len(m.rows))
+	}
+
+	m, _ = send(t, m, specialKey(tea.KeyEscape))
+	if m.query != "" || len(m.rows) != 5 {
+		t.Fatalf("esc left query = %q with %d rows, want the full tree", m.query, len(m.rows))
+	}
+}
+
+func TestSearchMatchesTaskID(t *testing.T) {
+	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
+	m, _ = send(t, m, keyPress('/'))
+	m = typeText(t, m, "tsk-4")
+
+	want := []int{2, 4}
+	if len(m.rows) != len(want) {
+		t.Fatalf("rows = %d, want %d (match plus its parent)", len(m.rows), len(want))
+	}
+	for i, id := range want {
+		if m.rows[i].Task.ID != coreID(id) {
+			t.Fatalf("row %d = %s, want TSK-%d", i, m.rows[i].Task.ID, id)
+		}
+	}
+}
+
+func TestSearchEmptyResultAndBackspace(t *testing.T) {
+	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
+	m, _ = send(t, m, keyPress('/'))
+	m = typeText(t, m, "zzz")
+	if len(m.rows) != 0 {
+		t.Fatalf("rows = %d, want no matches", len(m.rows))
+	}
+	frame := ansi.Strip(m.View().Content)
+	if !strings.Contains(frame, "No tasks match /zzz.") || !strings.Contains(frame, "esc clears the filter") {
+		t.Fatalf("empty-search frame:\n%s", frame)
+	}
+
+	m, _ = send(t, m, specialKey(tea.KeyBackspace))
+	if m.query != "zz" {
+		t.Fatalf("query = %q, want zz", m.query)
+	}
+	m, _ = send(t, m, specialKey(tea.KeyEscape))
+	if m.query != "" || len(m.rows) != 5 {
+		t.Fatalf("esc left query = %q with %d rows", m.query, len(m.rows))
+	}
+
+	// Applying an empty-result search leaves no selection; clearing it must
+	// reload the detail for the task selected by the restored tree.
+	m, _ = send(t, m, keyPress('/'))
+	m = typeText(t, m, "zzz")
+	m, _ = send(t, m, specialKey(tea.KeyEnter))
+	if m.selectedID != 0 {
+		t.Fatalf("selected = %s, want no selection on an empty result", m.selectedID)
+	}
+	m, cmd := send(t, m, specialKey(tea.KeyEscape))
+	if m.selectedID != 1 {
+		t.Fatalf("selected after clear = %s, want TSK-1", m.selectedID)
+	}
+	if cmd == nil {
+		t.Fatal("clearing the filter did not request the restored detail")
+	}
+	if msg := runCmd(t, cmd).(detailMsg); msg.taskID != 1 {
+		t.Fatalf("detail task = %s, want TSK-1", msg.taskID)
+	}
+}
+
+func TestSearchDoesNotStealTextKeys(t *testing.T) {
+	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
+	m, _ = send(t, m, keyPress('/'))
+	m, cmd := send(t, m, keyPress('q'))
+	if cmd != nil {
+		t.Fatal("q while searching returned a command")
+	}
+	if m.query != "q" {
+		t.Fatalf("query = %q, want q", m.query)
+	}
+
+	m, _ = send(t, m, specialKey(tea.KeyEnter))
+	_, cmd = send(t, m, keyPress('q'))
+	if cmd == nil {
+		t.Fatal("q after applying the search did not quit")
+	}
+	if _, ok := runCmd(t, cmd).(tea.QuitMsg); !ok {
+		t.Fatalf("q returned %T, want QuitMsg", cmd)
+	}
+}
+
+func TestDecisionDrawerListsAndNavigates(t *testing.T) {
+	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
+	m, cmd := send(t, m, keyPress('d'))
+	if m.drawer != drawerDecisions || m.focus != FocusInspector {
+		t.Fatalf("drawer = %v focus = %v", m.drawer, m.focus)
+	}
+	if cmd == nil {
+		t.Fatal("opening the drawer did not request records")
+	}
+	m, _ = send(t, m, runCmd(t, cmd))
+	if !m.recordsLoaded || len(m.decisions) != 3 {
+		t.Fatalf("records loaded = %v, decisions = %d", m.recordsLoaded, len(m.decisions))
+	}
+	frame := ansi.Strip(m.View().Content)
+	for _, want := range []string{
+		"DECISIONS", "DEC-1", "accepted", "Use WAL mode",
+		"OPTIONS", "Default rollback journal",
+	} {
+		if !strings.Contains(frame, want) {
+			t.Fatalf("decision drawer is missing %q:\n%s", want, frame)
+		}
+	}
+
+	for range 4 {
+		m, _ = send(t, m, specialKey(tea.KeyPgDown))
+	}
+	frame = ansi.Strip(m.View().Content)
+	for _, want := range []string{"WAL with a single process connection", "internal/store/**"} {
+		if !strings.Contains(frame, want) {
+			t.Fatalf("scrolling the drawer detail did not reveal %q:\n%s", want, frame)
+		}
+	}
+
+	m, _ = send(t, m, keyPress('j'))
+	if m.drawerIndex != 1 {
+		t.Fatalf("drawerIndex = %d, want 1", m.drawerIndex)
+	}
+	frame = ansi.Strip(m.View().Content)
+	if !strings.Contains(frame, "Adopt relative path scopes") || !strings.Contains(frame, "proposed") {
+		t.Fatalf("drawer did not follow the selection:\n%s", frame)
+	}
+
+	m, _ = send(t, m, keyPress('G'))
+	if m.drawerIndex != 2 {
+		t.Fatalf("drawerIndex after G = %d, want 2", m.drawerIndex)
+	}
+	m, _ = send(t, m, keyPress('g'))
+	if m.drawerIndex != 0 {
+		t.Fatalf("drawerIndex after g = %d, want 0", m.drawerIndex)
+	}
+}
+
+func TestQuestionDrawer(t *testing.T) {
+	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
+	m, cmd := send(t, m, keyPress('Q'))
+	if m.drawer != drawerQuestions {
+		t.Fatalf("drawer = %v, want questions", m.drawer)
+	}
+	m, _ = send(t, m, runCmd(t, cmd))
+
+	frame := ansi.Strip(m.View().Content)
+	for _, want := range []string{
+		"QUESTIONS", "Q-1", "Should claims expire?", "PRIORITY", "high",
+		"CONTEXT", "Stale claims may hide abandoned", "work.",
+	} {
+		if !strings.Contains(frame, want) {
+			t.Fatalf("question drawer is missing %q:\n%s", want, frame)
+		}
+	}
+
+	m, _ = send(t, m, keyPress('j'))
+	frame = ansi.Strip(m.View().Content)
+	if !strings.Contains(frame, "Which cookie flags?") || !strings.Contains(frame, "medium") {
+		t.Fatalf("question drawer did not follow the selection:\n%s", frame)
+	}
+}
+
+func TestDrawerTogglesAndEscapes(t *testing.T) {
+	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
+	m, _ = send(t, m, keyPress('d'))
+	m, cmd := send(t, m, keyPress('d'))
+	if cmd != nil || m.drawer != drawerNone || m.focus != FocusTree {
+		t.Fatalf("second d did not close the drawer")
+	}
+
+	m, _ = send(t, m, keyPress('d'))
+	m, _ = send(t, m, specialKey(tea.KeyEscape))
+	if m.drawer != drawerNone || m.focus != FocusTree {
+		t.Fatalf("esc did not close the drawer")
+	}
+}
+
+func TestDrawerUnavailableWithoutCatalog(t *testing.T) {
+	loader := newFakeLoader()
+	m := New(t.Context(), Backend{Loader: loader}, baseOptions())
+	m, _ = send(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	m, _ = send(t, m, loadedMsgFor(t, loader))
+
+	m, cmd := send(t, m, keyPress('d'))
+	if cmd != nil {
+		t.Fatal("a missing catalog returned a command")
+	}
+	if m.recordsErr == nil {
+		t.Fatal("recordsErr is nil, want an unavailable message")
+	}
+	if frame := ansi.Strip(m.View().Content); !strings.Contains(frame, "! record drawers are unavailable") {
+		t.Fatalf("frame is missing the drawer error:\n%s", frame)
+	}
+}
+
+// coreID keeps search expectations terse while staying typed.
+func coreID(id int) core.TaskID {
+	return core.TaskID(id)
+}

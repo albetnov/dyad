@@ -20,6 +20,10 @@ func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
+	if m.form.kind != formNone || m.searchEditing {
+		return m, nil
+	}
+
 	if index, ok := m.treeRowAt(msg.X, msg.Y); ok {
 		m.focus = FocusTree
 		m.selected = index
@@ -27,7 +31,7 @@ func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 		m.inspectorOffset = 0
 		m.scrollTarget = 0
 		m.ensureTreeVisible()
-		if msg.X == 2*m.rows[index].Depth && m.rows[index].HasChildren {
+		if msg.X == 2+2*m.rows[index].Depth && m.rows[index].HasChildren {
 			m.toggle()
 		}
 		cmd := m.detailCmd()
@@ -45,7 +49,7 @@ func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 
 // handleMouseWheel moves the tree selection or scrolls the inspector.
 func (m Model) handleMouseWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
-	if !m.options.Mouse || m.tooSmall() {
+	if !m.options.Mouse || m.tooSmall() || m.form.kind != formNone || m.searchEditing {
 		return m, nil
 	}
 
@@ -56,6 +60,10 @@ func (m Model) handleMouseWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 		if m.inspectorContains(msg.X, msg.Y) {
+			if m.drawer != drawerNone {
+				m.moveDrawer(1)
+				return m, nil
+			}
 			m.scrollInspector(3)
 			cmd := m.startTicks()
 			return m, cmd
@@ -66,6 +74,10 @@ func (m Model) handleMouseWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 		if m.inspectorContains(msg.X, msg.Y) {
+			if m.drawer != drawerNone {
+				m.moveDrawer(-1)
+				return m, nil
+			}
 			m.scrollInspector(-3)
 			cmd := m.startTicks()
 			return m, cmd
@@ -75,15 +87,17 @@ func (m Model) handleMouseWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// treeRowAt maps a screen cell to the visible row index it belongs to.
+// treeRowAt maps a screen cell to the visible row index it belongs to. The card
+// top edge is row 1 and the first content row is row 2.
 func (m Model) treeRowAt(x, y int) (int, bool) {
 	if !m.treeContains(x, y) {
 		return 0, false
 	}
-	if y < 3 {
+	top := 2 + m.treeStripRows()
+	if y < top {
 		return 0, false
 	}
-	index := m.treeOffset + (y - 3)
+	index := m.treeOffset + (y - top)
 	if index < 0 || index >= len(m.rows) {
 		return 0, false
 	}
@@ -97,7 +111,7 @@ func (m Model) treeContains(x, y int) bool {
 	if y < 2 || y >= 2+m.paneRows {
 		return false
 	}
-	return x >= 0 && x < m.visibleTreeWidth()
+	return x >= 2 && x < 2+m.visibleTreeWidth()
 }
 
 func (m Model) inspectorContains(x, y int) bool {
@@ -105,18 +119,16 @@ func (m Model) inspectorContains(x, y int) bool {
 		return false
 	}
 	if m.narrow() {
-		return m.focus == FocusInspector && x >= 0 && x < m.width
+		return m.focus == FocusInspector && x >= 2 && x < 2+m.inspectorContentWidth()
 	}
-	return x >= m.treeWidth+2 && x < m.width
+	return x >= m.treeWidth+3 && x < m.treeWidth+3+m.inspectorContentWidth()
 }
 
 func (m Model) treeVisible() bool {
 	return !m.narrow() || m.focus == FocusTree
 }
 
+// visibleTreeWidth is the tree card's text area, where a click means a row.
 func (m Model) visibleTreeWidth() int {
-	if m.narrow() {
-		return m.width
-	}
-	return m.treeWidth
+	return m.treeContentWidth()
 }

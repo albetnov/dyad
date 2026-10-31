@@ -1,51 +1,69 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-10-31T16:40:00Z",
+  "generatedAt": "2026-10-31T14:05:05Z",
   "title": "Design System: Dyad",
   "extensions": {
     "colorMeta": {
-      "signal-chartreuse": {
+      "docket-amber": {
         "role": "primary",
-        "displayName": "Signal Chartreuse",
-        "canonical": "#afd700",
-        "tonalRamp": ["#5f8700", "#87af00", "#afd700", "#d7ff00"]
+        "displayName": "Docket Amber",
+        "canonical": "#ffaf00",
+        "tonalRamp": ["#875f00", "#af5f00", "#ffaf00", "#ffd75f"]
       },
-      "alert-vermilion": {
+      "motion-teal": {
         "role": "primary",
-        "displayName": "Alert Vermilion",
+        "displayName": "Motion Teal",
+        "canonical": "#00d7af",
+        "tonalRamp": ["#005f5f", "#008787", "#00d7af", "#5fffd7"]
+      },
+      "held-coral": {
+        "role": "primary",
+        "displayName": "Held Coral",
         "canonical": "#ff5f5f",
-        "tonalRamp": ["#af0000", "#d70000", "#ff5f5f", "#ff8787"]
+        "tonalRamp": ["#870000", "#af0000", "#ff5f5f", "#ff8787"]
       },
-      "band-slate": {
+      "header-slate": {
         "role": "neutral",
-        "displayName": "Band Slate",
+        "displayName": "Header Slate",
         "canonical": "#262626",
-        "tonalRamp": ["#1c1c1c", "#262626", "#303030", "#3a3a3a"]
+        "tonalRamp": ["#1c1c1c", "#262626", "#303030", "#dadada"]
       },
-      "bone-ink": {
+      "inset-grey": {
         "role": "neutral",
-        "displayName": "Bone Ink",
-        "canonical": "#eeeeee",
-        "tonalRamp": ["#bcbcbc", "#d0d0d0", "#eeeeee", "#ffffff"]
+        "displayName": "Inset Grey",
+        "canonical": "#303030",
+        "tonalRamp": ["#262626", "#303030", "#3a3a3a", "#e4e4e4"]
       },
-      "tunnel-grey": {
+      "selection-grey": {
         "role": "neutral",
-        "displayName": "Tunnel Grey",
-        "canonical": "#808080",
-        "tonalRamp": ["#585858", "#6c6c6c", "#808080", "#949494"]
+        "displayName": "Selection Grey",
+        "canonical": "#3a3a3a",
+        "tonalRamp": ["#303030", "#3a3a3a", "#444444", "#d0d0d0"]
       },
-      "rule-grey": {
+      "border-grey": {
         "role": "neutral",
-        "displayName": "Rule Grey",
+        "displayName": "Border Grey",
         "canonical": "#444444",
-        "tonalRamp": ["#303030", "#3a3a3a", "#444444", "#585858"]
+        "tonalRamp": ["#3a3a3a", "#444444", "#585858", "#bcbcbc"]
+      },
+      "muted-grey": {
+        "role": "neutral",
+        "displayName": "Muted Grey",
+        "canonical": "#8a8a8a",
+        "tonalRamp": ["#585858", "#8a8a8a", "#bcbcbc", "#e4e4e4"]
+      },
+      "chip-ink": {
+        "role": "neutral",
+        "displayName": "Chip Ink",
+        "canonical": "#262626",
+        "tonalRamp": ["#000000", "#262626", "#eeeeee", "#ffffff"]
       }
     },
     "typographyMeta": {
-      "band": { "displayName": "Band", "purpose": "Signal-board identity and live counts, bold bone on band slate." },
-      "heading": { "displayName": "Heading", "purpose": "Pinned record ID and title at the top of the inspector." },
-      "body": { "displayName": "Body", "purpose": "Values, titles, scopes, criteria, decisions, questions." },
-      "label": { "displayName": "Label", "purpose": "Uppercase masthead labels and section headings in tunnel grey." }
+      "card-title": { "displayName": "Card title", "purpose": "The name set into a card's top edge: pane names, the record in hand, a form's identity. Muted when unfocused, amber when focused." },
+      "record-title": { "displayName": "Record title", "purpose": "The selected decision or question at the top of a drawer's detail half." },
+      "body": { "displayName": "Body", "purpose": "Values, titles, scopes, criteria, decisions, questions, wrapped text." },
+      "label": { "displayName": "Label", "purpose": "Uppercase masthead labels and section names in muted grey." }
     },
     "shadows": [],
     "motion": [
@@ -53,34 +71,98 @@
     ],
     "breakpoints": [
       { "name": "narrow", "value": "80 columns" },
-      { "name": "rail", "value": "100 columns" },
+      { "name": "rail", "value": "88 columns" },
       { "name": "floor", "value": "60x12" }
     ]
   },
   "components": [
     {
-      "name": "Band",
+      "name": "Header bar",
       "kind": "nav",
-      "refersTo": "band",
-      "description": "Signal-board header and footer field; always dark, always full width.",
-      "html": "<div class=\"ds-band\"><span class=\"who\">Dyad</span><span class=\"counts\">31 Oct · 1 in flight · 2 held · 5 records</span></div>",
-      "css": ".ds-band { display:flex; justify-content:space-between; background:ansi235; color:ansi255; font-weight:700; } .ds-band .counts { color:ansi250; font-weight:400; } .ds-band .held { color:ansi203; }"
+      "refersTo": "header-slate",
+      "description": "The one painted band: wordmark and project on the left, freshness and count stamps on the right; segments drop from the end until they fit.",
+      "html": "<div class=\"ds-header\"><span class=\"who\">Dyad</span><span class=\"project\">maneku</span><span class=\"state\"><span class=\"muted\">updated 2m ago</span><span class=\"ds-chip motion\">1 in flight</span><span class=\"ds-chip held\">2 held</span><span class=\"ds-chip muted\">5 records</span></span></div>",
+      "css": ".ds-header { display:flex; justify-content:space-between; background:ansi235; color:ansi250; padding:0 1ch; } .ds-header .who { color:ansi214; font-weight:700; } .ds-header .project { color:ansi255; margin-left:2ch; } .ds-header .state { display:flex; gap:2ch; } .ds-header .muted { color:ansi245; }"
     },
     {
-      "name": "Delay rail",
-      "kind": "custom",
-      "refersTo": "rail-bar-active",
-      "description": "Delay column on the tree's right edge: one bar per open claim, length is time since its last movement, flush against a full-height column rule.",
-      "html": "<span class=\"ds-rail\"><span class=\"bar-active\"></span><span class=\"bar-held\"></span></span>",
-      "css": ".ds-rail { display:inline-grid; grid-auto-flow:column; width:16ch; } .bar-active { background:ansi149; } .bar-held { background:ansi203; }"
+      "name": "Card frame",
+      "kind": "container",
+      "refersTo": "border-grey",
+      "description": "One cell of border and one of padding; the card's name sits in the top edge. Rounded when idle, double-ruled with an amber name when the card owns the keyboard.",
+      "html": "<div class=\"ds-card\"><div class=\"name\">TASKS</div><div class=\"ds-card focused\"><div class=\"name\">TSK-2  OAuth middleware</div><div class=\"body\">…</div></div></div>",
+      "css": ".ds-card { border:1px solid ansi238; border-radius:1ch; padding:0 1ch; color:inherit; } .ds-card.focused { border:3px double ansi214; } .ds-card .name { margin:-1ch 0 0 1ch; padding:0 1ch; color:ansi245; font-weight:700; background:inherit; } .ds-card.focused .name { color:ansi214; }"
     },
     {
-      "name": "Movement card",
+      "name": "Task row",
+      "kind": "list-item",
+      "refersTo": "selection-grey",
+      "description": "Indent, state mark, ID, title, then the meter or a right-aligned state word. The selected row is a filled bar starting at the tab in the left padding; unfocused cards underline it instead.",
+      "html": "<div class=\"ds-row\"><span class=\"tab\">▌</span><span class=\"mark\">·</span><span class=\"id\">TSK-2</span><span class=\"title\">OAuth middleware</span><span class=\"ds-meter\"><span class=\"bar\"></span></span></div><div class=\"ds-row unfocused\"><span class=\"tab\"> </span><span class=\"mark\">!</span><span class=\"id\">TSK-4</span><span class=\"title\">FTS search</span></div>",
+      "css": ".ds-row { display:flex; white-space:pre; background:ansi237; font-weight:700; } .ds-row .tab { color:ansi214; } .ds-row .mark { width:1ch; color:ansi43; } .ds-row .id { color:ansi245; padding-right:2ch; } .ds-row.unfocused { background:none; font-weight:400; text-decoration:underline; }"
+    },
+    {
+      "name": "Idle meter",
       "kind": "custom",
-      "refersTo": "tree-row-selected",
-      "description": "Inspector masthead and sections: fixed label column, one hairline, uppercase section labels.",
-      "html": "<div class=\"ds-card\"><div class=\"row\"><span class=\"label\">STATUS</span><span>in_progress</span></div><div class=\"row\"><span class=\"label\">CLAIM</span><span>agent-a · omp</span></div></div>",
-      "css": ".ds-card .label { display:inline-block; width:8ch; color:ansi244; text-transform:uppercase; } .ds-card .row { white-space:pre; } .ds-card .rule { color:ansi238; }"
+      "refersTo": "inset-grey",
+      "description": "Ten cells at 100+ columns, eight at 88-99: an inset track with a bar per open claim whose length is time since that claim last moved. Its scale lives in the card's top edge as IDLE 0 · longest.",
+      "html": "<span class=\"ds-meter\"><span class=\"bar\"></span><span class=\"bar held\"></span><span class=\"track\"></span></span>",
+      "css": ".ds-meter { display:inline-grid; grid-auto-flow:column; width:10ch; background:ansi236; } .ds-meter .bar { color:ansi43; } .ds-meter .bar.held { color:ansi203; } .ds-meter .track { background:ansi236; }"
+    },
+    {
+      "name": "Case-file card",
+      "kind": "custom",
+      "refersTo": "muted-grey",
+      "description": "The inspector: a stamp row, the claim and window masthead with its self-reported marker, one hairline, then numbered-less sections in a fixed label column.",
+      "html": "<div class=\"ds-card\"><div class=\"stamps\"><span class=\"ds-chip motion\">IN PROGRESS</span><span class=\"ds-chip accent\">PARTIAL 60%</span></div><div class=\"row\"><span class=\"label\">CLAIM</span><span>agent-a · omp · deepseek-v4.1-flash</span></div><div class=\"row\"><span class=\"note\">[SELF-REPORTED]</span></div><div class=\"row\"><span class=\"label\">WINDOW</span><span>claimed 42m ago · moved 6m ago</span></div><hr><div class=\"section\">PATH SCOPES</div><div class=\"item\">src/auth/**</div></div>",
+      "css": ".ds-card .label { display:inline-block; width:8ch; color:ansi245; text-transform:uppercase; } .ds-card .note, .ds-card .section { color:ansi245; } .ds-card .item { padding-left:2ch; } .ds-card hr { border:0; border-top:1px solid ansi238; }"
+    },
+    {
+      "name": "Task editor",
+      "kind": "custom",
+      "refersTo": "inset-grey",
+      "description": "The form inside the inspector card: eight-cell labels, the focused value in an inset well with an amber caret, errors first in coral. The tree card stays visible.",
+      "html": "<div class=\"ds-card focused\"><div class=\"name\">NEW TASK</div><div class=\"row\"><span class=\"label\">TITLE</span><span class=\"well\">Draft task<span class=\"caret\"> </span></span></div><div class=\"row\"><span class=\"label\">SCOPES</span><span>src/auth/**</span></div></div>",
+      "css": ".ds-card .label { display:inline-block; width:8ch; color:ansi245; text-transform:uppercase; } .ds-card .well { display:inline-block; width:calc(100% - 10ch); background:ansi236; } .ds-card .caret { background:ansi214; color:ansi235; }"
+    },
+    {
+      "name": "Scope sheet",
+      "kind": "custom",
+      "refersTo": "inset-grey",
+      "description": "A nested card named SCOPES under the field: an inset filter row, at most five checked option rows, a typed-scope add row, and position/total in its edge. Below sixteen content rows it flattens to an inset so every field and the status report stay visible at the 60x12 floor.",
+      "html": "<div class=\"ds-card focused ds-sheet\"><div class=\"name\">SCOPES</div><div class=\"filter\">FILTER  auth<span class=\"caret\"> </span></div><div class=\"row\">[x] src/auth/**</div><div class=\"row\">[ ] tests/auth_test.go</div><div class=\"row\">add \"auth\"</div></div>",
+      "css": ".ds-sheet { border:3px double ansi214; } .ds-sheet .filter { background:ansi236; } .ds-sheet .row.selected { background:ansi237; } .ds-sheet .caret { background:ansi214; color:ansi235; }"
+    },
+    {
+      "name": "Status picker",
+      "kind": "custom",
+      "refersTo": "selection-grey",
+      "description": "The allowed transitions for the selected task, then a summary field. The chosen transition is a filled row carrying the tab; the terminal warning stays in coral, and below ten content rows the spacer rows drop so warning and summary still fit at 60x12.",
+      "html": "<div class=\"ds-card focused\"><div class=\"name\">STATUS TSK-2</div><div class=\"row\"><span class=\"label\">CURRENT</span><span class=\"ds-chip motion\">IN PROGRESS</span></div><div class=\"section\">MOVE TO</div><div class=\"row selected\"><span class=\"tab\">▌</span>  awaiting_review</div><div class=\"row\">  blocked</div></div>",
+      "css": ".ds-card .row.selected { background:ansi237; font-weight:700; } .ds-card .row.selected .tab { color:ansi214; } .ds-card .label { display:inline-block; width:8ch; color:ansi245; }"
+    },
+    {
+      "name": "Record drawer",
+      "kind": "custom",
+      "refersTo": "selection-grey",
+      "description": "Decisions or questions in the inspector card: stamped record rows, one hairline, then the selected record's detail; both halves scroll independently.",
+      "html": "<div class=\"ds-card focused\"><div class=\"name\">DECISIONS</div><div class=\"row selected\"><span class=\"tab\">▌</span>DEC-1   <span class=\"ds-chip muted\">ACCEPTED</span>   Use WAL mode</div><div class=\"row\">DEC-2   <span class=\"ds-chip accent\">PROPOSED</span>   Adopt relative path scopes</div><hr><div class=\"title\">DEC-1  Use WAL mode</div><div class=\"row\"><span class=\"label\">STATUS</span><span>accepted</span></div></div>",
+      "css": ".ds-card .row.selected { background:ansi237; font-weight:700; } .ds-card .title { font-weight:700; } .ds-card hr { border:0; border-top:1px solid ansi238; } .ds-chip { padding:0 1ch; font-weight:700; } .ds-chip.muted { background:ansi236; color:ansi245; } .ds-chip.accent { background:ansi214; color:ansi235; }"
+    },
+    {
+      "name": "Search line",
+      "kind": "nav",
+      "refersTo": "inset-grey",
+      "description": "The tree card's first content row on the inset ground: / in amber, the query, and an amber caret; matching IDs and titles stay with their ancestors and Enter applies while Esc clears.",
+      "html": "<div class=\"ds-search\"><span class=\"slash\">/</span>route<span class=\"caret\"> </span></div>",
+      "css": ".ds-search { background:ansi236; display:block; } .ds-search .slash { color:ansi214; font-weight:700; } .ds-search .caret { background:ansi214; color:ansi235; }"
+    },
+    {
+      "name": "Footer",
+      "kind": "nav",
+      "refersTo": "muted-grey",
+      "description": "Plain ground, no band: keycaps in amber bold, descriptions muted, joined by two spaces, dropped from the end to fit, and clickable at the same cells.",
+      "html": "<div class=\"ds-footer\"><span class=\"key\">q</span><span class=\"desc\">quit</span><span class=\"key\">tab</span><span class=\"desc\">pane</span><span class=\"key\">a</span><span class=\"desc\">new</span></div>",
+      "css": ".ds-footer { display:flex; gap:2ch; padding-left:1ch; } .ds-footer .key { color:ansi214; font-weight:700; } .ds-footer .desc { color:ansi245; margin-left:1ch; }"
     }
   ]
 }

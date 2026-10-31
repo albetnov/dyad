@@ -32,11 +32,11 @@ One local ledger addressed two ways: a structured MCP/CLI tool surface for agent
 ## Capabilities and Constraints
 
 - Go; Bubble Tea v2, Lipgloss v2, Bubbles v2. SQLite through GORM; single connection; all I/O off the `Update` loop.
-- The TUI shell is read-only today: task tree, inspector, footer hints, mouse, spinner, too-small frame. Task editing, ADR/question drawers, and search are future milestones (P1.8, P1.9).
+- The TUI shell edits the ledger: task tree, case-file inspector, task create/edit forms with searchable parent and scope pickers, status picker, claim action, decision and question drawers, live tree search, footer hints, mouse, spinner, too-small frame. Writes run in `tea.Cmd` through the feature services; global FTS search across projects remains P1.9.
 - Constraints: minimum 60x12; mouse capture on by default with `DYAD_NO_MOUSE=1` off-switch; `NO_COLOR` must keep meaning without color; animation is disabled by `DYAD_NO_MOTION=1`; keyboard reaches every action the mouse reaches.
 - Entry point decided: bare `dyad` opens the TUI when stdout is a TTY; `dyad --help` and every CLI subcommand keep working.
-- Design scope decided: establish the visual world for the read-only shell and the screen/component grammar future screens inherit, without implementing editing.
-- Open decisions: exact set of future screens beyond the inspector (task editing, ADR drawer, question drawer, search, releases, attachments) and whether attachments appear in-shell.
+- Design scope decided: the docket-desk world — case-file cards, stamp chips, one idle meter, one painted header bar — covers the base shell and the editing grammar (inspector forms, scope sheet, status picker, record drawers, search strip) that future screens inherit.
+- Open decisions: releases, attachments, and global FTS screens; whether decision lifecycle changes belong in the shell; whether attachments appear in-shell.
 - Platform decided: terminal only. No web or mobile surface is planned.
 
 ## Brand Commitments
@@ -47,7 +47,7 @@ One local ledger addressed two ways: a structured MCP/CLI tool surface for agent
 
 ## Evidence on Hand
 
-- Working shell and fixture data in `internal/tui` (goldens at 80x24, 60x24, 50x10); `internal/tui/testdata/*.golden` are the only rendered artifacts.
+- Working shell, editing flows, and fixture data in `internal/tui` (goldens at 120x30, 90x24, 80x24, 60x24, and 50x10, including form, drawer, and search frames); `internal/tui/testdata/*.golden` are the only rendered artifacts.
 - Product prose in `README.md`, `agent_native_project_tracker_specification.md`, `AGENTS.md`.
 - Real ledger state lives outside the repository in the user's XDG database.
 - No logo, imagery, brand assets, customers, benchmarks, or press. Future work must not fabricate them.
@@ -57,7 +57,7 @@ One local ledger addressed two ways: a structured MCP/CLI tool surface for agent
 1. The ledger is the source of truth; claims are hints, never authority.
 2. Local-first and repository-clean: every feature works offline, in XDG, with no repo files.
 3. Agents get machine contracts; humans get legible state. Same data, different surfaces.
-4. Read-only trust first: state changes stay explicit and deliberate until the model earns more.
+4. Explicit writes: every mutation is deliberate, submitted from a form or a single action, and validated by the same services as the CLI and MCP; claims are self-reported hints, never authority.
 5. Every screen answers "what should I do next" before it answers "what exists".
 
 ## Accessibility & Inclusion

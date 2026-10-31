@@ -407,10 +407,12 @@ func (a *App) runTUI(ctx context.Context) error {
 		os.Unsetenv("NO_COLOR")
 		defer func() { _ = os.Setenv("NO_COLOR", previous) }()
 	}
-	return tui.Run(ctx, loader, a.out, tui.Options{
+	agent := task.AgentInfo{Label: os.Getenv("USER"), Harness: "dyad tui"}
+	return tui.Run(ctx, tui.Backend{Loader: loader, Editor: loader, Catalog: loader}, a.out, tui.Options{
 		Color:  color,
 		Mouse:  os.Getenv("DYAD_NO_MOUSE") == "",
 		Motion: os.Getenv("DYAD_NO_MOTION") == "",
+		Agent:  agent,
 	})
 }
 
@@ -427,8 +429,8 @@ func tuiColorEnabled(getenv func(string) string) bool {
 	return getenv("NO_COLOR") == ""
 }
 
-// tuiLoader adapts Dyad's feature services to the dashboard's read-only data
-// needs over a single database connection.
+// tuiLoader adapts Dyad's feature services to the dashboard's data and
+// mutation needs over a single database connection.
 type tuiLoader struct {
 	current   project.Project
 	tasks     *task.Service
@@ -448,6 +450,36 @@ func (l tuiLoader) Load(ctx context.Context) (project.Project, []task.Task, erro
 // Detail returns the execution bundle already rendered by bundle.Build.
 func (l tuiLoader) Detail(ctx context.Context, taskID core.TaskID) (bundle.Bundle, error) {
 	return bundle.Build(ctx, taskID, l.tasks, l.decisions, l.questions)
+}
+
+// Decisions lists every decision in the current project for the ADR drawer.
+func (l tuiLoader) Decisions(ctx context.Context) ([]decision.Decision, error) {
+	return l.decisions.List(ctx, decision.ListInput{ProjectID: l.current.ID})
+}
+
+// Questions lists every question in the current project for its drawer.
+func (l tuiLoader) Questions(ctx context.Context) ([]question.Question, error) {
+	return l.questions.List(ctx, question.ListInput{ProjectID: l.current.ID})
+}
+
+// AddTask creates a task from the TUI form.
+func (l tuiLoader) AddTask(ctx context.Context, input task.AddInput) (task.Task, error) {
+	return l.tasks.Add(ctx, input)
+}
+
+// UpdateTaskInfo applies edited task metadata from the TUI form.
+func (l tuiLoader) UpdateTaskInfo(ctx context.Context, input task.UpdateInfoInput) (task.Task, error) {
+	return l.tasks.UpdateInfo(ctx, input)
+}
+
+// UpdateTaskStatus applies the TUI status picker.
+func (l tuiLoader) UpdateTaskStatus(ctx context.Context, input task.UpdateStatusInput) (task.Task, error) {
+	return l.tasks.UpdateStatus(ctx, input)
+}
+
+// ClaimTask records the TUI's self-reported claim metadata.
+func (l tuiLoader) ClaimTask(ctx context.Context, input task.ClaimInput) (task.Task, error) {
+	return l.tasks.Claim(ctx, input)
 }
 
 func (a *App) openDB(ctx context.Context) (*sqlite.DB, error) {

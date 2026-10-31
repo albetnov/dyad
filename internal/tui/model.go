@@ -10,7 +10,9 @@ import (
 
 	"github.com/albetnov/dyad/internal/bundle"
 	"github.com/albetnov/dyad/internal/core"
+	"github.com/albetnov/dyad/internal/decision"
 	"github.com/albetnov/dyad/internal/project"
+	"github.com/albetnov/dyad/internal/question"
 	"github.com/albetnov/dyad/internal/task"
 )
 
@@ -32,11 +34,11 @@ const (
 	// narrowWidth is the width below which the panes collapse to one.
 	narrowWidth = 80
 
-	// railMinWidth is the width at which the claim rail earns its cells, and
-	// railCells is how many it takes.
+	// railMinWidth is the width at which the idle meter earns its cells,
+	// railCells is its full width, and railNarrow is its reduced width.
 	railMinWidth = 88
-	railCells    = 16
-	railNarrow   = 10
+	railCells    = 10
+	railNarrow   = 8
 	railFloor    = 15 * time.Minute
 
 	// tickInterval is the animation frame interval.
@@ -73,6 +75,8 @@ type idleSpan struct {
 type Model struct {
 	ctx     context.Context
 	loader  Loader
+	editor  Editor
+	catalog Catalog
 	options Options
 	keys    KeyMap
 	styles  Styles
@@ -95,6 +99,24 @@ type Model struct {
 	detail          bundle.Bundle
 	detailErr       error
 	inspectorOffset int
+	actionErr       string
+
+	form formState
+
+	drawer         drawerKind
+	decisions      []decision.Decision
+	questions      []question.Question
+	drawerIndex    int
+	drawerOffset   int
+	drawerDetail   int
+	recordsLoaded  bool
+	recordsLoading bool
+	recordsErr     error
+
+	query         string
+	searchEditing bool
+
+	pendingSelect core.TaskID
 
 	focus   Focus
 	loaded  bool
@@ -108,14 +130,22 @@ type Model struct {
 
 // New builds the root model. The caller sends it to tea.NewProgram or drives
 // Update directly in tests.
-func New(ctx context.Context, loader Loader, options Options) Model {
+func New(ctx context.Context, backend Backend, options Options) Model {
 	now := options.Now
 	if now == nil {
 		now = time.Now
 	}
+	if options.Agent.Label == "" {
+		options.Agent.Label = "human"
+	}
+	if options.Agent.Harness == "" {
+		options.Agent.Harness = "dyad"
+	}
 	return Model{
 		ctx:        ctx,
-		loader:     loader,
+		loader:     backend.Loader,
+		editor:     backend.Editor,
+		catalog:    backend.Catalog,
 		options:    options,
 		keys:       defaultKeyMap(),
 		styles:     newStyles(options.Color, false),
@@ -158,6 +188,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.inspectorOffset = 0
 		m.scrollTarget = 0
 		return m, nil
+	case recordsMsg:
+		m.applyRecords(msg)
+		return m, nil
+	case mutationMsg:
+		cmd := m.applyMutation(msg)
+		return m, cmd
+	case tea.PasteMsg:
+		cmd := m.handlePaste(msg)
+		return m, cmd
 	case tea.MouseClickMsg:
 		return m.handleMouseClick(msg)
 	case tea.MouseWheelMsg:
@@ -195,13 +234,14 @@ func (m *Model) applyLoaded(msg loadedMsg) tea.Cmd {
 	m.loadErr = nil
 	m.project = msg.project
 	m.tasks = msg.tasks
-	m.rows = flattenTasks(m.tasks, m.collapsed)
-	m.selected = selectRow(m.rows, m.selectedID, m.selected)
-	if m.selected >= 0 {
-		m.selectedID = m.rows[m.selected].Task.ID
-	} else {
-		m.selectedID = 0
+	if m.pendingSelect.Valid() {
+		m.selectedID = m.pendingSelect
+		m.expandAncestors(msg.tasks, m.pendingSelect)
+		m.pendingSelect = 0
+		m.query = ""
+		m.searchEditing = false
 	}
+	m.rebuildRows()
 	m.relayout()
 	return m.detailCmd()
 }
@@ -257,6 +297,17 @@ func (m *Model) handleTick() tea.Cmd {
 }
 
 func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	// Ctrl+C always quits, even while a text field owns the keyboard.
+	if msg.Code == 'c' && msg.Mod.Contains(tea.ModCtrl) {
+		return m, tea.Quit
+	}
+	if m.searchEditing {
+		return m, m.handleSearchKey(msg)
+	}
+	if m.form.kind != formNone {
+		return m, m.handleFormKey(msg)
+	}
+
 	switch {
 	case key.Matches(msg, m.keys.Quit):
 		cmd := m.applyAction(actionQuit)
@@ -268,9 +319,57 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		cmd := m.applyAction(actionPane)
 		return m, cmd
 	case key.Matches(msg, m.keys.Back):
-		if m.narrow() && m.focus == FocusInspector {
+		var cmd tea.Cmd
+		switch {
+		case m.drawer != drawerNone:
+			m.closeDrawer()
 			m.focus = FocusTree
 			m.relayout()
+		case m.query != "" && m.focus == FocusTree:
+			before := m.selectedID
+			m.clearSearch()
+			if m.selectedID != before {
+				cmd = m.detailCmd()
+			}
+		case m.narrow() && m.focus == FocusInspector:
+			m.focus = FocusTree
+			m.relayout()
+		}
+		return m, cmd
+	}
+
+	switch {
+	case key.Matches(msg, m.keys.New):
+		return m, m.openNewForm()
+	case key.Matches(msg, m.keys.Edit):
+		return m, m.openEditForm()
+	case key.Matches(msg, m.keys.Status):
+		return m, m.openStatusForm()
+	case key.Matches(msg, m.keys.Claim):
+		return m, m.claimCmd()
+	case key.Matches(msg, m.keys.Decisions):
+		return m, m.openDrawer(drawerDecisions)
+	case key.Matches(msg, m.keys.Questions):
+		return m, m.openDrawer(drawerQuestions)
+	case key.Matches(msg, m.keys.Search):
+		m.startSearch()
+		return m, nil
+	}
+
+	if m.drawer != drawerNone && m.focus == FocusInspector {
+		switch {
+		case key.Matches(msg, m.keys.Up):
+			m.moveDrawer(-1)
+		case key.Matches(msg, m.keys.Down):
+			m.moveDrawer(1)
+		case key.Matches(msg, m.keys.PageUp):
+			m.scrollDrawerDetail(-3)
+		case key.Matches(msg, m.keys.PageDown):
+			m.scrollDrawerDetail(3)
+		case key.Matches(msg, m.keys.Top):
+			m.moveDrawerTo(0)
+		case key.Matches(msg, m.keys.Bottom):
+			m.moveDrawerTo(m.drawerLen() - 1)
 		}
 		return m, nil
 	}
@@ -351,6 +450,7 @@ func (m *Model) selectIndex(index int) bool {
 	if changed {
 		m.inspectorOffset = 0
 		m.scrollTarget = 0
+		m.actionErr = ""
 	}
 	m.ensureTreeVisible()
 	return changed
@@ -416,12 +516,43 @@ func (m *Model) unfold() tea.Cmd {
 // reflatten rebuilds the visible rows after a tree mutation, keeping the
 // selected task when it is still visible.
 func (m *Model) reflatten() {
-	m.rows = flattenTasks(m.tasks, m.collapsed)
+	m.rebuildRows()
+}
+
+// rebuildRows applies the active search filter and rebuilds the visible tree
+// while keeping the selected task when it is still visible.
+func (m *Model) rebuildRows() {
+	visible := m.tasks
+	collapsed := m.collapsed
+	if m.query != "" {
+		visible = filterTasks(m.tasks, m.query)
+		collapsed = nil
+	}
+	m.rows = flattenTasks(visible, collapsed)
 	m.selected = selectRow(m.rows, m.selectedID, m.selected)
 	if m.selected >= 0 {
 		m.selectedID = m.rows[m.selected].Task.ID
+	} else {
+		m.selectedID = 0
 	}
 	m.ensureTreeVisible()
+}
+
+// expandAncestors removes collapse markers on the path to id so a newly
+// created or re-parented task is visible.
+func (m *Model) expandAncestors(tasks []task.Task, id core.TaskID) {
+	byID := make(map[core.TaskID]task.Task, len(tasks))
+	for _, t := range tasks {
+		byID[t.ID] = t
+	}
+	for range tasks {
+		t, ok := byID[id]
+		if !ok || t.ParentID == nil {
+			return
+		}
+		delete(m.collapsed, *t.ParentID)
+		id = *t.ParentID
+	}
 }
 
 func (m *Model) scrollInspector(delta int) {
@@ -433,10 +564,10 @@ func (m *Model) scrollInspector(delta int) {
 
 func (m *Model) relayout() {
 	m.paneRows = max(1, m.height-4)
-	if m.railWidth() > 0 {
-		m.treeWidth = clamp(m.width*45/100, 44, 64)
+	if m.narrow() {
+		m.treeWidth = m.width
 	} else {
-		m.treeWidth = clamp(m.width*2/5, 28, 40)
+		m.treeWidth = clamp(m.width*40/100, 30, 50)
 	}
 	m.ensureTreeVisible()
 	m.inspectorOffset = clamp(m.inspectorOffset, 0, m.maxInspectorOffset())
@@ -451,11 +582,30 @@ func (m Model) tooSmall() bool {
 	return m.width < minWidth || m.height < minHeight
 }
 
-func (m Model) inspectorWidth() int {
-	return m.width - m.treeWidth - 2
+// bodyHeight is the row budget of the card deck between the header bar and the
+// footer hints.
+func (m Model) bodyHeight() int {
+	return m.paneRows + 2
 }
 
-// railWidth is the claim rail's share of the tree pane; it disappears before
+func (m Model) inspectorWidth() int {
+	if m.narrow() {
+		return m.width
+	}
+	return m.width - m.treeWidth - 1
+}
+
+// treeContentWidth is the text area inside the tree card.
+func (m Model) treeContentWidth() int {
+	return max(1, m.treeWidth-4)
+}
+
+// inspectorContentWidth is the text area inside the inspector card.
+func (m Model) inspectorContentWidth() int {
+	return max(1, m.inspectorWidth()-4)
+}
+
+// railWidth is the idle meter's share of the tree card; it disappears before
 // titles lose their room, and when no open claim is waiting.
 func (m Model) railWidth() int {
 	if m.narrow() || m.width < railMinWidth || len(m.idleSpans()) == 0 {
@@ -468,19 +618,27 @@ func (m Model) railWidth() int {
 }
 
 func (m Model) maxInspectorOffset() int {
-	return max(0, len(m.inspectorContent(m.inspectorWidth()))-m.inspectorRows())
+	return max(0, len(m.inspectorContent(m.inspectorContentWidth()))-m.inspectorRows())
 }
 
-// inspectorRows is the number of scrollable inspector lines; the record
-// heading stays pinned above them.
+// inspectorRows is the number of inspector content lines the card shows; the
+// card's top edge carries the record, so no row is pinned inside it.
 func (m Model) inspectorRows() int {
-	return max(1, m.paneRows-1)
+	return max(1, m.paneRows)
 }
 
-// treeRows is the number of task rows the tree pane can show below its scale
-// header.
+// treeRows is the number of task rows the tree card can show below its search
+// strip, when one is present.
 func (m Model) treeRows() int {
-	return max(1, m.paneRows-1)
+	return max(1, m.paneRows-m.treeStripRows())
+}
+
+// treeStripRows is the number of task rows the search strip takes.
+func (m Model) treeStripRows() int {
+	if m.searchEditing || m.query != "" {
+		return 1
+	}
+	return 0
 }
 
 func (m *Model) ensureTreeVisible() {
@@ -601,9 +759,12 @@ func (m *Model) applyAction(a action) tea.Cmd {
 		return nil
 	case actionRefresh:
 		m.refreshing = true
-		load := m.loadCmd()
-		tickCmd := m.startTicks()
-		return tea.Batch(load, tickCmd)
+		commands := []tea.Cmd{m.loadCmd(), m.startTicks()}
+		if m.drawer != drawerNone && m.catalog != nil {
+			m.recordsLoading = true
+			commands = append(commands, m.recordsCmd())
+		}
+		return tea.Batch(commands...)
 	default:
 		return nil
 	}

@@ -2,6 +2,8 @@ package tui
 
 import (
 	"context"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,23 +25,38 @@ func fixedNow() time.Time {
 	return baseTime.Add(42 * time.Minute)
 }
 
-// fakeLoader serves the fixture.
+// fakeLoader serves the fixture and records mutations for assertions.
 type fakeLoader struct {
+	mu sync.Mutex
+
 	project   project.Project
 	tasks     []task.Task
 	details   map[core.TaskID]bundle.Bundle
+	decisions []decision.Decision
+	questions []question.Question
 	loadErr   error
 	detailErr error
+
+	added         []task.AddInput
+	infoUpdates   []task.UpdateInfoInput
+	statusUpdates []task.UpdateStatusInput
+	claims        []task.ClaimInput
 }
 
 func (f *fakeLoader) Load(context.Context) (project.Project, []task.Task, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
 	if f.loadErr != nil {
 		return project.Project{}, nil, f.loadErr
 	}
-	return f.project, f.tasks, nil
+	return f.project, slices.Clone(f.tasks), nil
 }
 
 func (f *fakeLoader) Detail(_ context.Context, id core.TaskID) (bundle.Bundle, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
 	if f.detailErr != nil {
 		return bundle.Bundle{}, f.detailErr
 	}
@@ -47,6 +64,127 @@ func (f *fakeLoader) Detail(_ context.Context, id core.TaskID) (bundle.Bundle, e
 		return detail, nil
 	}
 	return bundle.Bundle{Task: task.Task{ID: id, ProjectID: 1, Title: "Task " + id.String()}}, nil
+}
+
+func (f *fakeLoader) Decisions(context.Context) ([]decision.Decision, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.decisions, nil
+}
+
+func (f *fakeLoader) Questions(context.Context) ([]question.Question, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.questions, nil
+}
+
+func (f *fakeLoader) AddTask(_ context.Context, input task.AddInput) (task.Task, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.added = append(f.added, input)
+	next := core.TaskID(1)
+	for _, existing := range f.tasks {
+		next = max(next, existing.ID+1)
+	}
+	created := task.Task{
+		ID:                 next,
+		ProjectID:          input.ProjectID,
+		ParentID:           input.ParentID,
+		Title:              input.Title,
+		Description:        input.Description,
+		PathScopes:         input.PathScopes,
+		AcceptanceCriteria: input.AcceptanceCriteria,
+		Status:             task.StatusUnassigned,
+		CreatedAt:          baseTime,
+		UpdatedAt:          baseTime,
+	}
+	f.tasks = append(f.tasks, created)
+	return created, nil
+}
+
+func (f *fakeLoader) UpdateTaskInfo(_ context.Context, input task.UpdateInfoInput) (task.Task, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.infoUpdates = append(f.infoUpdates, input)
+	for i, existing := range f.tasks {
+		if existing.ID != input.TaskID {
+			continue
+		}
+		if input.Title != nil {
+			existing.Title = *input.Title
+		}
+		if input.Description != nil {
+			existing.Description = *input.Description
+		}
+		if input.PathScopes != nil {
+			existing.PathScopes = *input.PathScopes
+		}
+		if input.AcceptanceCriteria != nil {
+			existing.AcceptanceCriteria = *input.AcceptanceCriteria
+		}
+		if input.ClearParent {
+			existing.ParentID = nil
+		}
+		if input.ParentID != nil {
+			parent := *input.ParentID
+			existing.ParentID = &parent
+		}
+		f.tasks[i] = existing
+		return existing, nil
+	}
+	return task.Task{}, core.ErrNotFound
+}
+
+func (f *fakeLoader) UpdateTaskStatus(_ context.Context, input task.UpdateStatusInput) (task.Task, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.statusUpdates = append(f.statusUpdates, input)
+	for i, existing := range f.tasks {
+		if existing.ID != input.TaskID {
+			continue
+		}
+		if !task.CanTransition(existing.Status, input.Status) {
+			return task.Task{}, core.ErrInvalidTransition
+		}
+		existing.Status = input.Status
+		f.tasks[i] = existing
+		return existing, nil
+	}
+	return task.Task{}, core.ErrNotFound
+}
+
+func (f *fakeLoader) ClaimTask(_ context.Context, input task.ClaimInput) (task.Task, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.claims = append(f.claims, input)
+	for i, existing := range f.tasks {
+		if existing.ID != input.TaskID {
+			continue
+		}
+		if task.IsTerminal(existing.Status) {
+			return task.Task{}, core.ErrConflict
+		}
+		label := input.Agent.Label
+		harness := input.Agent.Harness
+		model := input.Agent.Model
+		claimedAt := baseTime
+		existing.ClaimedBy = &label
+		existing.ClaimedByHarness = &harness
+		existing.ClaimedByModel = &model
+		existing.ClaimedAt = &claimedAt
+		if existing.Status == task.StatusUnassigned {
+			existing.Status = task.StatusInProgress
+		}
+		f.tasks[i] = existing
+		return existing, nil
+	}
+	return task.Task{}, core.ErrNotFound
 }
 
 func fixtureProject() project.Project {
@@ -96,31 +234,75 @@ func fixtureTasks() []task.Task {
 	}
 }
 
+func fixtureDecisions() []decision.Decision {
+	return []decision.Decision{
+		{
+			ID: 1, ProjectID: 1, Title: "Use WAL mode", Status: decision.StatusAccepted,
+			Context:  "Concurrent readers must not block the ledger writer.",
+			Decision: "Enable WAL through the DSN and keep one connection.",
+			OptionsConsidered: []string{
+				"Default rollback journal",
+				"WAL with a single process connection",
+			},
+			Consequences: "Readers see consistent snapshots; files need checkpointing.",
+			PathScopes:   []string{"internal/store/**"},
+		},
+		{
+			ID: 2, ProjectID: 1, Title: "Adopt relative path scopes", Status: decision.StatusProposed,
+			Context:  "Scope matching depends on a stable base.",
+			Decision: "Store scopes relative to the project root.",
+		},
+		{
+			ID: 3, ProjectID: 1, Title: "Defer refresh token rotation", Status: decision.StatusAccepted,
+			Context:  "Redis is unavailable in the runtime container.",
+			Decision: "Ship rotation in v1.1.",
+		},
+	}
+}
+
+func fixtureQuestions() []question.Question {
+	return []question.Question{
+		{
+			ID: 1, ProjectID: 1, Question: "Should claims expire?", Priority: question.PriorityHigh,
+			Status:  question.StatusOpen,
+			Context: "Stale claims may hide abandoned work.",
+		},
+		{
+			ID: 2, ProjectID: 1, Question: "Which cookie flags?", Priority: question.PriorityMedium,
+			Status:  question.StatusOpen,
+			Context: "Security review needs an answer.",
+		},
+	}
+}
+
 func fixtureDetail() map[core.TaskID]bundle.Bundle {
 	tasks := fixtureTasks()
+	decisions := fixtureDecisions()
+	questions := fixtureQuestions()
 	return map[core.TaskID]bundle.Bundle{
 		2: {
-			Task: tasks[1],
-			Decisions: []decision.Decision{
-				{ID: 1, ProjectID: 1, Title: "Use WAL mode", Status: decision.StatusAccepted},
-				{ID: 3, ProjectID: 1, Title: "Defer refresh token rotation", Status: decision.StatusAccepted},
-			},
-			Questions: []question.Question{
-				{ID: 1, ProjectID: 1, Question: "Should claims expire?", Priority: question.PriorityHigh},
-				{ID: 2, ProjectID: 1, Question: "Which cookie flags?", Priority: question.PriorityMedium},
-			},
+			Task:      tasks[1],
+			Decisions: []decision.Decision{decisions[0], decisions[2]},
+			Questions: questions,
 		},
 	}
 }
 
 func newFakeLoader() *fakeLoader {
-	return &fakeLoader{project: fixtureProject(), tasks: fixtureTasks(), details: fixtureDetail()}
+	return &fakeLoader{
+		project:   fixtureProject(),
+		tasks:     fixtureTasks(),
+		details:   fixtureDetail(),
+		decisions: fixtureDecisions(),
+		questions: fixtureQuestions(),
+	}
 }
 
 func newTestModel(t *testing.T, options Options) (Model, *fakeLoader) {
 	t.Helper()
 	loader := newFakeLoader()
-	return New(context.Background(), loader, options), loader
+	backend := Backend{Loader: loader, Editor: loader, Catalog: loader}
+	return New(context.Background(), backend, options), loader
 }
 
 // send applies one message and returns the resulting model and command.
@@ -141,6 +323,49 @@ func runCmd(t *testing.T, cmd tea.Cmd) tea.Msg {
 		t.Fatal("command is nil, want a message")
 	}
 	return cmd()
+}
+
+// runCmds executes a command, flattening tea.BatchMsg into its messages.
+func runCmds(t *testing.T, cmd tea.Cmd) []tea.Msg {
+	t.Helper()
+	if cmd == nil {
+		return nil
+	}
+	msg := cmd()
+	batch, ok := msg.(tea.BatchMsg)
+	if !ok {
+		return []tea.Msg{msg}
+	}
+	var messages []tea.Msg
+	for _, child := range batch {
+		messages = append(messages, runCmds(t, child)...)
+	}
+	return messages
+}
+
+// typeText sends each rune as a key press.
+func typeText(t *testing.T, m Model, text string) Model {
+	t.Helper()
+	for _, r := range text {
+		m, _ = send(t, m, keyPress(r))
+	}
+	return m
+}
+
+// applyMutationResult sends the mutation message and replays the refresh load.
+func applyMutationResult(t *testing.T, m Model, msg mutationMsg) Model {
+	t.Helper()
+	next, cmd := send(t, m, msg)
+	for _, result := range runCmds(t, cmd) {
+		if loaded, ok := result.(loadedMsg); ok {
+			var detailCmd tea.Cmd
+			next, detailCmd = send(t, next, loaded)
+			if detailCmd != nil {
+				next, _ = send(t, next, runCmd(t, detailCmd))
+			}
+		}
+	}
+	return next
 }
 
 func loadedMsgFor(t *testing.T, loader *fakeLoader) loadedMsg {

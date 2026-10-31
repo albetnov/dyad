@@ -1,0 +1,92 @@
+package tui
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/exp/teatest/v2"
+
+	"github.com/albetnov/dyad/internal/task"
+)
+
+// TestTeaLifecycleFlow drives the real Bubble Tea program through the editing
+// paths: create, status, claim, drawers, search, and quit.
+func TestTeaLifecycleFlow(t *testing.T) {
+	loader := newFakeLoader()
+	options := baseOptions()
+	options.Agent = task.AgentInfo{Label: "teatest", Harness: "test-harness", Model: "test-model"}
+	backend := Backend{Loader: loader, Editor: loader, Catalog: loader}
+	tm := teatest.NewTestModel(t, New(context.Background(), backend, options), teatest.WithInitialTermSize(100, 30))
+	t.Cleanup(func() { _ = tm.Quit() })
+
+	wait := func(text string) {
+		t.Helper()
+		teatest.WaitFor(t, tm.Output(), func(out []byte) bool {
+			return strings.Contains(ansi.Strip(string(out)), text)
+		}, teatest.WithDuration(3*time.Second), teatest.WithCheckInterval(20*time.Millisecond))
+	}
+
+	wait("maneku")
+
+	// Create a task through the inspector form.
+	tm.Type("a")
+	wait("NEW TASK")
+	tm.Type("teatest task")
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyTab})
+	tm.Type("oauth")
+	wait("OAuth middleware")
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	wait("TSK-6")
+
+	// Move back to TSK-2 and apply a status transition. The new task is a
+	// child of TSK-2, so the tree puts it after TSK-2's existing children.
+	for range 3 {
+		tm.Type("k")
+	}
+	tm.Type("s")
+	wait("STATUS TSK-2")
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	wait("REVIEW")
+
+	// Claim as the configured self-reported identity.
+	tm.Type("c")
+	wait("teatest · test-harness")
+
+	// Browse both drawers.
+	tm.Type("d")
+	wait("DECISIONS")
+	tm.Type("Q")
+	wait("QUESTIONS")
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEscape})
+
+	// Search the tree.
+	tm.Type("/")
+	wait("esc clear")
+	tm.Type("route")
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEscape})
+
+	tm.Type("q")
+	final := tm.FinalModel(t, teatest.WithFinalTimeout(3*time.Second))
+	if _, ok := final.(Model); !ok {
+		t.Fatalf("final model = %T, want tui.Model", final)
+	}
+
+	if len(loader.added) != 1 || loader.added[0].Title != "teatest task" {
+		t.Fatalf("AddTask calls = %+v", loader.added)
+	}
+	if loader.added[0].ParentID == nil || *loader.added[0].ParentID != 2 {
+		t.Fatalf("created parent = %v, want TSK-2", loader.added[0].ParentID)
+	}
+	if len(loader.statusUpdates) != 1 || loader.statusUpdates[0].Status != task.StatusAwaitingReview {
+		t.Fatalf("UpdateStatus calls = %+v", loader.statusUpdates)
+	}
+	if len(loader.claims) != 1 || loader.claims[0].Agent.Label != "teatest" {
+		t.Fatalf("Claim calls = %+v", loader.claims)
+	}
+}

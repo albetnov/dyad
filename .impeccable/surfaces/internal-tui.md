@@ -7,23 +7,21 @@ related_targets: []
 
 # Surface: Dyad terminal shell
 
-Scope: the read-only TUI at `internal/tui` (tree, inspector, footer, states) and the screen grammar future screens inherit.
+Scope: the TUI at `internal/tui` (tree card, inspector card, footer, states, editing) and the screen grammar future screens inherit.
 Mode: operate. Audience: a solo developer supervising several agents over SSH/tmux on a dark terminal.
 Job: see what is claimed, active, held, or partially delivered, and decide the next action without leaving the terminal.
-Constraints: 60x12 floor, `NO_COLOR`, keyboard parity for every pointer action, no state hidden behind a screen, section labels never decorative.
+Constraints: 60x12 floor, `NO_COLOR`, keyboard parity for every pointer action, no state hidden behind a screen, one painted band, no terminal background fill, claim metadata always marked self-reported.
 
 ## Direction contract
 
-THESIS: A working timetable for agent labor. Every open record shows how long it has gone without movement, on one shared delay scale. It refuses the bordered two-pane TUI with a status-glyph column: no boxes, no glyph species, nothing behind another screen.
+THESIS: The docket desk — a flat, ledged desk of case files. Every panel is a card with its name set into the top edge; the file in hand is double-ruled and amber, the rest are rounded and grey. State is a stamp, never a mood. It refuses the borderless two-pane TUI that reads as an interactive CLI: no bare greys, no unpadded panes, no colour without a job.
 
-OWN-WORLD: Signal-board palette on the terminal's own ground: tinted band of bg 235 with ink 255, content in the theme's default ink, muted 244, hairlines 238, chartreuse signal 149 for anything in motion, alert red 203 for held or moved-out work. One mono face in four steps: bold record ID, regular title, uppercase tracked section label, tabular durations.
+OWN-WORLD: Docket amber (214/130) for focus and attention, motion teal (43/30) for work in motion only, held coral (203/124) for blocked, review, errors, and urgent questions, on the terminal's own ground. Greys build the desk: header slate 235/253 (the only full-width band), inset 236/254 for wells and meter tracks, selection 237/252 for the selected row, border 238/250 for frames, muted 245/240 for IDs and labels. One mono face in four steps: card title, record title, body, uppercase label.
 
-STORY: The developer opens mid-session, reads who holds what and what needs them, sees which open claim has gone quiet longest, and trusts nothing implicitly because claim metadata is printed as `[SELF-REPORTED]`.
+STORY: The developer opens mid-session, reads who holds what and what needs them from the cards, sees which open claim has gone quiet longest on the meter, and trusts nothing implicitly because claim metadata is printed as `[SELF-REPORTED]`.
 
-FIRST VIEWPORT: Tinted board band (`Dyad maneku` … `updated 2m ago · 1 in flight · 2 held`), one hairline, a left tree whose right edge is an `IDLE` delay rail from 88 columns (state words instead at narrow widths), a right movement card whose masthead is STATUS / CLAIM / WINDOW / PARTIAL above ruled sections, and a tinted footer band of key hints. The focused pane's selection is reverse video; the unfocused pane's is underlined.
+FIRST VIEWPORT: A slate header bar (`Dyad maneku` … `updated 2m ago`, `1 in flight`, `2 held`, `5 records` as stamps), then two cards: the focused `TASKS` card double-ruled in amber, its selected row a filled bar starting at a `▌` tab, its right edge a 10-cell idle meter captioned `IDLE 0 · 20m` in the card edge; and the record's case-file card, named `TSK-2  OAuth middleware` in its top edge, opening with `IN PROGRESS` and `PARTIAL 60%` stamps above the claim and window rows; a plain footer of amber keycaps. At 60 columns the same grammar collapses to one card with right-aligned state words and no meter.
 
-FORM: Railway working timetables and the train graph; code-led; the world enters only as type, palette, density, and the delay rail. Navigation stays the shipped tree/inspector/footer.
+FORM: A clerk's docket desk and a case-file folder; code-led; the world enters only as frames, insets, stamps, type, and one measured meter. Navigation stays the shipped tree/inspector/footer.
 
-SIGNATURE: The delay rail — one bar per open claim, flush against a full-height column rule, length is time since that claim last moved, chartreuse while in motion and vermilion when held, scale labelled `IDLE 0 … longest`. Long bar, quiet task. It must encode real timestamps or it is decoration.
-
-seed: seed:e238f1fd629d862b
+SIGNATURE: The idle meter — one bar per open claim on a fixed scale, length is time since that claim last moved, teal while in motion and coral when held, scale labelled in the card's top edge. Long bar, quiet task. It must encode real timestamps or it is decoration.

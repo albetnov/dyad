@@ -2,7 +2,6 @@ package tui
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
@@ -42,7 +41,8 @@ const (
 	stateWidth = 9
 )
 
-// render assembles a full frame of exactly m.height lines.
+// render assembles a full frame of exactly m.height lines: one header bar, the
+// card deck, and one hint line.
 func (m Model) render() string {
 	if m.width == 0 {
 		return "loading..."
@@ -50,139 +50,273 @@ func (m Model) render() string {
 	if m.tooSmall() {
 		return frame(m.tooSmallLines(), m.width, m.height)
 	}
-	lines := []string{m.band(), m.ruleLine()}
+	lines := []string{m.header()}
 	lines = append(lines, m.bodyLines()...)
-	lines = append(lines, m.ruleLine(), m.footer())
+	lines = append(lines, m.footer())
 	return frame(lines, m.width, m.height)
 }
 
-// frame truncates, pads, and joins lines into exactly height rows of width
-// cells.
+// frame truncates, pads, and joins lines into exactly height rows of exactly
+// width cells.
 func frame(lines []string, width, height int) string {
 	out := make([]string, 0, height)
 	for i := range min(height, len(lines)) {
-		out = append(out, ansi.Truncate(lines[i], width, "..."))
+		out = append(out, padRight(ansi.Truncate(lines[i], width, "..."), width))
 	}
 	for len(out) < height {
-		out = append(out, "")
+		out = append(out, strings.Repeat(" ", width))
 	}
 	return strings.Join(out, "\n")
 }
 
 func (m Model) tooSmallLines() []string {
-	return []string{
+	lines := []string{
 		fmt.Sprintf("terminal too small: need %dx%d", minWidth, minHeight),
 		fmt.Sprintf("current: %dx%d", m.width, m.height),
 		"",
 		"resize the window, or press q to quit",
 	}
-}
-
-// ruleLine is a hairline that owns the width of the frame.
-func (m Model) ruleLine() string {
-	return m.styles.Rule.Render(strings.Repeat("─", m.width))
-}
-
-// band is the signal-board header: identity on the left, live state on the
-// right, and a fixed dark slab whatever the terminal ground. Trailing state
-// segments drop before the band loses its gap.
-func (m Model) band() string {
-	left := m.styles.Band.Render("Dyad")
-	if m.project.ID.Valid() {
-		left += m.styles.BandMuted.Render("  " + m.project.Name)
-	}
-
-	segments := m.bandSegments()
-	for {
-		right := strings.Join(segments, m.styles.BandMuted.Render("  \u00b7  "))
-		padding := m.width - lipgloss.Width(left) - lipgloss.Width(right)
-		if len(segments) == 0 || padding >= 2 {
-			if right == "" || padding < 2 {
-				truncated := ansi.Truncate(left, m.width, "...")
-				return m.fillBand(truncated, m.width-lipgloss.Width(truncated))
-			}
-			return left + m.styles.Band.Render(strings.Repeat(" ", padding)) + right
+	out := make([]string, 0, len(lines))
+	for _, line := range lines {
+		if line == "" {
+			out = append(out, "")
+			continue
 		}
-		segments = segments[:len(segments)-1]
+		pad := max(0, (m.width-lipgloss.Width(line))/2)
+		out = append(out, strings.Repeat(" ", pad)+line)
+	}
+	return out
+}
+
+// header is the docket desk's one painted bar: identity on the left, live state
+// as stamps on the right. Trailing stamps drop before the bar loses its gap.
+func (m Model) header() string {
+	if m.width <= 0 {
+		return ""
+	}
+	left := m.styles.Header.Render(" ") + m.styles.HeaderName.Render("Dyad")
+	if m.project.ID.Valid() {
+		left += m.styles.Header.Render("  ") + m.styles.HeaderInk.Render(m.project.Name)
+	}
+
+	separator := m.styles.Header.Render("  ")
+	segments := m.headerSegments()
+	for {
+		right := strings.Join(segments, separator)
+		room := m.width - lipgloss.Width(left) - lipgloss.Width(right)
+		if room >= 2 {
+			return left + m.styles.Header.Render(strings.Repeat(" ", room)) + right
+		}
+		if len(segments) > 1 {
+			segments = segments[:len(segments)-1]
+			continue
+		}
+		// The last state segment stays, truncated to what the bar can hold: a
+		// load error must not vanish just because the terminal is narrow.
+		if space := m.width - lipgloss.Width(left) - 2; space >= 4 {
+			truncated := ansi.Truncate(right, space, "...")
+			return left + separator + truncated +
+				m.styles.Header.Render(strings.Repeat(" ", max(0, space-lipgloss.Width(truncated))))
+		}
+		truncated := ansi.Truncate(left, m.width, "...")
+		return truncated + m.styles.Header.Render(strings.Repeat(" ", max(0, m.width-lipgloss.Width(truncated))))
 	}
 }
 
-// bandSegments lists the band's right-hand state, most important first.
-func (m Model) bandSegments() []string {
+// headerSegments lists the header's right-hand state, most important first.
+func (m Model) headerSegments() []string {
 	switch {
 	case m.loadErr != nil:
-		return []string{m.styles.BandDelay.Render("! " + m.loadErr.Error())}
+		return []string{chip("! "+m.loadErr.Error(), m.styles.ChipHeld).render()}
 	case !m.loaded:
-		return []string{m.styles.BandMuted.Render("loading")}
+		return []string{m.styles.HeaderMuted.Render("loading")}
 	case m.refreshing:
 		if m.options.Motion && m.spinnerFrame >= 2 {
-			return []string{m.styles.Band.Render(spinnerFrames[m.spinnerFrame%len(spinnerFrames)]) +
-				m.styles.BandMuted.Render(" loading")}
+			return []string{m.styles.HeaderInk.Render(spinnerFrames[m.spinnerFrame%len(spinnerFrames)]) +
+				m.styles.HeaderMuted.Render(" loading")}
 		}
-		return []string{m.styles.BandMuted.Render("loading")}
+		return []string{m.styles.HeaderMuted.Render("loading")}
 	}
 
-	held := m.styles.Band.Render(strconv.Itoa(m.held()))
-	if m.held() > 0 {
-		held = m.styles.BandDelay.Render(strconv.Itoa(m.held()))
-	}
-	segments := []string{}
+	segments := make([]string, 0, 5)
 	if fresh := m.freshness(); fresh != "" {
-		segments = append(segments, m.styles.BandMuted.Render(fresh))
+		segments = append(segments, m.styles.HeaderMuted.Render(fresh))
 	}
 	segments = append(segments,
-		m.styles.Band.Render(strconv.Itoa(m.inFlight()))+m.styles.BandMuted.Render(" in flight"),
-		held+m.styles.BandMuted.Render(" held"),
+		m.countChip(m.inFlight(), "in flight", m.styles.ChipMotion),
+		m.countChip(m.held(), "held", m.styles.ChipHeld),
 	)
 	if m.width >= narrowWidth {
-		segments = append(segments, m.styles.BandMuted.Render(strconv.Itoa(len(m.tasks))+" records"))
+		segments = append(segments, chip(fmt.Sprintf("%d records", len(m.tasks)), m.styles.ChipMuted).render())
 	}
 	if !m.options.Color {
-		segments = append(segments, m.styles.BandMuted.Render("mono"))
+		segments = append(segments, m.styles.HeaderMuted.Render("mono"))
 	}
 	return segments
 }
 
-// fillBand pads a rendered band segment to width with the band's own ground.
-func (m Model) fillBand(rendered string, gap int) string {
-	if gap <= 0 {
-		return rendered
-	}
-	return rendered + m.styles.Band.Render(strings.Repeat(" ", gap))
-}
-
+// bodyLines renders the card deck: two cards side by side, or the one card the
+// narrow layout can show.
 func (m Model) bodyLines() []string {
 	if m.narrow() {
-		if m.focus == FocusTree {
-			return m.treeLines(m.width, m.paneRows)
-		}
-		return m.inspectorLines(m.width, m.paneRows)
+		spec, content := m.narrowCard()
+		return m.cardLines(spec, content)
 	}
 
-	left := m.treeLines(m.treeWidth, m.paneRows)
-	right := m.inspectorLines(m.inspectorWidth(), m.paneRows)
-	lines := make([]string, 0, m.paneRows)
-	for i := range m.paneRows {
-		lines = append(lines, padRight(left[i], m.treeWidth)+"  "+right[i])
+	leftSpec, leftContent := m.treeCard()
+	rightSpec, rightContent := m.inspectorCard()
+	left := m.cardLines(leftSpec, leftContent)
+	right := m.cardLines(rightSpec, rightContent)
+	lines := make([]string, 0, m.bodyHeight())
+	for i := range len(left) {
+		lines = append(lines, padRight(left[i], leftSpec.width)+" "+right[i])
 	}
 	return lines
 }
 
-// treeLines renders the scale header and the visible task rows.
-func (m Model) treeLines(width, height int) []string {
-	lines := make([]string, 0, height)
-	lines = append(lines, m.treeHeader(width))
+// treeCard is the task file: rows on the left, the idle meter on the right.
+func (m Model) treeCard() (cardSpec, []string) {
+	spec := cardSpec{
+		title:   "TASKS",
+		focused: m.focus == FocusTree,
+		width:   m.treeWidth,
+		height:  m.bodyHeight(),
+		marker:  m.treeMarker(),
+	}
+	if m.railWidth() > 0 {
+		spec.right = "IDLE 0 \u00b7 " + formatSpan(m.railSpan())
+	}
+	return spec, m.treeLines(m.treeContentWidth(), m.paneRows)
+}
+
+// inspectorCard is the case file for the selected record, or the form or drawer
+// that has taken its place.
+func (m Model) inspectorCard() (cardSpec, []string) {
+	spec := cardSpec{
+		focused: m.focus == FocusInspector,
+		width:   m.inspectorWidth(),
+		height:  m.bodyHeight(),
+		marker:  -1,
+	}
+	width := m.inspectorContentWidth()
+	switch {
+	case m.form.kind != formNone:
+		spec.title = m.formTitle()
+		spec.marker = m.formMarker(width)
+		return spec, m.formLines(width, m.paneRows)
+	case m.drawer != drawerNone:
+		spec.title = m.drawerTitle()
+		spec.marker = m.drawerMarker()
+		if m.recordsLoaded {
+			spec.right = fmt.Sprint(m.drawerLen())
+		}
+		return spec, m.drawerLines(width, m.paneRows)
+	default:
+		selected, ok := m.selectedTask()
+		if ok {
+			spec.title = selected.ID.String() + "  " + selected.Title
+		} else {
+			spec.title = "RECORD"
+		}
+		return spec, m.inspectorLines(width, m.paneRows)
+	}
+}
+
+// narrowCard is the single card the narrow layout shows. It always follows the
+// focus, so the card on screen is the card that owns the keyboard, and it is
+// always the double-ruled one.
+func (m Model) narrowCard() (cardSpec, []string) {
+	spec, content := m.inspectorCard()
+	if m.focus == FocusTree {
+		spec, content = m.treeCard()
+	}
+	spec.width = m.width
+	spec.focused = true
+	return spec, content
+}
+
+func (m Model) formTitle() string {
+	switch m.form.kind {
+	case formNewTask:
+		return "NEW TASK"
+	case formEditTask:
+		return "EDIT " + m.form.taskID.String()
+	case formStatus:
+		return "STATUS " + m.form.taskID.String()
+	default:
+		return "RECORD"
+	}
+}
+
+func (m Model) drawerTitle() string {
+	switch m.drawer {
+	case drawerDecisions:
+		return "DECISIONS"
+	case drawerQuestions:
+		return "QUESTIONS"
+	default:
+		return "RECORD"
+	}
+}
+
+// treeMarker is the content row carrying the selected tab, or -1 when no row is
+// selected in the focused card.
+func (m Model) treeMarker() int {
+	if m.focus != FocusTree || m.selected < 0 {
+		return -1
+	}
+	row := m.treeStripRows() + m.selected - m.treeOffset
+	if row < 0 || row >= m.paneRows {
+		return -1
+	}
+	return row
+}
+
+// formMarker is the content row carrying the status picker's chosen transition.
+func (m Model) formMarker(width int) int {
+	if m.form.kind != formStatus || m.form.focus != 0 {
+		return -1
+	}
+	offset := 0
+	if m.form.err != "" {
+		offset = len(wrapText("! "+m.form.err, max(1, width)))
+	}
+	return offset + m.statusChoiceRow() + m.form.choice
+}
+
+// statusChoiceRow is the content row of the status picker's first transition.
+func (m Model) statusChoiceRow() int {
+	if m.paneRows < compactFormRows {
+		return 2
+	}
+	return 3
+}
+
+// treeLines renders the search strip and the visible task rows as card content.
+func (m Model) treeLines(width, rows int) []string {
+	lines := make([]string, 0, rows)
+	if m.treeStripRows() > 0 {
+		lines = append(lines, m.searchStrip(width))
+	}
 
 	switch {
 	case !m.loaded:
 		lines = append(lines, "loading...")
 	case m.loadErr != nil && len(m.rows) == 0:
 		lines = append(lines,
-			m.styles.Delay.Render("! "+m.loadErr.Error()),
+			m.styles.Held.Render("! "+m.loadErr.Error()),
 			"",
 			m.styles.Muted.Render("r retry"),
 		)
 	case len(m.rows) == 0:
+		if m.query != "" {
+			lines = append(lines,
+				m.styles.Muted.Render("No tasks match /"+m.query+"."),
+				"",
+				m.styles.Muted.Render("esc clears the filter"),
+			)
+			break
+		}
 		lines = append(lines,
 			"No tasks in this project.",
 			"",
@@ -195,77 +329,50 @@ func (m Model) treeLines(width, height int) []string {
 			lines = append(lines, m.treeRowLine(i, width, idWidth))
 		}
 	}
-	for len(lines) < height {
-		lines = append(lines, m.emptyTreeLine(width))
+	for len(lines) < rows {
+		lines = append(lines, "")
 	}
-	return lines[:min(len(lines), height)]
+	return lines[:min(len(lines), rows)]
 }
 
-// emptyTreeLine keeps the rail's column rule continuous below the last row.
-func (m Model) emptyTreeLine(width int) string {
-	rail := m.railWidth()
-	if rail == 0 {
-		return ""
-	}
-	textWidth := width - rail - 2
-	return strings.Repeat(" ", textWidth) + " " + m.styles.Rule.Render("\u2502") + strings.Repeat(" ", rail)
+// searchStrip is the tree card's first content row while a query is live.
+func (m Model) searchStrip(width int) string {
+	spans := []span{{text: "/", style: m.styles.Accent}}
+	spans = append(spans, m.inputSpans(m.query, len([]rune(m.query)), max(1, width-1), m.searchEditing)...)
+	return renderSpans(width, m.styles.Inset, spans...)
 }
 
-// treeHeader carries the pane label and the claim rail's scale.
-func (m Model) treeHeader(width int) string {
-	rail := m.railWidth()
-	line := m.styles.Muted.Render("TASKS")
-	if rail == 0 {
-		return line
-	}
-
-	span := m.railSpan()
-	scale := "0"
-	if label := formatSpan(span); lipgloss.Width(scale)+lipgloss.Width(label)+1 <= rail {
-		scale += strings.Repeat(" ", rail-lipgloss.Width(scale)-lipgloss.Width(label)) + label
-	} else {
-		scale = ansi.Truncate(label, rail, "")
-	}
-	hint := m.styles.Muted.Render("IDLE")
-	textWidth := width - rail - 2
-	labelWidth := lipgloss.Width("TASKS") + lipgloss.Width("IDLE")
-	gap := textWidth - labelWidth
-	if gap < 1 {
-		hint = ""
-		gap = max(0, textWidth-lipgloss.Width("TASKS"))
-	}
-	return line + strings.Repeat(" ", gap) + hint + " " + m.styles.Rule.Render("\u2502") +
-		m.styles.Muted.Render(padLeft(scale, rail))
-}
-
-// treeRowLine draws one task: state mark, indent, ID, title, state word, or
-// claim bar depending on the width.
+// treeRowLine draws one task: state mark, indent, ID, title, then the meter bar
+// or the narrow state word.
 func (m Model) treeRowLine(index, width, idWidth int) string {
 	r := m.rows[index]
 	rail := m.railWidth()
 	textWidth := width
 	if rail > 0 {
-		textWidth = width - rail - 2
+		textWidth -= rail + 2
 	}
 	if m.narrow() {
 		textWidth -= stateWidth + 2
 	}
 
-	base := strings.Repeat("  ", r.Depth) + m.stateMark(r.Task.Status) + " " +
-		fmt.Sprintf("%-*s", idWidth, r.Task.ID.String()) + "  "
-	line := base
-	if titleWidth := textWidth - lipgloss.Width(base); titleWidth >= 4 {
-		line += ansi.Truncate(r.Task.Title, titleWidth, "...")
+	base := lipgloss.NewStyle()
+	switch {
+	case index == m.selected && m.focus == FocusTree:
+		base = m.styles.SelectedRow
+	case index == m.selected:
+		base = m.styles.UnfocusedRow
 	}
-	text := padRight(strings.TrimRight(line, " "), textWidth)
 
-	if index == m.selected {
-		if m.focus == FocusTree {
-			text = m.styles.Selected.Render(text)
-		} else {
-			text = m.styles.Unfocused.Render(text)
-		}
+	indent := 2 * r.Depth
+	spans := []span{
+		{text: strings.Repeat(" ", indent), style: lipgloss.NewStyle()},
+		{text: stateMark(r.Task.Status), style: m.stateMarkStyle(r.Task.Status)},
+		{text: " " + fmt.Sprintf("%-*s", idWidth, r.Task.ID.String()) + "  ", style: m.styles.Muted},
 	}
+	if titleWidth := textWidth - indent - idWidth - 4; titleWidth >= 4 {
+		spans = append(spans, span{text: ansi.Truncate(r.Task.Title, titleWidth, "..."), style: lipgloss.NewStyle()})
+	}
+	text := renderSpans(textWidth, base, spans...)
 
 	switch {
 	case m.narrow():
@@ -273,7 +380,7 @@ func (m Model) treeRowLine(index, width, idWidth int) string {
 		if index == m.selected {
 			return text + "  " + word
 		}
-		return text + "  " + m.styles.Muted.Render(word)
+		return text + "  " + m.stateWordStyle(r.Task.Status).Render(word)
 	case rail > 0:
 		return text + " " + m.styles.Rule.Render("\u2502") + m.railBar(r, rail)
 	default:
@@ -282,21 +389,32 @@ func (m Model) treeRowLine(index, width, idWidth int) string {
 }
 
 // stateMark is the tree's one-cell state vocabulary.
-func (m Model) stateMark(status task.Status) string {
+func stateMark(status task.Status) string {
 	switch status {
 	case task.StatusBlocked:
-		return m.styles.Delay.Render("!")
+		return "!"
 	case task.StatusAwaitingReview:
-		return m.styles.Delay.Render("?")
+		return "?"
 	case task.StatusInProgress:
-		return m.styles.Signal.Render("\u00b7")
+		return "\u00b7"
 	default:
 		return " "
 	}
 }
 
-// stateWord is the narrow tree's right-aligned state, so no state hides
-// behind the pane toggle.
+// stateMarkStyle colours a state mark; the glyph carries the state without it.
+func (m Model) stateMarkStyle(status task.Status) lipgloss.Style {
+	switch status {
+	case task.StatusBlocked, task.StatusAwaitingReview:
+		return m.styles.Held
+	case task.StatusInProgress:
+		return m.styles.Motion
+	}
+	return lipgloss.NewStyle()
+}
+
+// stateWord is the narrow tree's right-aligned state, so no state hides behind
+// the pane toggle.
 func stateWord(status task.Status) string {
 	switch status {
 	case task.StatusUnassigned:
@@ -316,60 +434,52 @@ func stateWord(status task.Status) string {
 	}
 }
 
-// railBar places one claim window on the shared scale. Colors draw the bar in
-// color mode; ASCII rules keep it in a monochrome terminal.
+// stateWordStyle settles finished work without hiding it.
+func (m Model) stateWordStyle(status task.Status) lipgloss.Style {
+	switch status {
+	case task.StatusDone, task.StatusCancelled:
+		return m.styles.Done
+	}
+	return m.styles.Muted
+}
+
+// railBar places one claim window on the shared meter scale. Bars are glyphs in
+// every mode, so the strip survives copy, grep, and terminals without the
+// inset ground.
 func (m Model) railBar(r row, cells int) string {
 	idle, ok := m.idleSpans()[r.Task.ID]
 	if !ok {
-		return strings.Repeat(" ", cells)
+		return m.styles.Track.Render(strings.Repeat(" ", cells))
 	}
 	span := m.railSpan()
 	width := int(int64(cells) * int64(idle.end.Sub(idle.start)) / int64(span))
 	width = clamp(width, 2, cells)
 
-	bar := ""
-	style := m.styles.BarMuted
-	switch idle.status {
-	case task.StatusInProgress:
-		style = m.styles.BarSignal
-	case task.StatusBlocked, task.StatusAwaitingReview:
-		style = m.styles.BarDelay
+	style := m.styles.BarMotion
+	if idle.status == task.StatusBlocked || idle.status == task.StatusAwaitingReview {
+		style = m.styles.BarHeld
 	}
-	bar += style.Render(strings.Repeat("\u2501", width))
-	return bar + strings.Repeat(" ", cells-width)
+	return style.Render(strings.Repeat("\u2501", width)) +
+		m.styles.Track.Render(strings.Repeat(" ", cells-width))
 }
 
-// inspectorLines renders the pinned record heading above the scrollable
-// movement card.
-func (m Model) inspectorLines(width, height int) []string {
-	if height <= 0 {
+// inspectorLines renders the visible window of the case file.
+func (m Model) inspectorLines(width, rows int) []string {
+	if rows <= 0 {
 		return nil
 	}
-	lines := make([]string, 0, height)
-	lines = append(lines, m.inspectorHeading())
-
 	content := m.inspectorContent(width)
-	for i := m.inspectorOffset; i < len(content) && len(lines) < height; i++ {
+	lines := make([]string, 0, rows)
+	for i := m.inspectorOffset; i < len(content) && len(lines) < rows; i++ {
 		lines = append(lines, ansi.Truncate(content[i], width, "..."))
 	}
-	for len(lines) < height {
+	for len(lines) < rows {
 		lines = append(lines, "")
 	}
 	return lines
 }
 
-func (m Model) inspectorHeading() string {
-	if !m.loaded {
-		return ""
-	}
-	if m.selected < 0 || m.selected >= len(m.rows) {
-		return m.styles.Muted.Render("No task selected.")
-	}
-	selected := m.rows[m.selected].Task
-	return m.styles.Heading.Render(selected.ID.String()) + "  " + selected.Title
-}
-
-// inspectorContent returns the unpinned movement card, unscrolled.
+// inspectorContent returns the case file, unscrolled.
 func (m Model) inspectorContent(width int) []string {
 	if !m.loaded {
 		return []string{m.styles.Muted.Render("loading...")}
@@ -380,27 +490,26 @@ func (m Model) inspectorContent(width int) []string {
 
 	selected := m.rows[m.selected].Task
 	lines := []string{}
+	if m.actionErr != "" {
+		for _, line := range wrapText("! "+m.actionErr, width) {
+			lines = append(lines, m.styles.Held.Render(line))
+		}
+	}
 	if m.detailErr != nil {
-		lines = append(lines, m.styles.Delay.Render("! "+m.detailErr.Error()))
+		for _, line := range wrapText("! "+m.detailErr.Error(), width) {
+			lines = append(lines, m.styles.Held.Render(line))
+		}
 	}
 	if m.detail.Task.ID != m.selectedID {
 		return append(lines, m.styles.Muted.Render("loading..."))
 	}
 
-	lines = append(lines, m.mastheadRow("STATUS", selected.Status.String()))
-	if selected.CompletionRatio != nil {
-		value := fmt.Sprintf("%.0f%%", *selected.CompletionRatio*100)
-		if selected.PartialReasonDecisionID != nil {
-			value += " · reason " + selected.PartialReasonDecisionID.String()
-		}
-		lines = append(lines, m.mastheadRow("PARTIAL", value))
-	}
-
+	lines = append(lines, m.chipRow(selected), "")
 	claimed := selected.ClaimedBy != nil
 	if claimed {
 		claim := *selected.ClaimedBy
-		if meta := joinNonEmpty(" · ", derefString(selected.ClaimedByHarness), derefString(selected.ClaimedByModel)); meta != "" {
-			claim += " · " + meta
+		if meta := joinNonEmpty(" \u00b7 ", derefString(selected.ClaimedByHarness), derefString(selected.ClaimedByModel)); meta != "" {
+			claim += " \u00b7 " + meta
 		}
 		lines = append(lines, m.mastheadRow("CLAIM", claim))
 		lines = append(lines, strings.Repeat(" ", labelWidth+2)+m.styles.Muted.Render("[SELF-REPORTED]"))
@@ -411,7 +520,7 @@ func (m Model) inspectorContent(width int) []string {
 		lines = append(lines, m.mastheadRow("PARENT", parent.ID.String()+"  "+parent.Title))
 	}
 
-	lines = append(lines, "", m.styles.Rule.Render(strings.Repeat("─", max(1, width))), "")
+	lines = append(lines, "", m.styles.Rule.Render(strings.Repeat("\u2500", max(1, width))), "")
 
 	if len(selected.PathScopes) > 0 {
 		lines = append(lines, m.sectionLabel("PATH SCOPES"))
@@ -445,7 +554,7 @@ func (m Model) inspectorContent(width int) []string {
 		for _, q := range questions {
 			priority := m.styles.Muted.Render(q.Priority.String())
 			if q.Priority == question.PriorityHigh || q.Priority == question.PriorityCritical {
-				priority = m.styles.Delay.Render(q.Priority.String())
+				priority = m.styles.Held.Render(q.Priority.String())
 			}
 			lines = append(lines, fmt.Sprintf("  %-*s  %s  %s", idWidth, q.ID.String(), q.Question, priority))
 		}
@@ -458,7 +567,20 @@ func (m Model) inspectorContent(width int) []string {
 	return lines
 }
 
-// mastheadRow is one label-and-value line of the movement card.
+// chipRow stamps the record's state and its completion tracking.
+func (m Model) chipRow(selected task.Task) string {
+	row := m.statusChip(selected.Status).render()
+	if selected.CompletionRatio == nil {
+		return row
+	}
+	row += "  " + chip(fmt.Sprintf("PARTIAL %.0f%%", *selected.CompletionRatio*100), m.styles.ChipAccent).render()
+	if selected.PartialReasonDecisionID != nil {
+		row += "  " + m.styles.Muted.Render("reason "+selected.PartialReasonDecisionID.String())
+	}
+	return row
+}
+
+// mastheadRow is one label-and-value line of the case file.
 func (m Model) mastheadRow(label, value string) string {
 	return m.styles.Muted.Render(fmt.Sprintf("%-*s", labelWidth, label)) + "  " + value
 }
@@ -477,29 +599,29 @@ func (m Model) windowLine(selected task.Task) string {
 	now := m.nowTime()
 	claimed := formatSpan(now.Sub(*selected.ClaimedAt))
 	moved := formatSpan(now.Sub(selected.UpdatedAt))
-	return "claimed " + claimed + " ago · moved " + moved + " ago"
+	return "claimed " + claimed + " ago \u00b7 moved " + moved + " ago"
 }
 
 func (m Model) footer() string {
 	line, _ := m.footerLayout()
 	if len(line) == 0 {
-		return ""
+		return strings.Repeat(" ", m.width)
 	}
-	rendered := m.footerRendered()
-	return rendered + m.styles.Band.Render(strings.Repeat(" ", max(0, m.width-lipgloss.Width(rendered))))
+	return padRight(m.footerRendered(), m.width)
 }
 
-// footerRendered draws the fitted hint line with keys on the band's ink and
-// labels muted.
+// footerRendered draws the fitted hint line with keycaps in accent ink and
+// descriptions muted.
 func (m Model) footerRendered() string {
-	hints := m.fittedHints()
 	var builder strings.Builder
-	for i, h := range hints {
+	builder.WriteString(" ")
+	for i, h := range m.fittedHints() {
 		if i > 0 {
-			builder.WriteString(m.styles.BandMuted.Render(" | "))
+			builder.WriteString("  ")
 		}
-		builder.WriteString(m.styles.Band.Render(h.keys))
-		builder.WriteString(m.styles.BandMuted.Render(" " + h.desc))
+		builder.WriteString(m.styles.Accent.Render(h.keys))
+		builder.WriteString(" ")
+		builder.WriteString(m.styles.Muted.Render(h.desc))
 	}
 	return builder.String()
 }
@@ -508,10 +630,56 @@ func (m Model) footerRendered() string {
 // the end when the line does not fit, so the pane toggle stays visible at the
 // narrow widths.
 func (m Model) footerHints() []hint {
+	switch {
+	case m.searchEditing:
+		return []hint{
+			{keys: "enter", desc: "apply"},
+			{keys: "esc", desc: "clear"},
+		}
+	case m.form.parentOpen || m.form.scopeOpen:
+		return []hint{
+			{keys: "type", desc: "find"},
+			{keys: "\u2191/\u2193", desc: "move"},
+			{keys: "enter", desc: "choose"},
+			{keys: "esc", desc: "close"},
+		}
+	case (m.form.kind == formNewTask || m.form.kind == formEditTask) &&
+		(m.form.focus == fieldParent || m.form.focus == fieldScopes):
+		return []hint{
+			{keys: "space", desc: "pick"},
+			{keys: "tab", desc: "field"},
+			{keys: "enter", desc: "save"},
+			{keys: "esc", desc: "cancel"},
+		}
+	case m.form.kind == formNewTask || m.form.kind == formEditTask:
+		return []hint{
+			{keys: "tab", desc: "field"},
+			{keys: "shift+tab", desc: "back"},
+			{keys: "enter", desc: "save"},
+			{keys: "esc", desc: "cancel"},
+		}
+	case m.form.kind == formStatus:
+		return []hint{
+			{keys: "j/k", desc: "status"},
+			{keys: "tab", desc: "summary"},
+			{keys: "enter", desc: "apply"},
+			{keys: "esc", desc: "cancel"},
+		}
+	}
 	if !m.loaded || (m.loadErr != nil && len(m.rows) == 0) {
 		return []hint{
 			{keys: "q", desc: "quit", action: actionQuit},
 			{keys: "r", desc: "refresh", action: actionRefresh},
+		}
+	}
+	if m.drawer != drawerNone && m.focus == FocusInspector {
+		return []hint{
+			{keys: "j/k", desc: "move"},
+			{keys: "d", desc: "adrs"},
+			{keys: "Q", desc: "asks"},
+			{keys: "g/G", desc: "ends"},
+			{keys: "pgup/dn", desc: "detail"},
+			{keys: "esc", desc: "close"},
 		}
 	}
 	paneLabel := "pane"
@@ -533,9 +701,13 @@ func (m Model) footerHints() []hint {
 	return []hint{
 		{keys: "q", desc: "quit", action: actionQuit},
 		{keys: "tab", desc: paneLabel, action: actionPane},
-		{keys: "j/k", desc: "move"},
-		{keys: "h/l", desc: "fold"},
-		{keys: "enter", desc: "toggle"},
+		{keys: "a", desc: "new"},
+		{keys: "e", desc: "edit"},
+		{keys: "s", desc: "status"},
+		{keys: "c", desc: "claim"},
+		{keys: "/", desc: "search"},
+		{keys: "d", desc: "adrs"},
+		{keys: "Q", desc: "asks"},
 		{keys: "r", desc: "refresh", action: actionRefresh},
 	}
 }
@@ -554,7 +726,8 @@ func (m Model) fittedHints() []hint {
 }
 
 // footerLayout returns the fitted footer line and the cell spans of its
-// actionable hints.
+// actionable hints. The line includes the single leading space the footer
+// draws.
 func (m Model) footerLayout() (string, []hintSpan) {
 	line, spans := layoutHints(m.fittedHints())
 	if lipgloss.Width(line) > m.width {
@@ -567,12 +740,13 @@ func layoutHints(hints []hint) (string, []hintSpan) {
 	var (
 		builder strings.Builder
 		spans   []hintSpan
-		offset  int
+		offset  = 1
 	)
+	builder.WriteString(" ")
 	for i, h := range hints {
 		if i > 0 {
-			builder.WriteString(" | ")
-			offset += 3
+			builder.WriteString("  ")
+			offset += 2
 		}
 		text := h.keys + " " + h.desc
 		start := offset
@@ -633,7 +807,7 @@ func derefString(value *string) string {
 	return *value
 }
 
-// formatSpan renders a rail scale in the shortest honest unit.
+// formatSpan renders a meter scale in the shortest honest unit.
 func formatSpan(d time.Duration) string {
 	switch {
 	case d < time.Hour:

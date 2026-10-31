@@ -7,22 +7,31 @@ type KeyMap struct {
 	Quit, Refresh, Pane, Back               key.Binding
 	Up, Down, PageUp, PageDown, Top, Bottom key.Binding
 	Fold, Unfold, Toggle                    key.Binding
+	New, Edit, Status, Claim                key.Binding
+	Decisions, Questions, Search            key.Binding
 }
 
 func defaultKeyMap() KeyMap {
 	return KeyMap{
-		Quit:     key.NewBinding(key.WithKeys("q", "ctrl+c"), key.WithHelp("q", "quit")),
-		Refresh:  key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "refresh")),
-		Pane:     key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "pane")),
-		Back:     key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "tasks")),
-		Up:       key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("j/k", "move")),
-		Down:     key.NewBinding(key.WithKeys("down", "j"), key.WithHelp("j/k", "move")),
-		PageUp:   key.NewBinding(key.WithKeys("pgup", "ctrl+u"), key.WithHelp("pgup", "scroll")),
-		PageDown: key.NewBinding(key.WithKeys("pgdown", "ctrl+d"), key.WithHelp("pgdown", "scroll")),
-		Top:      key.NewBinding(key.WithKeys("home", "g"), key.WithHelp("g", "top")),
-		Bottom:   key.NewBinding(key.WithKeys("end", "G"), key.WithHelp("G", "bottom")),
-		Fold:     key.NewBinding(key.WithKeys("left", "h"), key.WithHelp("h/l", "fold")),
-		Unfold:   key.NewBinding(key.WithKeys("right", "l"), key.WithHelp("h/l", "fold")),
-		Toggle:   key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "toggle")),
+		Quit:      key.NewBinding(key.WithKeys("q", "ctrl+c"), key.WithHelp("q", "quit")),
+		Refresh:   key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "refresh")),
+		Pane:      key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "pane")),
+		Back:      key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "tasks")),
+		Up:        key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("j/k", "move")),
+		Down:      key.NewBinding(key.WithKeys("down", "j"), key.WithHelp("j/k", "move")),
+		PageUp:    key.NewBinding(key.WithKeys("pgup", "ctrl+u"), key.WithHelp("pgup", "scroll")),
+		PageDown:  key.NewBinding(key.WithKeys("pgdown", "ctrl+d"), key.WithHelp("pgdown", "scroll")),
+		Top:       key.NewBinding(key.WithKeys("home", "g"), key.WithHelp("g", "top")),
+		Bottom:    key.NewBinding(key.WithKeys("end", "G"), key.WithHelp("G", "bottom")),
+		Fold:      key.NewBinding(key.WithKeys("left", "h"), key.WithHelp("h/l", "fold")),
+		Unfold:    key.NewBinding(key.WithKeys("right", "l"), key.WithHelp("h/l", "fold")),
+		Toggle:    key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "toggle")),
+		New:       key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "new")),
+		Edit:      key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "edit")),
+		Status:    key.NewBinding(key.WithKeys("s"), key.WithHelp("s", "status")),
+		Claim:     key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "claim")),
+		Decisions: key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "adrs")),
+		Questions: key.NewBinding(key.WithKeys("Q"), key.WithHelp("Q", "asks")),
+		Search:    key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "search")),
 	}
 }

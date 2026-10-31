@@ -1,7 +1,11 @@
 package tui
 
 import (
+	"context"
+	"errors"
 	"flag"
+	"fmt"
+	"image/color"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,15 +13,50 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/albetnov/dyad/internal/core"
+	"github.com/albetnov/dyad/internal/task"
 )
 
-var updateGolden = flag.Bool("update", false, "update golden files")
+var updateGolden = flag.Bool("update-tui-golden", false, "update TUI golden files")
 
 type frameCase struct {
 	name         string
 	width        int
 	height       int
 	inspectorTab bool
+	color        bool
+	light        bool
+	prepare      func(t *testing.T, m Model) Model
+}
+
+// prepareNewForm opens the new-task form with a title typed.
+func prepareNewForm(t *testing.T, m Model) Model {
+	t.Helper()
+	m, _ = send(t, m, keyPress('a'))
+	return typeText(t, m, "Draft task")
+}
+
+// prepareParentPicker opens the new-task form with its parent dropdown open.
+func prepareParentPicker(t *testing.T, m Model) Model {
+	t.Helper()
+	m, _ = send(t, m, keyPress('a'))
+	m = typeText(t, m, "Draft task")
+	m, _ = send(t, m, specialKey(tea.KeyTab))
+	m, _ = send(t, m, specialKey(tea.KeySpace))
+	return m
+}
+
+// prepareDecisions opens the decisions drawer.
+func prepareDecisions(t *testing.T, m Model) Model {
+	t.Helper()
+	m, cmd := send(t, m, keyPress('d'))
+	if cmd == nil {
+		t.Fatal("drawer did not load records")
+	}
+	m, _ = send(t, m, runCmd(t, cmd))
+	return m
 }
 
 func frameCases() []frameCase {
@@ -28,19 +67,139 @@ func frameCases() []frameCase {
 		{name: "narrow_60x24", width: 60, height: 24},
 		{name: "narrow_inspector_60x24", width: 60, height: 24, inspectorTab: true},
 		{name: "too_small_50x10", width: 50, height: 10},
+		{name: "form_new_80x24", width: 80, height: 24, prepare: prepareNewForm},
+		{name: "form_new_60x24", width: 60, height: 24, prepare: prepareNewForm},
+		{name: "form_parents_80x24", width: 80, height: 24, prepare: prepareParentPicker},
+		{name: "form_parents_60x24", width: 60, height: 24, prepare: prepareParentPicker},
+		{name: "form_parents_60x12", width: 60, height: 12, prepare: prepareParentPicker},
+		{
+			name: "form_scopes_80x24", width: 80, height: 24,
+			prepare: func(t *testing.T, m Model) Model {
+				m, _ = send(t, m, keyPress('a'))
+				m = typeText(t, m, "Draft task")
+				m, _ = send(t, m, specialKey(tea.KeyTab))
+				m, _ = send(t, m, specialKey(tea.KeyTab))
+				var cmd tea.Cmd
+				m, cmd = send(t, m, specialKey(tea.KeySpace))
+				if cmd == nil {
+					t.Fatal("the scope picker did not load ledger records")
+				}
+				m, _ = send(t, m, runCmd(t, cmd))
+				m = typeText(t, m, "auth")
+				m, _ = send(t, m, specialKey(tea.KeyEnter))
+				return m
+			},
+		},
+		{
+			name: "form_scopes_60x24", width: 60, height: 24,
+			prepare: func(t *testing.T, m Model) Model {
+				m, _ = send(t, m, keyPress('a'))
+				m = typeText(t, m, "Draft task")
+				m, _ = send(t, m, specialKey(tea.KeyTab))
+				m, _ = send(t, m, specialKey(tea.KeyTab))
+				var cmd tea.Cmd
+				m, cmd = send(t, m, specialKey(tea.KeySpace))
+				if cmd == nil {
+					t.Fatal("the scope picker did not load ledger records")
+				}
+				m, _ = send(t, m, runCmd(t, cmd))
+				m = typeText(t, m, "auth")
+				m, _ = send(t, m, specialKey(tea.KeyEnter))
+				return m
+			},
+		},
+		{
+			name: "form_scopes_60x12", width: 60, height: 12,
+			prepare: func(t *testing.T, m Model) Model {
+				m, _ = send(t, m, keyPress('a'))
+				m = typeText(t, m, "Draft task")
+				m, _ = send(t, m, specialKey(tea.KeyTab))
+				m, _ = send(t, m, specialKey(tea.KeyTab))
+				var cmd tea.Cmd
+				m, cmd = send(t, m, specialKey(tea.KeySpace))
+				if cmd == nil {
+					t.Fatal("the scope picker did not load ledger records")
+				}
+				m, _ = send(t, m, runCmd(t, cmd))
+				m = typeText(t, m, "auth")
+				m, _ = send(t, m, specialKey(tea.KeyEnter))
+				return m
+			},
+		},
+		{
+			name: "form_edit_80x24", width: 80, height: 24,
+			prepare: func(t *testing.T, m Model) Model {
+				m, _ = send(t, m, keyPress('e'))
+				return m
+			},
+		},
+		{
+			name: "form_status_80x24", width: 80, height: 24,
+			prepare: func(t *testing.T, m Model) Model {
+				m, _ = send(t, m, keyPress('s'))
+				return m
+			},
+		},
+		{name: "drawer_decisions_120x30", width: 120, height: 30, prepare: prepareDecisions},
+		{
+			name: "drawer_questions_80x24", width: 80, height: 24,
+			prepare: func(t *testing.T, m Model) Model {
+				m, cmd := send(t, m, keyPress('Q'))
+				if cmd == nil {
+					t.Fatal("drawer did not load records")
+				}
+				m, _ = send(t, m, runCmd(t, cmd))
+				return m
+			},
+		},
+		{
+			name: "drawer_questions_60x24", width: 60, height: 24,
+			prepare: func(t *testing.T, m Model) Model {
+				m, cmd := send(t, m, keyPress('Q'))
+				if cmd == nil {
+					t.Fatal("drawer did not load records")
+				}
+				m, _ = send(t, m, runCmd(t, cmd))
+				return m
+			},
+		},
+		{name: "color_wide_120x30", width: 120, height: 30, color: true},
+		{name: "color_narrow_60x24", width: 60, height: 24, color: true},
+		{name: "color_form_new_80x24", width: 80, height: 24, color: true, prepare: prepareNewForm},
+		{name: "color_form_parents_80x24", width: 80, height: 24, color: true, prepare: prepareParentPicker},
+		{name: "color_drawer_decisions_120x30", width: 120, height: 30, color: true, prepare: prepareDecisions},
+		{name: "color_light_wide_120x30", width: 120, height: 30, color: true, light: true},
+		{
+			name: "search_80x24", width: 80, height: 24,
+			prepare: func(t *testing.T, m Model) Model {
+				m, _ = send(t, m, keyPress('/'))
+				for _, r := range "route" {
+					m, _ = send(t, m, keyPress(r))
+				}
+				return m
+			},
+		},
 	}
 }
 
 // buildFrameCase builds the shared fixture state for a golden frame.
 func buildFrameCase(t *testing.T, c frameCase) Model {
 	t.Helper()
-	m, loader := newTestModel(t, baseOptions())
+	options := baseOptions()
+	options.Color = c.color
+	m, loader := newTestModel(t, options)
 	m, _ = send(t, m, tea.WindowSizeMsg{Width: c.width, Height: c.height})
+	if c.light {
+		m, _ = send(t, m, tea.BackgroundColorMsg{Color: color.RGBA{R: 255, G: 255, B: 255, A: 255}})
+	}
 	m, _ = send(t, m, loadedMsgFor(t, loader))
 	m, _ = send(t, m, keyPress('j'))
 	m, _ = send(t, m, detailMsg{taskID: 2, detail: fixtureDetail()[2]})
 	if c.inspectorTab {
 		m, _ = send(t, m, specialKey(tea.KeyTab))
+	}
+	if c.prepare != nil {
+		m = c.prepare(t, m)
 	}
 	return m
 }
@@ -82,8 +241,8 @@ func TestFrameWidths(t *testing.T) {
 				t.Fatalf("frame has %d lines, want %d", len(lines), c.height)
 			}
 			for i, line := range lines {
-				if width := lipgloss.Width(line); width > c.width {
-					t.Fatalf("line %d is %d cells wide, want <= %d: %q", i, width, c.width, line)
+				if width := lipgloss.Width(line); width != c.width {
+					t.Fatalf("line %d is %d cells wide, want exactly %d: %q", i, width, c.width, line)
 				}
 			}
 		})
@@ -93,19 +252,416 @@ func TestFrameWidths(t *testing.T) {
 func TestFooterHints(t *testing.T) {
 	wide, _ := sizedLoaded(t, baseOptions(), 80, 24)
 	line, _ := wide.footerLayout()
-	if want := "q quit | tab pane | j/k move | h/l fold | enter toggle | r refresh"; line != want {
+	if want := " q quit  tab pane  a new  e edit  s status  c claim  / search  d adrs  Q asks"; line != want {
 		t.Fatalf("wide tree footer = %q, want %q", line, want)
 	}
 
 	narrow, _ := sizedLoaded(t, baseOptions(), 60, 24)
 	line, _ = narrow.footerLayout()
-	if want := "q quit | tab inspector | j/k move | h/l fold | enter toggle"; line != want {
+	if want := " q quit  tab inspector  a new  e edit  s status  c claim"; line != want {
 		t.Fatalf("narrow tree footer = %q, want %q", line, want)
 	}
 
 	narrow, _ = send(t, narrow, specialKey(tea.KeyTab))
 	line, _ = narrow.footerLayout()
-	if want := "q quit | tab tasks | j/k scroll | r refresh"; line != want {
+	if want := " q quit  tab tasks  j/k scroll  r refresh"; line != want {
 		t.Fatalf("narrow inspector footer = %q, want %q", line, want)
+	}
+
+	form, _ := sizedLoaded(t, baseOptions(), 80, 24)
+	form, _ = send(t, form, keyPress('a'))
+	line, _ = form.footerLayout()
+	if want := " tab field  shift+tab back  enter save  esc cancel"; line != want {
+		t.Fatalf("new-task footer = %q, want %q", line, want)
+	}
+
+	form, _ = send(t, form, specialKey(tea.KeyTab))
+	line, _ = form.footerLayout()
+	if want := " space pick  tab field  enter save  esc cancel"; line != want {
+		t.Fatalf("parent field footer = %q, want %q", line, want)
+	}
+
+	form, _ = send(t, form, specialKey(tea.KeySpace))
+	line, _ = form.footerLayout()
+	if want := " type find  ↑/↓ move  enter choose  esc close"; line != want {
+		t.Fatalf("parent picker footer = %q, want %q", line, want)
+	}
+
+	form, _ = send(t, form, specialKey(tea.KeyEscape))
+	form, _ = send(t, form, specialKey(tea.KeyTab))
+	line, _ = form.footerLayout()
+	if want := " space pick  tab field  enter save  esc cancel"; line != want {
+		t.Fatalf("scope field footer = %q, want %q", line, want)
+	}
+
+	form, _ = send(t, form, specialKey(tea.KeySpace))
+	line, _ = form.footerLayout()
+	if want := " type find  ↑/↓ move  enter choose  esc close"; line != want {
+		t.Fatalf("scope picker footer = %q, want %q", line, want)
+	}
+
+	drawer, _ := sizedLoaded(t, baseOptions(), 80, 24)
+	drawer, _ = send(t, drawer, keyPress('d'))
+	line, _ = drawer.footerLayout()
+	if want := " j/k move  d adrs  Q asks  g/G ends  pgup/dn detail  esc close"; line != want {
+		t.Fatalf("drawer footer = %q, want %q", line, want)
+	}
+
+	search, _ := sizedLoaded(t, baseOptions(), 80, 24)
+	search, _ = send(t, search, keyPress('/'))
+	line, _ = search.footerLayout()
+	if want := " enter apply  esc clear"; line != want {
+		t.Fatalf("search footer = %q, want %q", line, want)
+	}
+}
+
+// monoCompanion names the monochrome case that must share a colour case's
+// layout.
+func monoCompanion(name string) string {
+	companion := strings.TrimPrefix(name, "color_")
+	return strings.TrimPrefix(companion, "light_")
+}
+
+func TestColorFramesMatchMonoLayout(t *testing.T) {
+	cases := map[string]frameCase{}
+	for _, c := range frameCases() {
+		cases[c.name] = c
+	}
+
+	for _, c := range frameCases() {
+		if !c.color {
+			continue
+		}
+		match, ok := cases[monoCompanion(c.name)]
+		if !ok {
+			t.Fatalf("colour case %q has no mono companion", c.name)
+		}
+		colorFrame := buildFrameCase(t, c).View().Content
+		stripped := ansi.Strip(colorFrame)
+		if strings.Contains(stripped, "\x1b") {
+			t.Fatalf("colour case %q leaves ANSI codes behind: %q", c.name, stripped)
+		}
+
+		// Row 0 is the header: the mono tag only exists when colour is off, so
+		// the deck and the footer are what has to stay cell-identical.
+		colorLines := strings.Split(stripped, "\n")
+		monoLines := strings.Split(ansi.Strip(buildFrameCase(t, match).View().Content), "\n")
+		if len(colorLines) != len(monoLines) {
+			t.Fatalf("colour case %q has %d lines, want %d", c.name, len(colorLines), len(monoLines))
+		}
+		for i := range colorLines {
+			if i == 0 {
+				continue
+			}
+			if colorLines[i] != monoLines[i] {
+				t.Fatalf("row %d of %q differs from %q:\n--- colour ---\n%s\n--- mono ---\n%s",
+					i, c.name, match.name, colorLines[i], monoLines[i])
+			}
+		}
+	}
+}
+
+// treeRow returns the styled line and index of a task row inside the tree card.
+func treeRow(t *testing.T, m Model, id, title string) (string, int) {
+	t.Helper()
+	for i, line := range strings.Split(m.View().Content, "\n") {
+		plain := ansi.Strip(line)
+		if !strings.HasPrefix(plain, "\u2551") && !strings.HasPrefix(plain, "\u2502") {
+			continue
+		}
+		if strings.Contains(plain, id) && strings.Contains(plain, title) {
+			return line, i
+		}
+	}
+	t.Fatalf("tree row %s %q is not on screen:\n%s", id, title, ansi.Strip(m.View().Content))
+	return "", 0
+}
+
+func TestFocusedCardUsesDoubleFrame(t *testing.T) {
+	m, _ := sizedLoaded(t, baseOptions(), 100, 30)
+	edge := func(m Model, x int) rune {
+		t.Helper()
+		line := []rune(ansi.Strip(strings.Split(m.View().Content, "\n")[1]))
+		if x >= len(line) {
+			t.Fatalf("card edge is %d cells wide, want more than %d", len(line), x)
+		}
+		return line[x]
+	}
+
+	if got := edge(m, 0); got != '\u2554' {
+		t.Fatalf("focused tree corner = %q, want a double frame", got)
+	}
+	if got := edge(m, m.treeWidth+1); got != '\u256d' {
+		t.Fatalf("unfocused inspector corner = %q, want a rounded frame", got)
+	}
+
+	m, _ = send(t, m, specialKey(tea.KeyTab))
+	if got := edge(m, 0); got != '\u256d' {
+		t.Fatalf("unfocused tree corner = %q, want a rounded frame", got)
+	}
+	if got := edge(m, m.treeWidth+1); got != '\u2554' {
+		t.Fatalf("focused inspector corner = %q, want a double frame", got)
+	}
+}
+
+func TestSelectedRowCarriesTab(t *testing.T) {
+	m, _ := sizedLoaded(t, baseOptions(), 120, 30)
+	m, _ = send(t, m, keyPress('j'))
+
+	line, _ := treeRow(t, m, "TSK-2", "OAuth middleware")
+	if got := []rune(ansi.Strip(line))[1]; got != '\u258c' {
+		t.Fatalf("focused selection tab = %q, want the card marker", got)
+	}
+	if !hasSGR(line, "7") {
+		t.Fatalf("focused selection is not reverse video: %q", line)
+	}
+
+	m, _ = send(t, m, specialKey(tea.KeyTab))
+	line, _ = treeRow(t, m, "TSK-2", "OAuth middleware")
+	if got := []rune(ansi.Strip(line))[1]; got != ' ' {
+		t.Fatalf("unfocused selection tab = %q, want a plain padding cell", got)
+	}
+	if !hasSGR(line, "4") || hasSGR(line, "7") {
+		t.Fatalf("unfocused selection is not underlined: %q", line)
+	}
+}
+
+func TestFooterRenderedMatchesLayout(t *testing.T) {
+	build := func(t *testing.T, width, height int, prepare func(t *testing.T, m Model) Model) Model {
+		t.Helper()
+		m, _ := sizedLoaded(t, baseOptions(), width, height)
+		if prepare != nil {
+			m = prepare(t, m)
+		}
+		return m
+	}
+	scopes := func(t *testing.T, m Model) Model {
+		t.Helper()
+		m, _ = send(t, m, keyPress('a'))
+		m, _ = send(t, m, specialKey(tea.KeyTab))
+		m, _ = send(t, m, specialKey(tea.KeyTab))
+		m, _ = send(t, m, specialKey(tea.KeySpace))
+		return m
+	}
+	inspector := func(t *testing.T, m Model) Model {
+		t.Helper()
+		m, _ = send(t, m, specialKey(tea.KeyTab))
+		return m
+	}
+	search := func(t *testing.T, m Model) Model {
+		t.Helper()
+		m, _ = send(t, m, keyPress('/'))
+		return m
+	}
+
+	for _, c := range []struct {
+		surface string
+		build   func(t *testing.T, m Model) Model
+		width   int
+		height  int
+	}{
+		{"tree", nil, 80, 24},
+		{"narrow inspector", inspector, 60, 24},
+		{"form", prepareNewForm, 80, 24},
+		{"scope sheet", scopes, 80, 24},
+		{"drawer", prepareDecisions, 120, 30},
+		{"search", search, 80, 24},
+	} {
+		m := build(t, c.width, c.height, c.build)
+		line, _ := m.footerLayout()
+		if got := ansi.Strip(m.footerRendered()); got != line {
+			t.Fatalf("%s footer renders %q, layout says %q", c.surface, got, line)
+		}
+	}
+}
+
+// hasSGR reports whether an SGR sequence on the line carries param.
+func hasSGR(line, param string) bool {
+	for i := 0; i+1 < len(line); i++ {
+		if line[i] != 0x1b || line[i+1] != '[' {
+			continue
+		}
+		end := i + 2
+		for end < len(line) && line[end] != 'm' {
+			end++
+		}
+		if end >= len(line) {
+			return false
+		}
+		for _, field := range strings.Split(line[i+2:end], ";") {
+			if field == param {
+				return true
+			}
+		}
+		i = end
+	}
+	return false
+}
+
+// fieldRow returns the card line that holds a form field and its value.
+func fieldRow(t *testing.T, m Model, label, value string) string {
+	t.Helper()
+	for _, line := range strings.Split(m.View().Content, "\n") {
+		plain := ansi.Strip(line)
+		if strings.Contains(plain, label) && strings.Contains(plain, value) {
+			return line
+		}
+	}
+	t.Fatalf("no %s row holding %q:\n%s", label, value, ansi.Strip(m.View().Content))
+	return ""
+}
+
+func TestMonoCaretStaysVisible(t *testing.T) {
+	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
+	m, _ = send(t, m, keyPress('a'))
+	m = typeText(t, m, "Draft task")
+
+	if row := fieldRow(t, m, "TITLE", "Draft task"); !hasSGR(row, "7") {
+		t.Fatalf("the focused field's caret is not reverse video in mono: %q", row)
+	}
+}
+
+func TestHeaderChipsAreCellStable(t *testing.T) {
+	header := func(options Options) string {
+		m, _ := sizedLoaded(t, options, 120, 30)
+		return strings.TrimRight(ansi.Strip(strings.SplitN(m.View().Content, "\n", 2)[0]), " ")
+	}
+	colorHeader := header(Options{Color: true, Now: fixedNow})
+	monoHeader := header(baseOptions())
+
+	// The mono header carries one extra trailing tag; drop it and compare the
+	// right-aligned state block cell for cell.
+	if !strings.HasSuffix(monoHeader, "mono") {
+		t.Fatalf("mono header is missing its tag: %q", monoHeader)
+	}
+	monoHeader = strings.TrimRight(strings.TrimSuffix(monoHeader, "mono"), " ")
+
+	const anchor = "updated 2m ago"
+	colorState := colorHeader[strings.Index(colorHeader, anchor):]
+	monoState := monoHeader[strings.Index(monoHeader, anchor):]
+	if colorState != monoState {
+		t.Fatalf("header state differs between modes:\ncolour %q\nmono   %q", colorState, monoState)
+	}
+}
+
+func TestHeaderKeepsALongErrorAtNarrowWidths(t *testing.T) {
+	loadErr := errors.New("db offline: disk I/O error while opening the ledger")
+	loader := &fakeLoader{loadErr: loadErr}
+	m := New(context.Background(), Backend{Loader: loader}, baseOptions())
+	m, _ = send(t, m, tea.WindowSizeMsg{Width: 60, Height: 14})
+	m, _ = send(t, m, loadedMsg{err: loadErr})
+
+	header := strings.SplitN(ansi.Strip(m.View().Content), "\n", 2)[0]
+	if !strings.Contains(header, "! db offline") {
+		t.Fatalf("header dropped the load error: %q", header)
+	}
+	if width := lipgloss.Width(header); width != 60 {
+		t.Fatalf("header is %d cells wide, want 60: %q", width, header)
+	}
+}
+
+func TestStatusPickerFitsTheFloor(t *testing.T) {
+	m, _ := sizedLoaded(t, baseOptions(), 60, 12)
+	m, _ = send(t, m, keyPress('j'))
+	m, _ = send(t, m, keyPress('s'))
+
+	if frame := ansi.Strip(m.View().Content); !strings.Contains(frame, "SUMMARY") {
+		t.Fatalf("the status picker hides its summary field at 60x12:\n%s", frame)
+	}
+
+	m, _ = send(t, m, keyPress('j'))
+	m, _ = send(t, m, keyPress('j'))
+	if m.form.choices[m.form.choice] != task.StatusDone {
+		t.Fatalf("choice = %v, want done", m.form.choices[m.form.choice])
+	}
+	m, _ = send(t, m, specialKey(tea.KeyEnter))
+	if !m.form.confirm {
+		t.Fatal("the first enter did not arm the terminal transition")
+	}
+	if frame := ansi.Strip(m.View().Content); !strings.Contains(frame, "press enter again to mark") {
+		t.Fatalf("the confirmation warning is clipped at 60x12:\n%s", frame)
+	}
+}
+
+func TestFlatScopePickerKeepsItsStatus(t *testing.T) {
+	tasks := make([]task.Task, 0, 12)
+	for i := 1; i <= 12; i++ {
+		tasks = append(tasks, task.Task{
+			ID:         core.TaskID(i),
+			ProjectID:  1,
+			Title:      "Task",
+			PathScopes: []string{fmt.Sprintf("area/%02d/**", i)},
+			Status:     task.StatusUnassigned,
+		})
+	}
+	loader := &fakeLoader{project: fixtureProject(), tasks: tasks}
+	m := New(context.Background(), Backend{Loader: loader}, baseOptions())
+	m, _ = send(t, m, tea.WindowSizeMsg{Width: 60, Height: 18})
+	m, _ = send(t, m, loadedMsg{project: fixtureProject(), tasks: tasks})
+	m, _ = send(t, m, keyPress('a'))
+	m, _ = send(t, m, specialKey(tea.KeyTab))
+	m, _ = send(t, m, specialKey(tea.KeyTab))
+	m, _ = send(t, m, specialKey(tea.KeySpace))
+
+	if m.paneRows >= 16 {
+		t.Fatalf("paneRows = %d, want the flat picker", m.paneRows)
+	}
+	picker := ansi.Strip(strings.Join(m.scopePickerLines(m.inspectorContentWidth(), m.paneRows), "\n"))
+	if !strings.Contains(picker, "1/12") {
+		t.Fatalf("the flat picker lost its position:\n%s", picker)
+	}
+}
+
+func TestDrawerWithoutRecordsDrawsNoTab(t *testing.T) {
+	loader := &fakeLoader{project: fixtureProject()}
+	m := New(context.Background(), Backend{Loader: loader, Catalog: loader}, baseOptions())
+	m, _ = send(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	m, _ = send(t, m, loadedMsg{project: fixtureProject()})
+	m, cmd := send(t, m, keyPress('d'))
+	if cmd == nil {
+		t.Fatal("the drawer did not load records")
+	}
+	m, _ = send(t, m, runCmd(t, cmd))
+
+	frame := ansi.Strip(m.View().Content)
+	if !strings.Contains(frame, "No records yet.") {
+		t.Fatalf("the empty drawer is missing its copy:\n%s", frame)
+	}
+	if strings.Contains(frame, "\u258c") {
+		t.Fatalf("the empty drawer drew a selection tab:\n%s", frame)
+	}
+}
+
+func TestNarrowDrawerFollowsFocus(t *testing.T) {
+	m, _ := sizedLoaded(t, mouseOptions(), 60, 24)
+	m, cmd := send(t, m, keyPress('d'))
+	if cmd == nil {
+		t.Fatal("the drawer did not load records")
+	}
+	m, _ = send(t, m, runCmd(t, cmd))
+
+	// The drawer owns the only card, so it is focused and carries the tab.
+	frame := ansi.Strip(m.View().Content)
+	if !strings.Contains(frame, "DECISIONS") || !strings.Contains(frame, "\u258cDEC-1") {
+		t.Fatalf("the narrow drawer is not the focused card:\n%s", frame)
+	}
+
+	// Tab hands the single card back to the tree; the drawer stays open but is
+	// no longer on screen, so no drawer hints or hidden rows are clickable.
+	m, _ = send(t, m, specialKey(tea.KeyTab))
+	frame = ansi.Strip(m.View().Content)
+	if !strings.Contains(frame, "TASKS") || strings.Contains(frame, "DECISIONS") {
+		t.Fatalf("Tab did not return the tree card:\n%s", frame)
+	}
+	if line, _ := m.footerLayout(); strings.Contains(line, "d adrs") {
+		t.Fatalf("footer still advertises drawer keys: %q", line)
+	}
+	before := m.selectedID
+	if _, ok := m.treeRowAt(5, 4); !ok {
+		t.Fatal("the visible tree rows are not clickable")
+	}
+	m, _ = send(t, m, click(5, 4))
+	if m.selectedID == before {
+		t.Fatalf("clicking the visible tree did not move the selection")
 	}
 }

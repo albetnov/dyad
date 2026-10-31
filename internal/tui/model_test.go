@@ -225,7 +225,7 @@ func TestNoColorHasNoColorSequences(t *testing.T) {
 		t.Fatalf("frame contains color sequences with color disabled:\n%q", frame)
 	}
 	if !strings.Contains(frame, "\x1b[7m") {
-		t.Fatalf("frame is missing reverse video for band and selection:\n%q", frame)
+		t.Fatalf("frame is missing reverse video for the header and the selection:\n%q", frame)
 	}
 }
 
@@ -236,8 +236,9 @@ func TestInspectorContent(t *testing.T) {
 
 	frame := ansi.Strip(m.View().Content)
 	for _, want := range []string{
-		"in_progress",
-		"60% · reason DEC-3",
+		"IN PROGRESS",
+		"PARTIAL 60%",
+		"reason DEC-3",
 		"agent-a · omp · deepseek-v4.1-flash",
 		"[SELF-REPORTED]",
 		"claimed 42m ago · moved 6m ago",
@@ -312,7 +313,8 @@ func TestStaleDetailIgnored(t *testing.T) {
 func TestLoadErrorState(t *testing.T) {
 	loader := &fakeLoader{loadErr: errors.New("db offline")}
 	options := baseOptions()
-	m := New(context.Background(), loader, options)
+	backend := Backend{Loader: loader, Editor: loader, Catalog: loader}
+	m := New(context.Background(), backend, options)
 	m, _ = send(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	m, _ = send(t, m, loadedMsg{err: loader.loadErr})
 
@@ -323,7 +325,7 @@ func TestLoadErrorState(t *testing.T) {
 	if !strings.Contains(frame, "r retry") {
 		t.Fatalf("frame missing the retry hint:\n%s", frame)
 	}
-	if line, _ := m.footerLayout(); line != "q quit | r refresh" {
+	if line, _ := m.footerLayout(); line != " q quit  r refresh" {
 		t.Fatalf("footer = %q, want the offline hints", line)
 	}
 
@@ -345,25 +347,25 @@ func TestSpinnerAppearsAfterDelay(t *testing.T) {
 
 	m, _ = send(t, m, tickMsg{})
 	m, _ = send(t, m, tickMsg{})
-	band := strings.SplitN(m.View().Content, "\n", 2)[0]
-	if !strings.Contains(band, "loading") {
-		t.Fatalf("band = %q, want loading", band)
+	header := strings.SplitN(m.View().Content, "\n", 2)[0]
+	if !strings.Contains(header, "loading") {
+		t.Fatalf("header = %q, want loading", header)
 	}
 	spinner := false
 	for _, frame := range spinnerFrames {
-		if strings.Contains(band, frame) {
+		if strings.Contains(header, frame) {
 			spinner = true
 		}
 	}
 	if !spinner {
-		t.Fatalf("band = %q, want a spinner frame", band)
+		t.Fatalf("header = %q, want a spinner frame", header)
 	}
 
 	m, _ = send(t, m, loadedMsgFor(t, newFakeLoader()))
 	m, cmd := send(t, m, tickMsg{})
-	band = strings.SplitN(m.View().Content, "\n", 2)[0]
-	if !strings.Contains(band, "in flight") {
-		t.Fatalf("band = %q, want the live counts", band)
+	header = strings.SplitN(m.View().Content, "\n", 2)[0]
+	if !strings.Contains(header, "in flight") {
+		t.Fatalf("header = %q, want the live counts", header)
 	}
 	if cmd != nil {
 		t.Fatalf("idle tick returned a command, want nil")
@@ -427,19 +429,16 @@ func TestRailDrawsDelayWindows(t *testing.T) {
 	}
 
 	lines := strings.Split(m.View().Content, "\n")
-	scale := lines[2]
-	if !strings.Contains(scale, "TASKS") || !strings.Contains(scale, "IDLE") || !strings.Contains(scale, "20m") {
-		t.Fatalf("scale header = %q, want TASKS, IDLE and the 20m delay", scale)
-	}
-	if !strings.Contains(scale, "\u2502") {
-		t.Fatalf("scale header = %q, want the rail column rule", scale)
+	edge := ansi.Strip(lines[1])
+	if !strings.Contains(edge, "TASKS") || !strings.Contains(edge, "IDLE") || !strings.Contains(edge, "20m") {
+		t.Fatalf("card edge = %q, want TASKS, IDLE and the 20m delay", edge)
 	}
 
 	bars := map[string]int{}
 	for _, line := range lines {
 		plain := ansi.Strip(line)
 		for _, id := range []string{"TSK-1", "TSK-2", "TSK-3"} {
-			if strings.Contains(plain, id) && strings.Contains(plain, "\u2502") {
+			if strings.Contains(plain, id) {
 				bars[id] = strings.Count(strings.ReplaceAll(plain, id, ""), "\u2501")
 			}
 		}
@@ -455,7 +454,7 @@ func TestRailDrawsDelayWindows(t *testing.T) {
 	}
 	for _, line := range lines {
 		plain := ansi.Strip(line)
-		if strings.Contains(plain, "TSK-3") && strings.Contains(plain, "\u2502") && !strings.Contains(plain, "\u2502\u2501") {
+		if strings.Contains(plain, "TSK-3") && !strings.Contains(plain, "\u2502\u2501") {
 			t.Fatalf("TSK-3 bar does not start at the column rule: %q", plain)
 		}
 	}
@@ -496,9 +495,10 @@ func TestColorFrameUsesCommittedPalette(t *testing.T) {
 	frame := m.View().Content
 
 	for _, want := range []struct{ name, code string }{
-		{"band ground", "48;5;235m"},
-		{"signal ink", "38;5;149m"},
-		{"delay ink", "38;5;203m"},
+		{"header ground", "48;5;235m"},
+		{"amber ink", "38;5;214m"},
+		{"motion ink", "38;5;43m"},
+		{"held ink", "38;5;203m"},
 	} {
 		if !strings.Contains(frame, want.code) {
 			t.Fatalf("frame is missing the %s (%q):\n%q", want.name, want.code, frame)
@@ -511,14 +511,15 @@ func TestRailKeepsYoungClaimsVisible(t *testing.T) {
 		ID: 1, ProjectID: 1, Title: "Fresh claim", Status: task.StatusInProgress,
 		ClaimedAt: &baseTime, CreatedAt: baseTime, UpdatedAt: baseTime,
 	}}
-	m := New(context.Background(), &fakeLoader{project: fixtureProject(), tasks: tasks}, baseOptions())
+	loader := &fakeLoader{project: fixtureProject(), tasks: tasks}
+	m := New(context.Background(), Backend{Loader: loader}, baseOptions())
 	m.now = func() time.Time { return baseTime }
 	m, _ = send(t, m, tea.WindowSizeMsg{Width: 120, Height: 24})
 	m, _ = send(t, m, loadedMsg{project: fixtureProject(), tasks: tasks})
 
 	line := ""
 	for _, candidate := range strings.Split(ansi.Strip(m.View().Content), "\n") {
-		if strings.HasPrefix(candidate, "\u00b7 TSK-1") {
+		if strings.Contains(candidate, "Fresh claim") {
 			line = candidate
 		}
 	}
@@ -540,8 +541,11 @@ func TestNarrowTreeShowsStateWords(t *testing.T) {
 func TestFocusChangesSelectionTreatment(t *testing.T) {
 	tree := func(m Model) string {
 		for _, line := range strings.Split(m.View().Content, "\n") {
-			if strings.HasPrefix(ansi.Strip(line), "\u00b7 TSK-2") {
-				return line
+			plain := ansi.Strip(line)
+			if strings.HasPrefix(plain, "\u2551") || strings.HasPrefix(plain, "\u2502") {
+				if strings.Contains(plain, "TSK-2") && strings.Contains(plain, "OAuth") {
+					return line
+				}
 			}
 		}
 		return ""
@@ -549,7 +553,7 @@ func TestFocusChangesSelectionTreatment(t *testing.T) {
 
 	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
 	m, _ = send(t, m, keyPress('j'))
-	if line := tree(m); !strings.Contains(line, "\x1b[7m") {
+	if line := tree(m); !strings.Contains(line, "7m") {
 		t.Fatalf("focused selection is not reverse video: %q", line)
 	}
 
@@ -559,14 +563,14 @@ func TestFocusChangesSelectionTreatment(t *testing.T) {
 	}
 }
 
-func TestBandShowsFreshness(t *testing.T) {
+func TestHeaderShowsFreshness(t *testing.T) {
 	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
-	band := strings.SplitN(ansi.Strip(m.View().Content), "\n", 2)[0]
-	if !strings.Contains(band, "updated 2m ago") {
-		t.Fatalf("band = %q, want the freshness line", band)
+	header := strings.SplitN(ansi.Strip(m.View().Content), "\n", 2)[0]
+	if !strings.Contains(header, "updated 2m ago") {
+		t.Fatalf("header = %q, want the freshness line", header)
 	}
-	if !strings.Contains(band, "mono") {
-		t.Fatalf("band = %q, want the mono tag that explains the missing colour", band)
+	if !strings.Contains(header, "mono") {
+		t.Fatalf("header = %q, want the mono tag that explains the missing colour", header)
 	}
 }
 
@@ -576,11 +580,11 @@ func TestLightBackgroundSwapsPalette(t *testing.T) {
 	m, _ = send(t, m, tea.BackgroundColorMsg{Color: color.RGBA{R: 255, G: 255, B: 255, A: 255}})
 
 	frame := m.View().Content
-	if !strings.Contains(frame, "\x1b[38;5;64m") {
-		t.Fatalf("light frame is missing the adapted signal colour:\n%q", frame)
+	if !strings.Contains(frame, "\x1b[38;5;30m") {
+		t.Fatalf("light frame is missing the adapted motion colour:\n%q", frame)
 	}
-	if strings.Contains(frame, "\x1b[38;5;149m") {
-		t.Fatalf("light frame kept the dark signal colour:\n%q", frame)
+	if strings.Contains(frame, "\x1b[38;5;43m") {
+		t.Fatalf("light frame kept the dark motion colour:\n%q", frame)
 	}
 	if !m.light {
 		t.Fatal("model did not record the light background")

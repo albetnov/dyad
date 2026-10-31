@@ -1,4 +1,4 @@
-// Package tui implements Dyad's read-only terminal dashboard.
+// Package tui implements Dyad's terminal dashboard.
 package tui
 
 import (
@@ -10,17 +10,43 @@ import (
 
 	"github.com/albetnov/dyad/internal/bundle"
 	"github.com/albetnov/dyad/internal/core"
+	"github.com/albetnov/dyad/internal/decision"
 	"github.com/albetnov/dyad/internal/project"
+	"github.com/albetnov/dyad/internal/question"
 	"github.com/albetnov/dyad/internal/task"
 )
 
-// Loader loads the read-only data shown by the shell.
+// Loader loads the data shown by the shell.
 type Loader interface {
 	Load(ctx context.Context) (project.Project, []task.Task, error)
 	Detail(ctx context.Context, taskID core.TaskID) (bundle.Bundle, error)
 }
 
-// Options configures presentation derived from the process environment.
+// Editor applies the task mutations the shell can request. All calls happen
+// inside tea.Cmd, never during Update.
+type Editor interface {
+	AddTask(ctx context.Context, input task.AddInput) (task.Task, error)
+	UpdateTaskInfo(ctx context.Context, input task.UpdateInfoInput) (task.Task, error)
+	UpdateTaskStatus(ctx context.Context, input task.UpdateStatusInput) (task.Task, error)
+	ClaimTask(ctx context.Context, input task.ClaimInput) (task.Task, error)
+}
+
+// Catalog lists the project's decisions and open questions for the drawers.
+type Catalog interface {
+	Decisions(ctx context.Context) ([]decision.Decision, error)
+	Questions(ctx context.Context) ([]question.Question, error)
+}
+
+// Backend groups the ports the shell consumes. Editor and Catalog may be nil
+// when the caller only wants the read-only surface.
+type Backend struct {
+	Loader  Loader
+	Editor  Editor
+	Catalog Catalog
+}
+
+// Options configures presentation and identity derived from the process
+// environment.
 type Options struct {
 	// Color enables semantic colors. Set false when NO_COLOR is present.
 	Color bool
@@ -32,11 +58,13 @@ type Options struct {
 	Motion bool
 	// Now returns the time shown by claim windows. Leave nil to use time.Now.
 	Now func() time.Time
+	// Agent is the self-reported identity recorded by the claim action.
+	Agent task.AgentInfo
 }
 
 // Run starts the dashboard on out and blocks until the user quits.
-func Run(ctx context.Context, loader Loader, out io.Writer, options Options) error {
-	program := tea.NewProgram(New(ctx, loader, options), tea.WithContext(ctx), tea.WithOutput(out))
+func Run(ctx context.Context, backend Backend, out io.Writer, options Options) error {
+	program := tea.NewProgram(New(ctx, backend, options), tea.WithContext(ctx), tea.WithOutput(out))
 	_, err := program.Run()
 	return err
 }
