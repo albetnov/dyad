@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-10-31T16:40:00Z",
+  "title": "Design System: Dyad",
+  "extensions": {
+    "colorMeta": {
+      "signal-chartreuse": {
+        "role": "primary",
+        "displayName": "Signal Chartreuse",
+        "canonical": "#afd700",
+        "tonalRamp": ["#5f8700", "#87af00", "#afd700", "#d7ff00"]
+      },
+      "alert-vermilion": {
+        "role": "primary",
+        "displayName": "Alert Vermilion",
+        "canonical": "#ff5f5f",
+        "tonalRamp": ["#af0000", "#d70000", "#ff5f5f", "#ff8787"]
+      },
+      "band-slate": {
+        "role": "neutral",
+        "displayName": "Band Slate",
+        "canonical": "#262626",
+        "tonalRamp": ["#1c1c1c", "#262626", "#303030", "#3a3a3a"]
+      },
+      "bone-ink": {
+        "role": "neutral",
+        "displayName": "Bone Ink",
+        "canonical": "#eeeeee",
+        "tonalRamp": ["#bcbcbc", "#d0d0d0", "#eeeeee", "#ffffff"]
+      },
+      "tunnel-grey": {
+        "role": "neutral",
+        "displayName": "Tunnel Grey",
+        "canonical": "#808080",
+        "tonalRamp": ["#585858", "#6c6c6c", "#808080", "#949494"]
+      },
+      "rule-grey": {
+        "role": "neutral",
+        "displayName": "Rule Grey",
+        "canonical": "#444444",
+        "tonalRamp": ["#303030", "#3a3a3a", "#444444", "#585858"]
+      }
+    },
+    "typographyMeta": {
+      "band": { "displayName": "Band", "purpose": "Signal-board identity and live counts, bold bone on band slate." },
+      "heading": { "displayName": "Heading", "purpose": "Pinned record ID and title at the top of the inspector." },
+      "body": { "displayName": "Body", "purpose": "Values, titles, scopes, criteria, decisions, questions." },
+      "label": { "displayName": "Label", "purpose": "Uppercase masthead labels and section headings in tunnel grey." }
+    },
+    "shadows": [],
+    "motion": [
+      { "name": "tick", "value": "80ms timer", "purpose": "Spinner frame and eased inspector scrolling; idle ticks stop." }
+    ],
+    "breakpoints": [
+      { "name": "narrow", "value": "80 columns" },
+      { "name": "rail", "value": "100 columns" },
+      { "name": "floor", "value": "60x12" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Band",
+      "kind": "nav",
+      "refersTo": "band",
+      "description": "Signal-board header and footer field; always dark, always full width.",
+      "html": "<div class=\"ds-band\"><span class=\"who\">Dyad</span><span class=\"counts\">31 Oct · 1 in flight · 2 held · 5 records</span></div>",
+      "css": ".ds-band { display:flex; justify-content:space-between; background:ansi235; color:ansi255; font-weight:700; } .ds-band .counts { color:ansi250; font-weight:400; } .ds-band .held { color:ansi203; }"
+    },
+    {
+      "name": "Delay rail",
+      "kind": "custom",
+      "refersTo": "rail-bar-active",
+      "description": "Delay column on the tree's right edge: one bar per open claim, length is time since its last movement, flush against a full-height column rule.",
+      "html": "<span class=\"ds-rail\"><span class=\"bar-active\"></span><span class=\"bar-held\"></span></span>",
+      "css": ".ds-rail { display:inline-grid; grid-auto-flow:column; width:16ch; } .bar-active { background:ansi149; } .bar-held { background:ansi203; }"
+    },
+    {
+      "name": "Movement card",
+      "kind": "custom",
+      "refersTo": "tree-row-selected",
+      "description": "Inspector masthead and sections: fixed label column, one hairline, uppercase section labels.",
+      "html": "<div class=\"ds-card\"><div class=\"row\"><span class=\"label\">STATUS</span><span>in_progress</span></div><div class=\"row\"><span class=\"label\">CLAIM</span><span>agent-a · omp</span></div></div>",
+      "css": ".ds-card .label { display:inline-block; width:8ch; color:ansi244; text-transform:uppercase; } .ds-card .row { white-space:pre; } .ds-card .rule { color:ansi238; }"
+    }
+  ]
+}
