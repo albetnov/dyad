@@ -31,6 +31,9 @@ type taskRow struct {
 	LastSummary      string    `gorm:"not null;default:''"`
 	CreatedAt        time.Time `gorm:"not null"`
 	UpdatedAt        time.Time `gorm:"not null"`
+
+	CompletionRatio         *float64
+	PartialReasonDecisionID *int64
 }
 
 func (taskRow) TableName() string {

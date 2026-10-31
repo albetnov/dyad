@@ -387,7 +387,7 @@ func TestTaskRepositoryUpdateStatus(t *testing.T) {
 	})
 	updatedAt := testNow.Add(time.Minute)
 
-	updated, err := repo.UpdateStatus(ctx, created.ID, task.StatusInProgress, task.StatusAwaitingReview, "ready", updatedAt)
+	updated, err := repo.UpdateStatus(ctx, created.ID, task.StatusInProgress, task.StatusUpdate{Status: task.StatusAwaitingReview, Summary: "ready"}, updatedAt)
 	if err != nil {
 		t.Fatalf("UpdateStatus() error = %v", err)
 	}
@@ -401,9 +401,57 @@ func TestTaskRepositoryUpdateStatus(t *testing.T) {
 		t.Fatalf("UpdatedAt = %v, want %v", updated.UpdatedAt, updatedAt)
 	}
 
-	_, err = repo.UpdateStatus(ctx, created.ID, task.StatusInProgress, task.StatusDone, "stale", updatedAt)
+	_, err = repo.UpdateStatus(ctx, created.ID, task.StatusInProgress, task.StatusUpdate{Status: task.StatusDone, Summary: "stale"}, updatedAt)
 	if !errors.Is(err, core.ErrConflict) {
 		t.Fatalf("stale UpdateStatus() error = %v, want ErrConflict", err)
+	}
+}
+
+func TestTaskRepositoryPartialTracking(t *testing.T) {
+	db := openTestDB(t)
+	repo := NewTaskRepository(db.Gorm)
+	ctx := context.Background()
+	created := createTestTask(t, repo, task.Task{
+		ProjectID: 1,
+		Title:     "Partial",
+		Status:    task.StatusInProgress,
+	})
+	updatedAt := testNow.Add(time.Minute)
+
+	updated, err := repo.UpdateStatus(ctx, created.ID, task.StatusInProgress, task.StatusUpdate{
+		Status:                  task.StatusAwaitingReview,
+		CompletionRatio:         new(0.6),
+		PartialReasonDecisionID: new(core.DecisionID(3)),
+	}, updatedAt)
+	if err != nil {
+		t.Fatalf("UpdateStatus(partial) error = %v", err)
+	}
+	if updated.CompletionRatio == nil || *updated.CompletionRatio != 0.6 {
+		t.Fatalf("CompletionRatio = %v, want 0.6", updated.CompletionRatio)
+	}
+	if updated.PartialReasonDecisionID == nil || *updated.PartialReasonDecisionID != 3 {
+		t.Fatalf("PartialReasonDecisionID = %v, want DEC-3", updated.PartialReasonDecisionID)
+	}
+
+	saved, err := repo.Get(ctx, created.ID)
+	if err != nil {
+		t.Fatalf("Get() error = %v", err)
+	}
+	if saved.CompletionRatio == nil || *saved.CompletionRatio != 0.6 {
+		t.Fatalf("persisted CompletionRatio = %v, want 0.6", saved.CompletionRatio)
+	}
+	if saved.PartialReasonDecisionID == nil || *saved.PartialReasonDecisionID != 3 {
+		t.Fatalf("persisted PartialReasonDecisionID = %v, want DEC-3", saved.PartialReasonDecisionID)
+	}
+
+	cleared, err := repo.UpdateStatus(ctx, created.ID, task.StatusAwaitingReview, task.StatusUpdate{
+		Status: task.StatusDone,
+	}, updatedAt)
+	if err != nil {
+		t.Fatalf("UpdateStatus(done) error = %v", err)
+	}
+	if cleared.CompletionRatio != nil || cleared.PartialReasonDecisionID != nil {
+		t.Fatalf("cleared tracking = (%v, %v), want nil", cleared.CompletionRatio, cleared.PartialReasonDecisionID)
 	}
 }
 
@@ -411,7 +459,7 @@ func TestTaskRepositoryUpdateStatusNotFound(t *testing.T) {
 	db := openTestDB(t)
 	repo := NewTaskRepository(db.Gorm)
 
-	_, err := repo.UpdateStatus(context.Background(), core.TaskID(99), task.StatusInProgress, task.StatusDone, "", testNow)
+	_, err := repo.UpdateStatus(context.Background(), core.TaskID(99), task.StatusInProgress, task.StatusUpdate{Status: task.StatusDone}, testNow)
 	if !errors.Is(err, core.ErrNotFound) {
 		t.Fatalf("UpdateStatus() error = %v, want ErrNotFound", err)
 	}

@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"strings"
+
 	"github.com/spf13/cobra"
 
 	"github.com/albetnov/dyad/internal/task"
@@ -8,9 +10,11 @@ import (
 
 func newTaskUpdateCommand(deps Deps) *cobra.Command {
 	var (
-		statusValue string
-		summary     string
-		asJSON      bool
+		statusValue     string
+		summary         string
+		completionRatio float64
+		partialReason   string
+		asJSON          bool
 	)
 
 	cmd := &cobra.Command{
@@ -27,11 +31,23 @@ func newTaskUpdateCommand(deps Deps) *cobra.Command {
 				return err
 			}
 
-			updated, err := deps.Tasks.UpdateStatus(cmd.Context(), task.UpdateStatusInput{
+			input := task.UpdateStatusInput{
 				TaskID:  taskID,
 				Status:  status,
 				Summary: summary,
-			})
+			}
+			if cmd.Flags().Changed("completion-ratio") {
+				input.CompletionRatio = &completionRatio
+			}
+			if strings.TrimSpace(partialReason) != "" {
+				decisionID, err := parseDecisionIDArg(partialReason)
+				if err != nil {
+					return err
+				}
+				input.PartialReasonDecisionID = &decisionID
+			}
+
+			updated, err := deps.Tasks.UpdateStatus(cmd.Context(), input)
 			if err != nil {
 				return err
 			}
@@ -41,6 +57,8 @@ func newTaskUpdateCommand(deps Deps) *cobra.Command {
 
 	cmd.Flags().StringVar(&statusValue, "status", "", "new task status")
 	cmd.Flags().StringVar(&summary, "summary", "", "status update summary")
+	cmd.Flags().Float64Var(&completionRatio, "completion-ratio", 0, "partial completion ratio between 0.1 and 0.9")
+	cmd.Flags().StringVar(&partialReason, "partial-reason", "", "accepted decision such as DEC-1 justifying deferred scope")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print machine-readable JSON")
 
 	return cmd

@@ -3,12 +3,14 @@ package task
 import (
 	"context"
 	"errors"
+	"math"
 	"sort"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/albetnov/dyad/internal/core"
+	"github.com/albetnov/dyad/internal/decision"
 )
 
 var testNow = time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
@@ -74,7 +76,7 @@ func (r *fakeRepository) Claim(_ context.Context, id core.TaskID, agent AgentInf
 	return task, nil
 }
 
-func (r *fakeRepository) UpdateStatus(_ context.Context, id core.TaskID, from Status, to Status, summary string, at time.Time) (Task, error) {
+func (r *fakeRepository) UpdateStatus(_ context.Context, id core.TaskID, from Status, update StatusUpdate, at time.Time) (Task, error) {
 	task, ok := r.tasks[id]
 	if !ok {
 		return Task{}, core.ErrNotFound
@@ -83,8 +85,10 @@ func (r *fakeRepository) UpdateStatus(_ context.Context, id core.TaskID, from St
 		return Task{}, core.ErrConflict
 	}
 
-	task.Status = to
-	task.LastSummary = summary
+	task.Status = update.Status
+	task.LastSummary = update.Summary
+	task.CompletionRatio = update.CompletionRatio
+	task.PartialReasonDecisionID = update.PartialReasonDecisionID
 	task.UpdatedAt = at
 	r.tasks[id] = task
 	return task, nil
@@ -136,10 +140,32 @@ func (r *fakeRepository) HasChildren(_ context.Context, id core.TaskID) (bool, e
 	return false, nil
 }
 
+type fakeDecisionLookup struct {
+	decisions map[core.DecisionID]decision.Decision
+	err       error
+}
+
+func (f *fakeDecisionLookup) Get(_ context.Context, id core.DecisionID) (decision.Decision, error) {
+	if f.err != nil {
+		return decision.Decision{}, f.err
+	}
+	found, ok := f.decisions[id]
+	if !ok {
+		return decision.Decision{}, core.ErrNotFound
+	}
+	return found, nil
+}
+
 func newTestService() (*Service, *fakeRepository) {
+	service, repo, _ := newTestServiceWithDecisions()
+	return service, repo
+}
+
+func newTestServiceWithDecisions() (*Service, *fakeRepository, *fakeDecisionLookup) {
 	repo := newFakeRepository()
+	decisions := &fakeDecisionLookup{decisions: make(map[core.DecisionID]decision.Decision)}
 	clock := core.ClockFunc(func() time.Time { return testNow })
-	return NewService(repo, clock), repo
+	return NewService(repo, decisions, clock), repo, decisions
 }
 
 func addTestTask(t *testing.T, service *Service, projectID core.ProjectID, title string) Task {
@@ -1022,5 +1048,240 @@ func TestDeleteInvalidID(t *testing.T) {
 	service, _ := newTestService()
 	if err := service.Delete(context.Background(), 0); !errors.Is(err, core.ErrInvalidInput) {
 		t.Fatalf("Delete() error = %v, want ErrInvalidInput", err)
+	}
+}
+
+func claimedTestTask(t *testing.T, service *Service, projectID core.ProjectID) Task {
+	t.Helper()
+
+	created := addTestTask(t, service, projectID, "Partial work")
+	if _, err := service.Claim(context.Background(), ClaimInput{TaskID: created.ID, Agent: agentInfo("agent-a")}); err != nil {
+		t.Fatalf("Claim() error = %v", err)
+	}
+	return created
+}
+
+func acceptedDecision(id core.DecisionID, projectID core.ProjectID) decision.Decision {
+	return decision.Decision{ID: id, ProjectID: projectID, Status: decision.StatusAccepted}
+}
+
+func TestUpdateStatusPartialTracking(t *testing.T) {
+	service, _, decisions := newTestServiceWithDecisions()
+	decisions.decisions[1] = acceptedDecision(1, 1)
+	created := claimedTestTask(t, service, 1)
+
+	updated, err := service.UpdateStatus(context.Background(), UpdateStatusInput{
+		TaskID:                  created.ID,
+		Status:                  StatusAwaitingReview,
+		Summary:                 "shipped 60%",
+		CompletionRatio:         new(0.6),
+		PartialReasonDecisionID: new(core.DecisionID(1)),
+	})
+	if err != nil {
+		t.Fatalf("UpdateStatus() error = %v", err)
+	}
+	if updated.CompletionRatio == nil || *updated.CompletionRatio != 0.6 {
+		t.Fatalf("CompletionRatio = %v, want 0.6", updated.CompletionRatio)
+	}
+	if updated.PartialReasonDecisionID == nil || *updated.PartialReasonDecisionID != 1 {
+		t.Fatalf("PartialReasonDecisionID = %v, want DEC-1", updated.PartialReasonDecisionID)
+	}
+}
+
+func TestUpdateStatusKeepsPartialTracking(t *testing.T) {
+	service, _, decisions := newTestServiceWithDecisions()
+	decisions.decisions[1] = acceptedDecision(1, 1)
+	created := claimedTestTask(t, service, 1)
+
+	if _, err := service.UpdateStatus(context.Background(), UpdateStatusInput{
+		TaskID:                  created.ID,
+		Status:                  StatusAwaitingReview,
+		CompletionRatio:         new(0.4),
+		PartialReasonDecisionID: new(core.DecisionID(1)),
+	}); err != nil {
+		t.Fatalf("UpdateStatus(partial) error = %v", err)
+	}
+
+	updated, err := service.UpdateStatus(context.Background(), UpdateStatusInput{
+		TaskID: created.ID,
+		Status: StatusInProgress,
+	})
+	if err != nil {
+		t.Fatalf("UpdateStatus(in_progress) error = %v", err)
+	}
+	if updated.CompletionRatio == nil || *updated.CompletionRatio != 0.4 {
+		t.Fatalf("CompletionRatio = %v, want retained 0.4", updated.CompletionRatio)
+	}
+	if updated.PartialReasonDecisionID == nil || *updated.PartialReasonDecisionID != 1 {
+		t.Fatalf("PartialReasonDecisionID = %v, want retained DEC-1", updated.PartialReasonDecisionID)
+	}
+}
+
+func TestUpdateStatusTerminalClearsPartialTracking(t *testing.T) {
+	service, _, decisions := newTestServiceWithDecisions()
+	decisions.decisions[1] = acceptedDecision(1, 1)
+	created := claimedTestTask(t, service, 1)
+
+	if _, err := service.UpdateStatus(context.Background(), UpdateStatusInput{
+		TaskID:                  created.ID,
+		Status:                  StatusAwaitingReview,
+		CompletionRatio:         new(0.8),
+		PartialReasonDecisionID: new(core.DecisionID(1)),
+	}); err != nil {
+		t.Fatalf("UpdateStatus(partial) error = %v", err)
+	}
+
+	updated, err := service.UpdateStatus(context.Background(), UpdateStatusInput{
+		TaskID: created.ID,
+		Status: StatusDone,
+	})
+	if err != nil {
+		t.Fatalf("UpdateStatus(done) error = %v", err)
+	}
+	if updated.CompletionRatio != nil || updated.PartialReasonDecisionID != nil {
+		t.Fatalf("terminal tracking = (%v, %v), want nil", updated.CompletionRatio, updated.PartialReasonDecisionID)
+	}
+}
+
+func TestUpdateStatusPartialValidation(t *testing.T) {
+	tests := []struct {
+		name       string
+		ratio      *float64
+		reason     *core.DecisionID
+		prepare    func(*fakeDecisionLookup)
+		wantErr    error
+		wantDetail string
+	}{
+		{
+			name:       "ratio below range",
+			ratio:      new(0.05),
+			reason:     new(core.DecisionID(1)),
+			wantErr:    core.ErrInvalidInput,
+			wantDetail: "completion ratio",
+		},
+		{
+			name:       "ratio above range",
+			ratio:      new(0.95),
+			reason:     new(core.DecisionID(1)),
+			wantErr:    core.ErrInvalidInput,
+			wantDetail: "completion ratio",
+		},
+		{
+			name:       "ratio complete",
+			ratio:      new(1.0),
+			reason:     new(core.DecisionID(1)),
+			wantErr:    core.ErrInvalidInput,
+			wantDetail: "completion ratio",
+		},
+		{
+			name:       "ratio not a number",
+			ratio:      new(math.NaN()),
+			reason:     new(core.DecisionID(1)),
+			wantErr:    core.ErrInvalidInput,
+			wantDetail: "completion ratio",
+		},
+		{
+			name:       "ratio without reason",
+			ratio:      new(0.5),
+			wantErr:    core.ErrInvalidInput,
+			wantDetail: "requires a partial reason decision",
+		},
+		{
+			name:       "reason without ratio",
+			reason:     new(core.DecisionID(1)),
+			wantErr:    core.ErrInvalidInput,
+			wantDetail: "requires a completion ratio",
+		},
+		{
+			name:   "reason not accepted",
+			ratio:  new(0.5),
+			reason: new(core.DecisionID(1)),
+			prepare: func(lookup *fakeDecisionLookup) {
+				lookup.decisions[1] = decision.Decision{ID: 1, ProjectID: 1, Status: decision.StatusProposed}
+			},
+			wantErr:    core.ErrInvalidInput,
+			wantDetail: "an accepted decision is required",
+		},
+		{
+			name:   "reason in another project",
+			ratio:  new(0.5),
+			reason: new(core.DecisionID(1)),
+			prepare: func(lookup *fakeDecisionLookup) {
+				lookup.decisions[1] = acceptedDecision(1, 2)
+			},
+			wantErr:    core.ErrConflict,
+			wantDetail: "belongs to another project",
+		},
+		{
+			name:    "reason missing",
+			ratio:   new(0.5),
+			reason:  new(core.DecisionID(1)),
+			wantErr: core.ErrNotFound,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			service, _, decisions := newTestServiceWithDecisions()
+			if tt.prepare != nil {
+				tt.prepare(decisions)
+			}
+			created := claimedTestTask(t, service, 1)
+
+			_, err := service.UpdateStatus(context.Background(), UpdateStatusInput{
+				TaskID:                  created.ID,
+				Status:                  StatusAwaitingReview,
+				CompletionRatio:         tt.ratio,
+				PartialReasonDecisionID: tt.reason,
+			})
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("UpdateStatus() error = %v, want %v", err, tt.wantErr)
+			}
+			if tt.wantDetail != "" && !strings.Contains(err.Error(), tt.wantDetail) {
+				t.Fatalf("UpdateStatus() error = %q, want substring %q", err, tt.wantDetail)
+			}
+		})
+	}
+}
+
+func TestUpdateStatusRejectsPartialOnTerminal(t *testing.T) {
+	service, _, decisions := newTestServiceWithDecisions()
+	decisions.decisions[1] = acceptedDecision(1, 1)
+	created := claimedTestTask(t, service, 1)
+
+	_, err := service.UpdateStatus(context.Background(), UpdateStatusInput{
+		TaskID:                  created.ID,
+		Status:                  StatusDone,
+		CompletionRatio:         new(0.5),
+		PartialReasonDecisionID: new(core.DecisionID(1)),
+	})
+	if !errors.Is(err, core.ErrInvalidInput) {
+		t.Fatalf("UpdateStatus(done, partial) error = %v, want ErrInvalidInput", err)
+	}
+}
+
+func TestBundlePartialTracking(t *testing.T) {
+	service, _, decisions := newTestServiceWithDecisions()
+	decisions.decisions[1] = acceptedDecision(1, 1)
+	created := claimedTestTask(t, service, 1)
+
+	if _, err := service.UpdateStatus(context.Background(), UpdateStatusInput{
+		TaskID:                  created.ID,
+		Status:                  StatusAwaitingReview,
+		CompletionRatio:         new(0.6),
+		PartialReasonDecisionID: new(core.DecisionID(1)),
+	}); err != nil {
+		t.Fatalf("UpdateStatus() error = %v", err)
+	}
+
+	bundle, err := service.Bundle(context.Background(), created.ID)
+	if err != nil {
+		t.Fatalf("Bundle() error = %v", err)
+	}
+	markdown := bundle.Markdown()
+	for _, want := range []string{"- Completion ratio: 0.6", "- Partial reason: DEC-1"} {
+		if !strings.Contains(markdown, want) {
+			t.Fatalf("bundle Markdown missing %q:\n%s", want, markdown)
+		}
 	}
 }

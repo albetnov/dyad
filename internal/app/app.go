@@ -133,7 +133,7 @@ func (a *App) claimTask(ctx context.Context, input task.ClaimInput) (task.Task, 
 	}
 	defer db.Close()
 
-	service := task.NewService(sqlite.NewTaskRepository(db.Gorm), a.clock)
+	service := a.taskService(db)
 	return service.Claim(ctx, input)
 }
 
@@ -144,7 +144,7 @@ func (a *App) updateTaskStatus(ctx context.Context, input task.UpdateStatusInput
 	}
 	defer db.Close()
 
-	service := task.NewService(sqlite.NewTaskRepository(db.Gorm), a.clock)
+	service := a.taskService(db)
 	return service.UpdateStatus(ctx, input)
 }
 
@@ -155,7 +155,7 @@ func (a *App) updateTaskInfo(ctx context.Context, input task.UpdateInfoInput) (t
 	}
 	defer db.Close()
 
-	service := task.NewService(sqlite.NewTaskRepository(db.Gorm), a.clock)
+	service := a.taskService(db)
 	return service.UpdateInfo(ctx, input)
 }
 
@@ -166,7 +166,7 @@ func (a *App) deleteTask(ctx context.Context, id core.TaskID) error {
 	}
 	defer db.Close()
 
-	service := task.NewService(sqlite.NewTaskRepository(db.Gorm), a.clock)
+	service := a.taskService(db)
 	return service.Delete(ctx, id)
 }
 
@@ -177,10 +177,7 @@ func (a *App) taskBundle(ctx context.Context, id core.TaskID) (bundle.Bundle, er
 	}
 	defer db.Close()
 
-	taskService := task.NewService(sqlite.NewTaskRepository(db.Gorm), a.clock)
-	decisionService := decision.NewService(sqlite.NewDecisionRepository(db.Gorm), a.clock)
-	questionService := question.NewService(sqlite.NewQuestionRepository(db.Gorm), taskService, decisionService, a.clock)
-	return bundle.Build(ctx, id, taskService, decisionService, questionService)
+	return bundle.Build(ctx, id, a.taskService(db), a.decisionService(db), a.questionService(db))
 }
 
 func (a *App) createDecision(ctx context.Context, input decision.CreateInput) (decision.Decision, error) {
@@ -196,7 +193,7 @@ func (a *App) createDecision(ctx context.Context, input decision.CreateInput) (d
 	}
 	input.ProjectID = currentProject.ID
 
-	service := decision.NewService(sqlite.NewDecisionRepository(db.Gorm), a.clock)
+	service := a.decisionService(db)
 	return service.Create(ctx, input)
 }
 
@@ -213,7 +210,7 @@ func (a *App) listDecisions(ctx context.Context, input decision.ListInput) ([]de
 	}
 	input.ProjectID = currentProject.ID
 
-	service := decision.NewService(sqlite.NewDecisionRepository(db.Gorm), a.clock)
+	service := a.decisionService(db)
 	return service.List(ctx, input)
 }
 
@@ -224,7 +221,7 @@ func (a *App) getDecision(ctx context.Context, id core.DecisionID) (decision.Dec
 	}
 	defer db.Close()
 
-	service := decision.NewService(sqlite.NewDecisionRepository(db.Gorm), a.clock)
+	service := a.decisionService(db)
 	return service.Get(ctx, id)
 }
 
@@ -235,7 +232,7 @@ func (a *App) acceptDecision(ctx context.Context, id core.DecisionID) (decision.
 	}
 	defer db.Close()
 
-	service := decision.NewService(sqlite.NewDecisionRepository(db.Gorm), a.clock)
+	service := a.decisionService(db)
 	return service.Accept(ctx, id)
 }
 
@@ -246,7 +243,7 @@ func (a *App) rejectDecision(ctx context.Context, id core.DecisionID) (decision.
 	}
 	defer db.Close()
 
-	service := decision.NewService(sqlite.NewDecisionRepository(db.Gorm), a.clock)
+	service := a.decisionService(db)
 	return service.Reject(ctx, id)
 }
 
@@ -257,7 +254,7 @@ func (a *App) supersedeDecision(ctx context.Context, id, supersededBy core.Decis
 	}
 	defer db.Close()
 
-	service := decision.NewService(sqlite.NewDecisionRepository(db.Gorm), a.clock)
+	service := a.decisionService(db)
 	return service.Supersede(ctx, id, supersededBy)
 }
 
@@ -313,10 +310,16 @@ func (a *App) resolveQuestion(ctx context.Context, input question.ResolveInput) 
 	return a.questionService(db).Resolve(ctx, input)
 }
 
+func (a *App) taskService(db *sqlite.DB) *task.Service {
+	return task.NewService(sqlite.NewTaskRepository(db.Gorm), a.decisionService(db), a.clock)
+}
+
+func (a *App) decisionService(db *sqlite.DB) *decision.Service {
+	return decision.NewService(sqlite.NewDecisionRepository(db.Gorm), a.clock)
+}
+
 func (a *App) questionService(db *sqlite.DB) *question.Service {
-	taskService := task.NewService(sqlite.NewTaskRepository(db.Gorm), a.clock)
-	decisionService := decision.NewService(sqlite.NewDecisionRepository(db.Gorm), a.clock)
-	return question.NewService(sqlite.NewQuestionRepository(db.Gorm), taskService, decisionService, a.clock)
+	return question.NewService(sqlite.NewQuestionRepository(db.Gorm), a.taskService(db), a.decisionService(db), a.clock)
 }
 
 func (a *App) uninstall(ctx context.Context, options cli.UninstallOptions) error {
@@ -359,9 +362,9 @@ func (a *App) runMCPTransport(ctx context.Context, transport mcpgo.Transport) er
 		return fmt.Errorf("resolve project: %w", err)
 	}
 
-	taskService := task.NewService(sqlite.NewTaskRepository(db.Gorm), a.clock)
-	decisionService := decision.NewService(sqlite.NewDecisionRepository(db.Gorm), a.clock)
-	questionService := question.NewService(sqlite.NewQuestionRepository(db.Gorm), taskService, decisionService, a.clock)
+	taskService := a.taskService(db)
+	decisionService := a.decisionService(db)
+	questionService := a.questionService(db)
 	logger := slog.New(slog.NewTextHandler(a.errOut, &slog.HandlerOptions{
 		Level: slog.LevelInfo,
 	}))
@@ -406,7 +409,7 @@ func (a *App) openTaskRuntime(ctx context.Context) (*taskRuntime, error) {
 	return &taskRuntime{
 		db:      db,
 		project: currentProject,
-		service: task.NewService(sqlite.NewTaskRepository(db.Gorm), a.clock),
+		service: a.taskService(db),
 	}, nil
 }
 

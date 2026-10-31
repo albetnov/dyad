@@ -43,6 +43,11 @@ func ParseStatus(value string) (Status, error) {
 	return status, nil
 }
 
+// IsTerminal reports whether s ends a task's lifecycle.
+func IsTerminal(s Status) bool {
+	return s == StatusDone || s == StatusCancelled
+}
+
 // CanTransition reports whether a status change is allowed by the domain.
 // Claiming an unassigned task is handled by Service.Claim, not by a direct
 // unassigned -> in_progress transition.

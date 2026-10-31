@@ -115,14 +115,16 @@ func (r *TaskRepository) Claim(ctx context.Context, id core.TaskID, agent task.A
 }
 
 // UpdateStatus atomically applies an expected-status transition.
-func (r *TaskRepository) UpdateStatus(ctx context.Context, id core.TaskID, from task.Status, to task.Status, summary string, at time.Time) (task.Task, error) {
+func (r *TaskRepository) UpdateStatus(ctx context.Context, id core.TaskID, from task.Status, update task.StatusUpdate, at time.Time) (task.Task, error) {
 	result := r.db.WithContext(ctx).
 		Model(&taskRow{}).
 		Where("id = ? AND status = ?", int64(id), string(from)).
 		UpdateColumns(map[string]any{
-			"status":       string(to),
-			"last_summary": summary,
-			"updated_at":   at,
+			"status":                     string(update.Status),
+			"last_summary":               update.Summary,
+			"completion_ratio":           nullableFloat(update.CompletionRatio),
+			"partial_reason_decision_id": nullableDecisionID(update.PartialReasonDecisionID),
+			"updated_at":                 at,
 		})
 	if result.Error != nil {
 		return task.Task{}, translateError(result.Error)
@@ -246,6 +248,9 @@ func taskRowFromTask(t task.Task) taskRow {
 		LastSummary:      t.LastSummary,
 		CreatedAt:        t.CreatedAt,
 		UpdatedAt:        t.UpdatedAt,
+
+		CompletionRatio:         cloneFloat(t.CompletionRatio),
+		PartialReasonDecisionID: cloneDecisionIDValue(t.PartialReasonDecisionID),
 	}
 	if t.ParentID != nil {
 		id := int64(*t.ParentID)
@@ -269,6 +274,9 @@ func taskFromRow(row taskRow) task.Task {
 		LastSummary:      row.LastSummary,
 		CreatedAt:        row.CreatedAt,
 		UpdatedAt:        row.UpdatedAt,
+
+		CompletionRatio:         cloneFloat(row.CompletionRatio),
+		PartialReasonDecisionID: decisionIDValue(row.PartialReasonDecisionID),
 	}
 	if row.ParentID != nil {
 		id := core.TaskID(*row.ParentID)
@@ -298,4 +306,42 @@ func nullableString(value string) any {
 		return nil
 	}
 	return value
+}
+
+func cloneFloat(value *float64) *float64 {
+	if value == nil {
+		return nil
+	}
+	cloned := *value
+	return &cloned
+}
+
+func cloneDecisionIDValue(value *core.DecisionID) *int64 {
+	if value == nil {
+		return nil
+	}
+	cloned := int64(*value)
+	return &cloned
+}
+
+func decisionIDValue(value *int64) *core.DecisionID {
+	if value == nil {
+		return nil
+	}
+	cloned := core.DecisionID(*value)
+	return &cloned
+}
+
+func nullableFloat(value *float64) any {
+	if value == nil {
+		return nil
+	}
+	return *value
+}
+
+func nullableDecisionID(value *core.DecisionID) any {
+	if value == nil {
+		return nil
+	}
+	return int64(*value)
 }

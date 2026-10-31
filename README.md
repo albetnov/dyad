@@ -116,6 +116,9 @@ dyad task claim TSK-1 --agent claude --harness "Claude Code" --model claude-3-7-
 # Advance the lifecycle
 dyad task update TSK-1 --status awaiting_review --summary "Ready for review"
 
+# Record partial delivery with its required rationale ADR
+dyad task update TSK-1 --status awaiting_review --completion-ratio 0.6 --partial-reason DEC-1
+
 # Render a prompt-ready execution bundle
 dyad task bundle TSK-1
 dyad task bundle TSK-1 --json
@@ -213,7 +216,7 @@ Navigate to **MCP Settings** and add a new stdio server:
 | `claim_task` | Records self-reported claimant metadata for an `agent_id`. Duplicate claims are allowed and do not block updates. |
 | `update_task` | Updates title, description, parent, path scopes, or acceptance criteria without changing lifecycle status or claim data. |
 | `update_tasks` | Applies per-item metadata and context updates and returns one result per item. |
-| `update_task_status` | Advances task status and records a summary. Claim identity is not an authorization gate. |
+| `update_task_status` | Advances task status and records a summary. Partial delivery sets `completion_ratio` (0.1–0.9) and must link an accepted `partial_reason_decision_id`; terminal statuses clear partial tracking. Claim identity is not an authorization gate. |
 | `delete_task` | Deletes a leaf task. Tasks with children must be reparented or deleted first. |
 | `delete_tasks` | Deletes multiple leaf tasks in input order and returns one result per item. |
 | `raise_decision_request` | Creates a proposed decision with context, options, consequences, and path scopes. |

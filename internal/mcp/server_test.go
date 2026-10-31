@@ -41,8 +41,8 @@ func newTestServer(t *testing.T) (*Server, *task.Service) {
 		}
 	})
 
-	service := task.NewService(sqlite.NewTaskRepository(db.Gorm), testClock())
 	decisionService := decision.NewService(sqlite.NewDecisionRepository(db.Gorm), testClock())
+	service := task.NewService(sqlite.NewTaskRepository(db.Gorm), decisionService, testClock())
 	questionService := question.NewService(sqlite.NewQuestionRepository(db.Gorm), service, decisionService, testClock())
 	return New(core.ProjectID(1), service, decisionService, questionService, nil), service
 }
@@ -376,6 +376,74 @@ func TestStructuredTaskContextTools(t *testing.T) {
 	}
 	if !strings.Contains(toolText(t, result), "invalid input") {
 		t.Fatalf("tool error = %q, want invalid input", toolText(t, result))
+	}
+}
+
+func TestTaskUpdateStatusPartialTracking(t *testing.T) {
+	server, service := newTestServer(t)
+	created, err := service.Add(context.Background(), task.AddInput{
+		ProjectID: 1,
+		Title:     "Partial delivery",
+	})
+	if err != nil {
+		t.Fatalf("Add() error = %v", err)
+	}
+	if _, err := service.Claim(context.Background(), task.ClaimInput{
+		TaskID: created.ID,
+		Agent:  task.AgentInfo{Label: "agent-a"},
+	}); err != nil {
+		t.Fatalf("Claim() error = %v", err)
+	}
+
+	session := connectTestClient(t, server)
+
+	reason := callTool[decisionView](t, session, "raise_decision_request", map[string]any{
+		"title":    "Defer search",
+		"decision": "Ship without FTS",
+	})
+	callTool[decisionView](t, session, "update_decision_status", map[string]any{
+		"decision_id": reason.ID,
+		"status":      "accepted",
+	})
+
+	updated := callTool[taskView](t, session, "update_task_status", map[string]any{
+		"task_id":                    created.ID.String(),
+		"status":                     "awaiting_review",
+		"summary":                    "shipped 60%",
+		"completion_ratio":           0.6,
+		"partial_reason_decision_id": reason.ID,
+	})
+	if updated.CompletionRatio == nil || *updated.CompletionRatio != 0.6 {
+		t.Fatalf("completion_ratio = %v, want 0.6", updated.CompletionRatio)
+	}
+	if updated.PartialReasonDecisionID != reason.ID {
+		t.Fatalf("partial_reason_decision_id = %q, want %q", updated.PartialReasonDecisionID, reason.ID)
+	}
+
+	result, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
+		Name: "update_task_status",
+		Arguments: map[string]any{
+			"task_id":          created.ID.String(),
+			"status":           "blocked",
+			"completion_ratio": 0.5,
+		},
+	})
+	if err != nil {
+		t.Fatalf("CallTool(missing reason) protocol error = %v", err)
+	}
+	if !result.IsError {
+		t.Fatal("update_task_status without reason IsError = false, want true")
+	}
+	if !strings.Contains(toolText(t, result), "requires a partial reason decision") {
+		t.Fatalf("tool error = %q, want partial reason message", toolText(t, result))
+	}
+
+	done := callTool[taskView](t, session, "update_task_status", map[string]any{
+		"task_id": created.ID.String(),
+		"status":  "done",
+	})
+	if done.CompletionRatio != nil || done.PartialReasonDecisionID != "" {
+		t.Fatalf("terminal tracking = (%v, %q), want cleared", done.CompletionRatio, done.PartialReasonDecisionID)
 	}
 }
 

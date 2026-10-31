@@ -6,20 +6,28 @@ import (
 	"strings"
 
 	"github.com/albetnov/dyad/internal/core"
+	"github.com/albetnov/dyad/internal/decision"
 )
+
+// DecisionLookup resolves architectural decisions used as partial delivery
+// rationale.
+type DecisionLookup interface {
+	Get(ctx context.Context, id core.DecisionID) (decision.Decision, error)
+}
 
 // Service implements task use cases.
 type Service struct {
-	repo  Repository
-	clock core.Clock
+	repo      Repository
+	decisions DecisionLookup
+	clock     core.Clock
 }
 
 // NewService constructs a task service.
-func NewService(repo Repository, clock core.Clock) *Service {
+func NewService(repo Repository, decisions DecisionLookup, clock core.Clock) *Service {
 	if clock == nil {
 		clock = core.SystemClock{}
 	}
-	return &Service{repo: repo, clock: clock}
+	return &Service{repo: repo, decisions: decisions, clock: clock}
 }
 
 // AddInput describes a new task.
@@ -49,6 +57,13 @@ type UpdateStatusInput struct {
 	TaskID  core.TaskID
 	Status  Status
 	Summary string
+
+	// CompletionRatio marks partial delivery and requires a reason decision.
+	// Nil keeps the current tracking unless the target status is terminal.
+	CompletionRatio *float64
+	// PartialReasonDecisionID links the accepted ADR that justifies deferred
+	// scope.
+	PartialReasonDecisionID *core.DecisionID
 }
 
 // UpdateInfoInput describes editable task metadata. Nil fields are unchanged.
@@ -173,18 +188,93 @@ func (s *Service) UpdateStatus(ctx context.Context, input UpdateStatusInput) (Ta
 		return Task{}, fmt.Errorf("%w: %s -> %s", core.ErrInvalidTransition, current.Status, input.Status)
 	}
 
+	completionRatio, partialReason, err := s.resolvePartial(ctx, current, input)
+	if err != nil {
+		return Task{}, err
+	}
+
 	updated, err := s.repo.UpdateStatus(
 		ctx,
 		input.TaskID,
 		current.Status,
-		input.Status,
-		strings.TrimSpace(input.Summary),
+		StatusUpdate{
+			Status:                  input.Status,
+			Summary:                 strings.TrimSpace(input.Summary),
+			CompletionRatio:         completionRatio,
+			PartialReasonDecisionID: partialReason,
+		},
 		s.clock.Now(),
 	)
 	if err != nil {
 		return Task{}, fmt.Errorf("update task status: %w", err)
 	}
 	return updated, nil
+}
+
+// resolvePartial computes the partial tracking state applied by a status
+// update. Terminal statuses clear tracking; other updates keep the current
+// values unless new ones are supplied.
+func (s *Service) resolvePartial(ctx context.Context, current Task, input UpdateStatusInput) (*float64, *core.DecisionID, error) {
+	if IsTerminal(input.Status) {
+		if input.CompletionRatio != nil || input.PartialReasonDecisionID != nil {
+			return nil, nil, fmt.Errorf(
+				"%w: terminal status %s cannot carry partial delivery",
+				core.ErrInvalidInput,
+				input.Status,
+			)
+		}
+		return nil, nil, nil
+	}
+
+	if input.CompletionRatio == nil {
+		if input.PartialReasonDecisionID != nil {
+			return nil, nil, fmt.Errorf("%w: partial reason requires a completion ratio", core.ErrInvalidInput)
+		}
+		return cloneRatio(current.CompletionRatio), cloneDecisionID(current.PartialReasonDecisionID), nil
+	}
+
+	ratio := *input.CompletionRatio
+	if err := ValidateCompletionRatio(ratio); err != nil {
+		return nil, nil, err
+	}
+	if input.PartialReasonDecisionID == nil {
+		return nil, nil, fmt.Errorf(
+			"%w: completion ratio %g requires a partial reason decision",
+			core.ErrInvalidInput,
+			ratio,
+		)
+	}
+
+	reason := *input.PartialReasonDecisionID
+	if err := s.validatePartialReason(ctx, current.ProjectID, reason); err != nil {
+		return nil, nil, err
+	}
+	return &ratio, &reason, nil
+}
+
+// validatePartialReason ensures the linked decision exists in the task's
+// project and was accepted before it justifies deferred scope.
+func (s *Service) validatePartialReason(ctx context.Context, projectID core.ProjectID, id core.DecisionID) error {
+	if !id.Valid() {
+		return fmt.Errorf("%w: partial reason decision id is required", core.ErrInvalidInput)
+	}
+
+	found, err := s.decisions.Get(ctx, id)
+	if err != nil {
+		return fmt.Errorf("load partial reason decision: %w", err)
+	}
+	if found.ProjectID != projectID {
+		return fmt.Errorf("%w: partial reason decision %s belongs to another project", core.ErrConflict, id)
+	}
+	if found.Status != decision.StatusAccepted {
+		return fmt.Errorf(
+			"%w: partial reason decision %s is %s; an accepted decision is required",
+			core.ErrInvalidInput,
+			id,
+			found.Status,
+		)
+	}
+	return nil
 }
 
 // UpdateInfo updates a task's editable metadata. It never changes lifecycle

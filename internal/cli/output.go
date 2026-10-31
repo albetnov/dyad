@@ -28,22 +28,24 @@ type acceptanceCriterionOutput struct {
 }
 
 type taskOutput struct {
-	ID                 string                      `json:"id"`
-	ProjectID          string                      `json:"project_id"`
-	ParentID           string                      `json:"parent_id,omitempty"`
-	Title              string                      `json:"title"`
-	Description        string                      `json:"description,omitempty"`
-	PathScopes         []string                    `json:"path_scopes"`
-	AcceptanceCriteria []acceptanceCriterionOutput `json:"acceptance_criteria"`
-	Status             string                      `json:"status"`
-	ClaimedBy          string                      `json:"claimed_by,omitempty"`
-	ClaimedByHarness   string                      `json:"claimed_by_harness,omitempty"`
-	ClaimedByModel     string                      `json:"claimed_by_model,omitempty"`
-	ClaimedBySession   string                      `json:"claimed_by_session,omitempty"`
-	ClaimedAt          string                      `json:"claimed_at,omitempty"`
-	LastSummary        string                      `json:"last_summary,omitempty"`
-	CreatedAt          string                      `json:"created_at"`
-	UpdatedAt          string                      `json:"updated_at"`
+	ID                      string                      `json:"id"`
+	ProjectID               string                      `json:"project_id"`
+	ParentID                string                      `json:"parent_id,omitempty"`
+	Title                   string                      `json:"title"`
+	Description             string                      `json:"description,omitempty"`
+	PathScopes              []string                    `json:"path_scopes"`
+	AcceptanceCriteria      []acceptanceCriterionOutput `json:"acceptance_criteria"`
+	Status                  string                      `json:"status"`
+	ClaimedBy               string                      `json:"claimed_by,omitempty"`
+	ClaimedByHarness        string                      `json:"claimed_by_harness,omitempty"`
+	ClaimedByModel          string                      `json:"claimed_by_model,omitempty"`
+	ClaimedBySession        string                      `json:"claimed_by_session,omitempty"`
+	ClaimedAt               string                      `json:"claimed_at,omitempty"`
+	LastSummary             string                      `json:"last_summary,omitempty"`
+	CompletionRatio         *float64                    `json:"completion_ratio,omitempty"`
+	PartialReasonDecisionID string                      `json:"partial_reason_decision_id,omitempty"`
+	CreatedAt               string                      `json:"created_at"`
+	UpdatedAt               string                      `json:"updated_at"`
 }
 
 type decisionOutput struct {
@@ -531,6 +533,13 @@ func taskToOutput(t task.Task) taskOutput {
 	}
 	if t.ClaimedAt != nil {
 		output.ClaimedAt = t.ClaimedAt.UTC().Format(time.RFC3339Nano)
+	}
+	if t.CompletionRatio != nil {
+		ratio := *t.CompletionRatio
+		output.CompletionRatio = &ratio
+	}
+	if t.PartialReasonDecisionID != nil {
+		output.PartialReasonDecisionID = t.PartialReasonDecisionID.String()
 	}
 	return output
 }

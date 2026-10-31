@@ -23,6 +23,13 @@ type Task struct {
 	AcceptanceCriteria []AcceptanceCriterion
 	Status             Status
 
+	// CompletionRatio tracks partial delivery between 0.1 and 0.9. It is nil
+	// when the task carries no partial tracking.
+	CompletionRatio *float64
+	// PartialReasonDecisionID is the accepted ADR that documents why remaining
+	// scope was deferred. It is required whenever CompletionRatio is set.
+	PartialReasonDecisionID *core.DecisionID
+
 	// Claim fields are self-reported audit metadata. They are display hints,
 	// not an authorization boundary.
 	ClaimedBy        *string

@@ -26,6 +26,17 @@ type InfoUpdate struct {
 	ClearParent        bool
 }
 
+// StatusUpdate is the state applied by a status transition.
+type StatusUpdate struct {
+	Status  Status
+	Summary string
+
+	// CompletionRatio and PartialReasonDecisionID are the resulting partial
+	// tracking values. Nil clears the field.
+	CompletionRatio         *float64
+	PartialReasonDecisionID *core.DecisionID
+}
+
 // Repository persists tasks.
 type Repository interface {
 	Create(ctx context.Context, task Task) (Task, error)
@@ -38,7 +49,7 @@ type Repository interface {
 
 	// UpdateStatus atomically applies a transition from the expected status.
 	// It returns a conflict if the task's status changed since it was read.
-	UpdateStatus(ctx context.Context, id core.TaskID, from Status, to Status, summary string, at time.Time) (Task, error)
+	UpdateStatus(ctx context.Context, id core.TaskID, from Status, update StatusUpdate, at time.Time) (Task, error)
 
 	// UpdateInfo applies metadata changes without touching status, claim
 	// metadata, or the last status summary.

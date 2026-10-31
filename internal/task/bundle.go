@@ -2,6 +2,7 @@ package task
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -27,6 +28,12 @@ func (b ExecutionBundle) Markdown() string {
 	}
 	if b.Task.LastSummary != "" {
 		fmt.Fprintf(&builder, "- Last summary: %s\n", b.Task.LastSummary)
+	}
+	if b.Task.CompletionRatio != nil {
+		fmt.Fprintf(&builder, "- Completion ratio: %s\n", formatRatio(*b.Task.CompletionRatio))
+	}
+	if b.Task.PartialReasonDecisionID != nil {
+		fmt.Fprintf(&builder, "- Partial reason: %s\n", b.Task.PartialReasonDecisionID)
 	}
 
 	builder.WriteString("\n## Description\n\n")
@@ -96,4 +103,8 @@ func claimSummary(t Task) string {
 		label += " (" + strings.Join(details, ", ") + ")"
 	}
 	return label + " [self-reported]"
+}
+
+func formatRatio(value float64) string {
+	return strconv.FormatFloat(value, 'f', -1, 64)
 }

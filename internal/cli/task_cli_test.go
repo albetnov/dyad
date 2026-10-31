@@ -241,6 +241,42 @@ func TestTaskUpdateCommand(t *testing.T) {
 	}
 }
 
+func TestTaskUpdatePartialFlags(t *testing.T) {
+	var got task.UpdateStatusInput
+	deps := Deps{
+		Tasks: TaskDeps{
+			UpdateStatus: func(_ context.Context, input task.UpdateStatusInput) (task.Task, error) {
+				got = input
+				return sampleTask(), nil
+			},
+		},
+	}
+
+	_, _, err := execute(t, deps, "task", "update", "TSK-4", "--status", "awaiting_review",
+		"--completion-ratio", "0.6", "--partial-reason", "DEC-2")
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if got.CompletionRatio == nil || *got.CompletionRatio != 0.6 {
+		t.Fatalf("CompletionRatio = %v, want 0.6", got.CompletionRatio)
+	}
+	if got.PartialReasonDecisionID == nil || *got.PartialReasonDecisionID != 2 {
+		t.Fatalf("PartialReasonDecisionID = %v, want DEC-2", got.PartialReasonDecisionID)
+	}
+
+	got = task.UpdateStatusInput{}
+	if _, _, err := execute(t, deps, "task", "update", "TSK-4", "--status", "done"); err != nil {
+		t.Fatalf("Execute(plain) error = %v", err)
+	}
+	if got.CompletionRatio != nil || got.PartialReasonDecisionID != nil {
+		t.Fatalf("plain update input = %+v, want nil partial fields", got)
+	}
+
+	if _, _, err := execute(t, deps, "task", "update", "TSK-4", "--status", "blocked", "--partial-reason", "nope"); err == nil {
+		t.Fatal("Execute(invalid reason) error = nil, want error")
+	}
+}
+
 func TestTaskCreateAlias(t *testing.T) {
 	var got task.AddInput
 	deps := Deps{

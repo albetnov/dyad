@@ -164,9 +164,11 @@ type updateTaskInput struct {
 }
 
 type updateTaskStatusInput struct {
-	TaskID  string `json:"task_id" jsonschema:"task identifier such as TSK-1"`
-	Status  string `json:"status" jsonschema:"new status: unassigned, in_progress, awaiting_review, blocked, done, cancelled"`
-	Summary string `json:"summary,omitempty" jsonschema:"short summary of the update"`
+	TaskID                  string  `json:"task_id" jsonschema:"task identifier such as TSK-1"`
+	Status                  string  `json:"status" jsonschema:"new status: unassigned, in_progress, awaiting_review, blocked, done, cancelled"`
+	Summary                 string  `json:"summary,omitempty" jsonschema:"short summary of the update"`
+	CompletionRatio         float64 `json:"completion_ratio,omitempty" jsonschema:"partial completion ratio between 0.1 and 0.9; requires partial_reason_decision_id"`
+	PartialReasonDecisionID string  `json:"partial_reason_decision_id,omitempty" jsonschema:"accepted decision such as DEC-1 documenting why remaining scope was deferred"`
 }
 
 type deleteTaskInput struct {
@@ -208,22 +210,24 @@ type acceptanceCriterionView struct {
 }
 
 type taskView struct {
-	ID                 string                    `json:"id" jsonschema:"task identifier"`
-	ProjectID          string                    `json:"project_id" jsonschema:"project identifier"`
-	ParentID           string                    `json:"parent_id,omitempty" jsonschema:"parent task identifier"`
-	Title              string                    `json:"title" jsonschema:"task title"`
-	Description        string                    `json:"description,omitempty" jsonschema:"task description"`
-	PathScopes         []string                  `json:"path_scopes" jsonschema:"relative path scopes or globs"`
-	AcceptanceCriteria []acceptanceCriterionView `json:"acceptance_criteria" jsonschema:"structured acceptance criteria"`
-	Status             string                    `json:"status" jsonschema:"task status"`
-	ClaimedBy          string                    `json:"claimed_by,omitempty" jsonschema:"self-reported claimant label"`
-	ClaimedByHarness   string                    `json:"claimed_by_harness,omitempty" jsonschema:"self-reported harness"`
-	ClaimedByModel     string                    `json:"claimed_by_model,omitempty" jsonschema:"self-reported model"`
-	ClaimedBySession   string                    `json:"claimed_by_session,omitempty" jsonschema:"session identifier for audit metadata"`
-	ClaimedAt          string                    `json:"claimed_at,omitempty" jsonschema:"claim timestamp"`
-	LastSummary        string                    `json:"last_summary,omitempty" jsonschema:"last status update summary"`
-	CreatedAt          string                    `json:"created_at" jsonschema:"creation timestamp"`
-	UpdatedAt          string                    `json:"updated_at" jsonschema:"last update timestamp"`
+	ID                      string                    `json:"id" jsonschema:"task identifier"`
+	ProjectID               string                    `json:"project_id" jsonschema:"project identifier"`
+	ParentID                string                    `json:"parent_id,omitempty" jsonschema:"parent task identifier"`
+	Title                   string                    `json:"title" jsonschema:"task title"`
+	Description             string                    `json:"description,omitempty" jsonschema:"task description"`
+	PathScopes              []string                  `json:"path_scopes" jsonschema:"relative path scopes or globs"`
+	AcceptanceCriteria      []acceptanceCriterionView `json:"acceptance_criteria" jsonschema:"structured acceptance criteria"`
+	Status                  string                    `json:"status" jsonschema:"task status"`
+	ClaimedBy               string                    `json:"claimed_by,omitempty" jsonschema:"self-reported claimant label"`
+	ClaimedByHarness        string                    `json:"claimed_by_harness,omitempty" jsonschema:"self-reported harness"`
+	ClaimedByModel          string                    `json:"claimed_by_model,omitempty" jsonschema:"self-reported model"`
+	ClaimedBySession        string                    `json:"claimed_by_session,omitempty" jsonschema:"session identifier for audit metadata"`
+	ClaimedAt               string                    `json:"claimed_at,omitempty" jsonschema:"claim timestamp"`
+	LastSummary             string                    `json:"last_summary,omitempty" jsonschema:"last status update summary"`
+	CompletionRatio         *float64                  `json:"completion_ratio,omitempty" jsonschema:"partial completion ratio between 0.1 and 0.9"`
+	PartialReasonDecisionID string                    `json:"partial_reason_decision_id,omitempty" jsonschema:"accepted decision documenting why remaining scope was deferred"`
+	CreatedAt               string                    `json:"created_at" jsonschema:"creation timestamp"`
+	UpdatedAt               string                    `json:"updated_at" jsonschema:"last update timestamp"`
 }
 
 func (s *Server) createTask(ctx context.Context, _ *mcpgo.CallToolRequest, input createTaskInput) (*mcpgo.CallToolResult, taskView, error) {
@@ -512,11 +516,24 @@ func (s *Server) updateTaskStatus(ctx context.Context, _ *mcpgo.CallToolRequest,
 		return nil, taskView{}, toolError(err)
 	}
 
-	updated, err := s.tasks.UpdateStatus(ctx, task.UpdateStatusInput{
+	update := task.UpdateStatusInput{
 		TaskID:  taskID,
 		Status:  status,
 		Summary: input.Summary,
-	})
+	}
+	if input.CompletionRatio != 0 {
+		ratio := input.CompletionRatio
+		update.CompletionRatio = &ratio
+	}
+	if strings.TrimSpace(input.PartialReasonDecisionID) != "" {
+		decisionID, err := core.ParseDecisionID(input.PartialReasonDecisionID)
+		if err != nil {
+			return nil, taskView{}, toolError(err)
+		}
+		update.PartialReasonDecisionID = &decisionID
+	}
+
+	updated, err := s.tasks.UpdateStatus(ctx, update)
 	if err != nil {
 		return nil, taskView{}, toolError(err)
 	}
@@ -823,6 +840,13 @@ func newTaskView(t task.Task) taskView {
 	}
 	if t.ClaimedAt != nil {
 		view.ClaimedAt = t.ClaimedAt.UTC().Format(time.RFC3339Nano)
+	}
+	if t.CompletionRatio != nil {
+		ratio := *t.CompletionRatio
+		view.CompletionRatio = &ratio
+	}
+	if t.PartialReasonDecisionID != nil {
+		view.PartialReasonDecisionID = t.PartialReasonDecisionID.String()
 	}
 	return view
 }
