@@ -184,6 +184,16 @@ func tomlEntry(s *Service) map[string]any {
 	return map[string]any{"command": s.opts.ServerCommand, "args": []string{"mcp"}}
 }
 
+// skillLayout identifies the Agent Skills discovery layout an agent supports.
+type skillLayout string
+
+// Agent Skills layouts. The universal .agents/skills directory is read by every
+// supported agent except Claude Code, which uses .claude/skills.
+const (
+	skillUniversal skillLayout = "agents"
+	skillClaude    skillLayout = "claude"
+)
+
 // agentSpec describes one agent CLI and its scope-specific targets.
 type agentSpec struct {
 	id      AgentID
@@ -192,6 +202,9 @@ type agentSpec struct {
 	user    target
 	// project is nil when the agent has no project-local MCP configuration.
 	project target
+	// skills identifies where the agent discovers the Dyad planning skill.
+	// instructionsSection tells the agent to load it.
+	skills skillLayout
 }
 
 func (s agentSpec) supports(scope Scope) bool {
@@ -224,6 +237,7 @@ var catalog = []agentSpec{
 			entry:     stdioEntry,
 			schema:    ompSchemaURL,
 		},
+		skills: skillUniversal,
 	},
 	{
 		id:      AgentOpenCode,
@@ -245,6 +259,7 @@ var catalog = []agentSpec{
 			},
 			probe: fileProbe(opencodeProjectPaths, "mcp"),
 		},
+		skills: skillUniversal,
 	},
 	{
 		id:      AgentClaude,
@@ -268,6 +283,7 @@ var catalog = []agentSpec{
 				return []string{s.projectFile(".mcp.json")}, nil
 			}, "mcpServers"),
 		},
+		skills: skillClaude,
 	},
 	{
 		id:      AgentCodex,
@@ -283,6 +299,7 @@ var catalog = []agentSpec{
 			container: "mcp_servers",
 			entry:     tomlEntry,
 		},
+		skills: skillUniversal,
 	},
 	{
 		id:      AgentPi,
@@ -298,6 +315,7 @@ var catalog = []agentSpec{
 			container: "mcpServers",
 			entry:     plainEntry,
 		},
+		skills: skillUniversal,
 	},
 	{
 		id:      AgentAgy,
@@ -308,6 +326,7 @@ var catalog = []agentSpec{
 			container: "mcpServers",
 			entry:     plainEntry,
 		},
+		skills: skillUniversal,
 	},
 	{
 		id:      AgentCursor,
@@ -323,6 +342,7 @@ var catalog = []agentSpec{
 			container: "mcpServers",
 			entry:     stdioEntry,
 		},
+		skills: skillUniversal,
 	},
 	{
 		id:      AgentCopilot,
@@ -341,6 +361,7 @@ var catalog = []agentSpec{
 			container: "mcpServers",
 			entry:     localEntry,
 		},
+		skills: skillUniversal,
 	},
 	{
 		id:      AgentZed,
@@ -351,6 +372,7 @@ var catalog = []agentSpec{
 			container: "context_servers",
 			entry:     plainEntry,
 		},
+		skills: skillUniversal,
 	},
 }
 

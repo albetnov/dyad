@@ -12,6 +12,8 @@ Use the MCP server (`dyad mcp`) when your client supports it; otherwise run `go 
 
 ### The agent loop
 
+Plan Dyad work in three levels: phases `E1`-`E99`, subtasks `E1.1`-`E1.99`, and steps `E1.1a`-`E1.1z`. Only the active phase carries subtasks; decompose later phases lazily. The `dyad-planning` skill installed by `dyad setup` is the full playbook.
+
 1. **Orient with search first.** Run `search` (MCP) or `dyad search` before designing anything. Prior accepted decisions and open questions in other tasks and projects are binding context, not suggestions.
 2. **Claim the task.** `claim_task`, or `dyad task claim TSK-n`. Claim metadata is advisory and never an authorization gate.
 3. **Load the bundle.** `get_task_execution_bundle`, or `dyad task bundle TSK-n`. It carries the task, parent, children, path scopes, acceptance criteria, matching accepted ADRs, open questions, and attachments. Do not start from the title alone.

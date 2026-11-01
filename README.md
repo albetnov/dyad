@@ -85,15 +85,15 @@ Install Dyad on this machine.
 
 1. Run: go install github.com/albetnov/dyad/cmd/dyad@latest
 2. Ensure "$(go env GOPATH)/bin" is on PATH, then verify with: dyad --help
-3. Register the current repository: dyad register
-4. Add a stdio MCP server named "dyad" with command "dyad" and args ["mcp"]
-   to your MCP configuration for this project.
-5. Confirm the setup by listing tasks: dyad task list
+3. Run: dyad setup --yes
+   It registers the repository, wires the MCP server, installs the
+   dyad-planning skill, and appends a Dyad section to AGENTS.md.
+4. Confirm the setup by listing tasks: dyad task list
 
-Report each step and any errors you hit. Do not write any Dyad files into the repository.
+Report each step and any errors you hit. Keep Dyad state in ~/.config/dyad/.
+The only repository files setup may touch are AGENTS.md and, with project
+scope, the agent MCP and skill configuration.
 ```
-
-The agent should keep all Dyad state in `~/.config/dyad/` and leave the working tree untouched.
 
 ### 2. Register Your Project
 
@@ -273,6 +273,18 @@ Pipe `dyad` or `dyad tui` through a non-terminal and it exits with an error inst
 ## 🔌 Connecting AI Agents (MCP Setup)
 
 Dyad includes a built-in Model Context Protocol (MCP) server. Pass the `mcp` subcommand to your favorite AI environment.
+
+### Setup wizard
+
+Run the wizard once per repository:
+
+```bash
+dyad setup
+```
+
+It registers the repository, configures Dyad's MCP server for detected agent CLIs, installs the `dyad-planning` skill, and appends a Dyad section to `AGENTS.md`. The skill step is on by default. Use `--yes` for non-interactive defaults, `--scope user|project` to choose where configuration lands, and `--no-mcp`, `--no-skills`, or `--no-agents-md` to skip a step. Set `[setup] skills = false` in `~/.config/dyad/config.toml` to disable skill installation permanently.
+
+The skill defines the planning hierarchy: phases `E1`-`E99`, subtasks `E1.1`-`E1.99`, and steps `E1.1a`-`E1.1z`. Only the active phase is broken down; later phases are decomposed lazily as the work moves.
 
 ### Claude Code / Claude Desktop
 

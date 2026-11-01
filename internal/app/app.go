@@ -823,11 +823,15 @@ func (a *App) mcpServerCommand() string {
 func toSetupConfig(file config.File) (setup.Config, error) {
 	settings := setup.Config{
 		AgentsMD: true,
+		Skills:   true,
 		MCPScope: setup.ScopeUser,
 		Agents:   make(map[setup.AgentID]setup.AgentConfig, len(file.Setup.Agents)),
 	}
 	if file.Setup.AgentsMD != nil {
 		settings.AgentsMD = *file.Setup.AgentsMD
+	}
+	if file.Setup.Skills != nil {
+		settings.Skills = *file.Setup.Skills
 	}
 	if value := strings.TrimSpace(file.Setup.MCPScope); value != "" {
 		scope, err := setup.ParseScope(value)

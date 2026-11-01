@@ -500,6 +500,128 @@ func TestConfigureMCPRejectsUnknownAgent(t *testing.T) {
 	}
 }
 
+func TestConfigureSkillsWritesPlanningSkillAndIsIdempotent(t *testing.T) {
+	h := newHarness(t, Config{AgentsMD: true, Skills: true, MCPScope: ScopeUser})
+
+	results := h.service.ConfigureSkills(context.Background(), ScopeUser, []AgentID{AgentOMP, AgentClaude})
+	if len(results) != 2 {
+		t.Fatalf("results = %+v, want two layouts", results)
+	}
+	paths := []string{
+		filepath.Join(h.home, ".agents", "skills", planningSkillName, "SKILL.md"),
+		filepath.Join(h.home, ".claude", "skills", planningSkillName, "SKILL.md"),
+	}
+	for i, result := range results {
+		if result.Kind != KindSkill {
+			t.Fatalf("results[%d].Kind = %q, want %q", i, result.Kind, KindSkill)
+		}
+		if result.Action != ActionConfigured {
+			t.Fatalf("results[%d] = %+v, want configured", i, result)
+		}
+		if result.Target != paths[i] {
+			t.Fatalf("results[%d].Target = %q, want %q", i, result.Target, paths[i])
+		}
+		content := string(h.read(t, paths[i]))
+		if content != planningSkill {
+			t.Fatalf("%s differs from planningSkill", paths[i])
+		}
+	}
+	if _, err := os.Stat(filepath.Join(h.home, ".omp", "agent", "skills")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("omp wrote a private skill directory: %v", err)
+	}
+
+	for _, required := range []string{
+		"name: " + planningSkillName,
+		"| Phase",
+		"`E1`-`E99`",
+		"`E1.1`-`E1.99`",
+		"`E1.1a`-`E1.1z`",
+		"Only the active phase has subtasks",
+		"Decompose lazily",
+	} {
+		if !strings.Contains(planningSkill, required) {
+			t.Fatalf("planningSkill lacks %q", required)
+		}
+	}
+
+	again := h.service.ConfigureSkills(context.Background(), ScopeUser, []AgentID{AgentOMP})
+	if len(again) != 1 || again[0].Action != ActionAlready {
+		t.Fatalf("second results = %+v, want one already-configured layout", again)
+	}
+	if content := string(h.read(t, paths[0])); content != planningSkill {
+		t.Fatalf("second run changed %s", paths[0])
+	}
+}
+
+func TestConfigureSkillsDeduplicatesProjectLayouts(t *testing.T) {
+	h := newHarness(t, Config{AgentsMD: true, Skills: true, MCPScope: ScopeProject})
+
+	results := h.service.ConfigureSkills(context.Background(), ScopeProject, []AgentID{AgentOMP, AgentClaude, AgentCopilot})
+	if len(results) != 2 {
+		t.Fatalf("results = %+v, want one universal and one Claude layout", results)
+	}
+	paths := []string{
+		filepath.Join(h.root, ".agents", "skills", planningSkillName, "SKILL.md"),
+		filepath.Join(h.root, ".claude", "skills", planningSkillName, "SKILL.md"),
+	}
+	for i, result := range results {
+		if result.Action != ActionConfigured {
+			t.Fatalf("results[%d] = %+v, want configured", i, result)
+		}
+		if result.Target != paths[i] {
+			t.Fatalf("results[%d].Target = %q, want %q", i, result.Target, paths[i])
+		}
+		if _, err := os.Stat(paths[i]); err != nil {
+			t.Fatalf("stat %s: %v", paths[i], err)
+		}
+	}
+	for _, private := range []string{
+		filepath.Join(h.root, ".omp", "skills"),
+		filepath.Join(h.root, ".github", "skills"),
+	} {
+		if _, err := os.Stat(private); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("wrote private skill directory %s: %v", private, err)
+		}
+	}
+}
+
+func TestConfigureSkillsRefreshesOwnedFileAndRejectsUnknownAgent(t *testing.T) {
+	h := newHarness(t, Config{AgentsMD: true, Skills: true, MCPScope: ScopeProject})
+
+	path := filepath.Join(h.root, ".agents", "skills", planningSkillName, "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("create skill dir: %v", err)
+	}
+	if err := os.WriteFile(path, []byte("stale content"), 0o644); err != nil {
+		t.Fatalf("write stale skill: %v", err)
+	}
+
+	result := h.service.ConfigureSkills(context.Background(), ScopeProject, []AgentID{AgentOMP})[0]
+	if result.Action != ActionConfigured {
+		t.Fatalf("action = %q, want configured on stale content", result.Action)
+	}
+	if content := string(h.read(t, path)); content != planningSkill {
+		t.Fatalf("stale content was not replaced")
+	}
+
+	failed := h.service.ConfigureSkills(context.Background(), ScopeUser, []AgentID{"nope"})
+	if failed[0].Action != ActionFailed || !errors.Is(failed[0].Err, core.ErrInvalidInput) {
+		t.Fatalf("unknown agent = %+v, want ErrInvalidInput", failed[0])
+	}
+}
+
+func TestCatalogUsesUniversalSkillLayoutExceptClaude(t *testing.T) {
+	for _, spec := range catalog {
+		want := skillUniversal
+		if spec.id == AgentClaude {
+			want = skillClaude
+		}
+		if spec.skills != want {
+			t.Fatalf("%s skill layout = %q, want %q", spec.id, spec.skills, want)
+		}
+	}
+}
+
 func TestAddInstructions(t *testing.T) {
 	tests := []struct {
 		name     string

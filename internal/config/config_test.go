@@ -30,6 +30,7 @@ func TestLoadSetupSection(t *testing.T) {
 	body := strings.Join([]string{
 		"[setup]",
 		"agents_md = false",
+		"skills = false",
 		"mcp_scope = \"project\"",
 		"",
 		"[setup.agents.omp]",
@@ -52,6 +53,9 @@ func TestLoadSetupSection(t *testing.T) {
 	}
 	if file.Setup.AgentsMD == nil || *file.Setup.AgentsMD {
 		t.Fatalf("AgentsMD = %v, want false", file.Setup.AgentsMD)
+	}
+	if file.Setup.Skills == nil || *file.Setup.Skills {
+		t.Fatalf("Skills = %v, want false", file.Setup.Skills)
 	}
 	if file.Setup.MCPScope != "project" {
 		t.Fatalf("MCPScope = %q, want project", file.Setup.MCPScope)

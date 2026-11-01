@@ -73,6 +73,8 @@ type AgentConfig struct {
 type Config struct {
 	// AgentsMD enables the AGENTS.md step.
 	AgentsMD bool
+	// Skills enables the agent planning-skill step.
+	Skills bool
 	// MCPScope is the default MCP scope.
 	MCPScope Scope
 	// Agents holds per-agent overrides keyed by identifier.
@@ -114,8 +116,8 @@ type Service struct {
 // exec.CommandContext with combined output, os.ReadFile, os.WriteFile after
 // creating parent directories, os.UserHomeDir, and os.Getenv. A nil
 // Config.Agents becomes an empty map and an empty Config.MCPScope becomes
-// ScopeUser; Config.AgentsMD has no implicit default and disables the AGENTS.md
-// step when false.
+// ScopeUser; Config.AgentsMD and Config.Skills have no implicit default and
+// disable their steps when false.
 func NewService(options Options) *Service {
 	if options.LookPath == nil {
 		options.LookPath = exec.LookPath
@@ -258,9 +260,19 @@ const (
 	ActionFailed     Action = "failed"
 )
 
-// Result is the outcome of configuring one agent or the repository
-// instructions. Agent is empty for the instructions result.
+// ResultKind identifies the setup step a Result describes.
+type ResultKind string
+
+// Setup result kinds.
+const (
+	KindAgent        ResultKind = "agent"
+	KindSkill        ResultKind = "skill"
+	KindInstructions ResultKind = "instructions"
+)
+
+// Result is the outcome of one setup step. Agent is set for agent results.
 type Result struct {
+	Kind   ResultKind
 	Agent  AgentID
 	Name   string
 	Action Action
@@ -283,6 +295,7 @@ func (s *Service) configureAgent(ctx context.Context, scope Scope, id AgentID) R
 	spec, known := specByID(id)
 	if !known {
 		return Result{
+			Kind:   KindAgent,
 			Agent:  id,
 			Name:   string(id),
 			Action: ActionFailed,
@@ -290,7 +303,7 @@ func (s *Service) configureAgent(ctx context.Context, scope Scope, id AgentID) R
 		}
 	}
 
-	result := Result{Agent: spec.id, Name: spec.name}
+	result := Result{Kind: KindAgent, Agent: spec.id, Name: spec.name}
 	target, supported := spec.target(scope)
 	if !supported {
 		result.Action = ActionSkipped
@@ -356,7 +369,7 @@ func (s *Service) InstructionsStatus(context.Context) (InstructionsStatus, error
 // existing content is preserved byte for byte.
 func (s *Service) AddInstructions(context.Context) (Result, error) {
 	path := s.instructionsPath()
-	result := Result{Name: instructionsName, Target: path}
+	result := Result{Kind: KindInstructions, Name: instructionsName, Target: path}
 
 	data, err := s.opts.ReadFile(path)
 	switch {

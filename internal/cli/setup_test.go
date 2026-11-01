@@ -15,7 +15,7 @@ func TestSetupCommandFlags(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Execute() error = %v", err)
 	}
-	for _, flag := range []string{"--yes", "--json", "--no-mcp", "--no-agents-md", "--scope"} {
+	for _, flag := range []string{"--yes", "--json", "--no-mcp", "--no-agents-md", "--no-skills", "--scope"} {
 		if !strings.Contains(out, flag) {
 			t.Fatalf("help output missing %s:\n%s", flag, out)
 		}
@@ -52,11 +52,11 @@ func TestSetupCommandPassesOptions(t *testing.T) {
 		return nil
 	}}
 
-	_, _, err := execute(t, deps, "setup", "--yes", "--json", "--no-mcp", "--no-agents-md", "--scope", "project")
+	_, _, err := execute(t, deps, "setup", "--yes", "--json", "--no-mcp", "--no-agents-md", "--no-skills", "--scope", "project")
 	if err != nil {
 		t.Fatalf("Execute() error = %v", err)
 	}
-	want := SetupOptions{Yes: true, JSON: true, NoMCP: true, NoAgentsMD: true, Scope: "project"}
+	want := SetupOptions{Yes: true, JSON: true, NoMCP: true, NoAgentsMD: true, NoSkills: true, Scope: "project"}
 	if got != want {
 		t.Fatalf("options = %+v, want %+v", got, want)
 	}

@@ -22,10 +22,11 @@ This repository is tracked in Dyad, a local MCP task ledger. Before designing or
 
 1. ` + "`search`" + ` for prior decisions and open questions.
 2. ` + "`claim_task`" + `, then ` + "`get_task_execution_bundle`" + ` for the task.
-3. ` + "`raise_open_question`" + ` when a requirement is ambiguous; set the task ` + "`blocked`" + ` until it is answered.
-4. ` + "`raise_decision_request`" + ` for each design choice; accept or reject it with ` + "`update_decision_status`" + `.
-5. ` + "`attach_file`" + ` specs, schemas, and visual evidence.
-6. ` + "`update_task_status`" + ` with a summary as work moves. Close only when every acceptance criterion is satisfied, naming the decisions, verification run, and deferred scope.
+3. Plan in three levels: phases ` + "`E1`" + `-` + "`E99`" + `, subtasks ` + "`E1.1`" + `-` + "`E1.99`" + `, steps ` + "`E1.1a`" + `-` + "`E1.1z`" + `; only the active phase has subtasks and later phases are decomposed lazily. Load the ` + "`dyad-planning`" + ` skill when installed for the full playbook.
+4. ` + "`raise_open_question`" + ` when a requirement is ambiguous; set the task ` + "`blocked`" + ` until it is answered.
+5. ` + "`raise_decision_request`" + ` for each design choice; accept or reject it with ` + "`update_decision_status`" + `.
+6. ` + "`attach_file`" + ` specs, schemas, and visual evidence.
+7. ` + "`update_task_status`" + ` with a summary as work moves. Close only when every acceptance criterion is satisfied, naming the decisions, verification run, and deferred scope.
 <!-- dyad:end -->
 `
 

@@ -20,6 +20,8 @@ type File struct {
 type Setup struct {
 	// AgentsMD disables the AGENTS.md step when it is false.
 	AgentsMD *bool `toml:"agents_md"`
+	// Skills disables the agent planning-skill step when it is false.
+	Skills *bool `toml:"skills"`
 	// MCPScope is the default MCP configuration scope: "user" or "project".
 	MCPScope string `toml:"mcp_scope"`
 	// Agents holds per-agent overrides keyed by agent identifier.

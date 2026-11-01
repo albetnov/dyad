@@ -28,6 +28,8 @@ type SetupOptions struct {
 	NoMCP bool
 	// NoAgentsMD skips the AGENTS.md section.
 	NoAgentsMD bool
+	// NoSkills skips the agent planning-skill installation.
+	NoSkills bool
 	// Scope forces an MCP scope instead of asking.
 	Scope string
 }
@@ -51,8 +53,9 @@ func newSetupCommand(deps Deps) *cobra.Command {
 		Short: "Register this repository and wire Dyad into agent CLIs",
 		Long: "Register this repository and wire Dyad into agent CLIs.\n\n" +
 			"The wizard registers the repository, configures each detected agent CLI to " +
-			"launch Dyad's MCP server, and appends a Dyad section to AGENTS.md. Every step " +
-			"is idempotent and existing configuration is merged, never replaced.",
+			"launch Dyad's MCP server, installs the dyad-planning skill, and appends a " +
+			"Dyad section to AGENTS.md. Every step is idempotent and existing " +
+			"configuration is merged, never replaced.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if options.Scope != "" {
@@ -71,6 +74,7 @@ func newSetupCommand(deps Deps) *cobra.Command {
 	cmd.Flags().BoolVar(&options.JSON, "json", false, "print machine-readable JSON")
 	cmd.Flags().BoolVar(&options.NoMCP, "no-mcp", false, "skip agent MCP configuration")
 	cmd.Flags().BoolVar(&options.NoAgentsMD, "no-agents-md", false, "skip AGENTS.md configuration")
+	cmd.Flags().BoolVar(&options.NoSkills, "no-skills", false, "skip agent skill installation")
 	cmd.Flags().StringVar(&options.Scope, "scope", "", "MCP config scope: user or project")
 
 	return cmd
@@ -116,6 +120,7 @@ func RunSetup(ctx context.Context, deps SetupDeps, options SetupOptions) error {
 	report := setupOutput{
 		Scope:    string(scope),
 		Agents:   []setupAgentOutput{},
+		Skills:   []setupAgentOutput{},
 		AgentsMD: setupInstructionsOutput{},
 		Notes:    []string{},
 	}
@@ -169,13 +174,14 @@ func RunSetup(ctx context.Context, deps SetupDeps, options SetupOptions) error {
 		report.Scope = string(scope)
 	}
 
+	var ids []setup.AgentID
 	var results []setup.Result
 	if options.NoMCP {
 		report.Notes = append(report.Notes, "agent MCP configuration disabled")
 	} else {
 		candidates := service.Candidates(scope)
 		offered := selectedCandidates(candidates)
-		ids := service.DefaultSelection(scope)
+		ids = service.DefaultSelection(scope)
 
 		if interactive {
 			configure, confirmErr := confirmForm(ctx, deps, "Configure Dyad MCP servers for agent CLIs?", "Configure", "Skip", true)
@@ -223,11 +229,37 @@ func RunSetup(ctx context.Context, deps SetupDeps, options SetupOptions) error {
 		}
 	}
 
+	var skillResults []setup.Result
+	switch {
+	case options.NoSkills || !service.Config().Skills:
+		report.Notes = append(report.Notes, "agent skill installation disabled")
+	case options.NoMCP:
+		report.Notes = append(report.Notes, "agent skill installation skipped with --no-mcp")
+	case len(ids) == 0:
+		report.Notes = append(report.Notes, "no agents selected for the planning skill")
+	default:
+		install := true
+		if interactive {
+			install, err = confirmForm(ctx, deps, "Install the Dyad planning skill for the selected agents?", "Install", "Skip", true)
+			if stop, cancelErr := finishOnAbort(deps, err); stop || cancelErr != nil {
+				return cancelErr
+			}
+		}
+		if install {
+			skillResults = service.ConfigureSkills(ctx, scope, ids)
+		} else {
+			report.Notes = append(report.Notes, "agent skill installation skipped")
+		}
+	}
+	for _, result := range skillResults {
+		fmt.Fprintln(human, resultLine(result))
+	}
+
 	instructionsStatus, err := service.InstructionsStatus(ctx)
 	if err != nil {
 		return err
 	}
-	instructions := setup.Result{Name: "AGENTS.md", Target: instructionsStatus.Path}
+	instructions := setup.Result{Kind: setup.KindInstructions, Name: "AGENTS.md", Target: instructionsStatus.Path}
 	switch {
 	case options.NoAgentsMD || !service.Config().AgentsMD:
 		instructions.Action = setup.ActionSkipped
@@ -264,6 +296,16 @@ func RunSetup(ctx context.Context, deps SetupDeps, options SetupOptions) error {
 			Error:  errText(result.Err),
 		})
 	}
+	for _, result := range skillResults {
+		report.Skills = append(report.Skills, setupAgentOutput{
+			ID:     string(result.Agent),
+			Name:   result.Name,
+			Action: string(result.Action),
+			Target: result.Target,
+			Note:   result.Note,
+			Error:  errText(result.Err),
+		})
+	}
 	report.AgentsMD = setupInstructionsOutput{
 		Action: string(instructions.Action),
 		Path:   instructions.Target,
@@ -278,8 +320,13 @@ func RunSetup(ctx context.Context, deps SetupDeps, options SetupOptions) error {
 		return writeJSON(deps.Out, report)
 	}
 
-	failures := make([]error, 0, len(results)+1)
+	failures := make([]error, 0, len(results)+len(skillResults)+1)
 	for _, result := range results {
+		if result.Err != nil {
+			failures = append(failures, result.Err)
+		}
+	}
+	for _, result := range skillResults {
 		if result.Err != nil {
 			failures = append(failures, result.Err)
 		}
@@ -425,7 +472,7 @@ func agentIDs(values []string) []setup.AgentID {
 
 // resultLine renders one setup result for the terminal.
 func resultLine(result setup.Result) string {
-	instructions := result.Agent == ""
+	instructions := result.Kind == setup.KindInstructions
 
 	var symbol, verb string
 	switch result.Action {
@@ -494,6 +541,7 @@ type setupOutput struct {
 	Project  *setupProjectOutput     `json:"project"`
 	Scope    string                  `json:"scope"`
 	Agents   []setupAgentOutput      `json:"agents"`
+	Skills   []setupAgentOutput      `json:"skills"`
 	AgentsMD setupInstructionsOutput `json:"agents_md"`
 	Notes    []string                `json:"notes"`
 }
@@ -505,7 +553,7 @@ type setupProjectOutput struct {
 }
 
 type setupAgentOutput struct {
-	ID     string `json:"id"`
+	ID     string `json:"id,omitempty"`
 	Name   string `json:"name"`
 	Action string `json:"action"`
 	Target string `json:"target"`
