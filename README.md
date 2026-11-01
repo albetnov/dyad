@@ -209,8 +209,14 @@ Attachments are never written into the repository. Stored paths live under XDG c
 ### 4. Launch the TUI
 
 ```bash
-# Opens the dashboard for the project resolved from $PWD
+# Bare dyad opens the dashboard for the project resolved from $PWD
+dyad
+
+# The explicit subcommand does the same
 dyad tui
+
+# Help still prints the full command list without opening the dashboard
+dyad --help
 ```
 
 The TUI needs a terminal of at least 60x12; below that it shows a "terminal too small" message. Wide terminals show the task tree and inspector side by side; narrower ones show one pane at a time, toggled with `Tab`.
@@ -249,7 +255,7 @@ The `ATTACHMENTS` drawer lists the selected task's files with their family, ID, 
 
 The `RELEASES` drawer lists planned milestones first, with their version, work set, Git metadata, and critical-question blockers. `Enter` cuts a clean planned release immediately. When blockers remain, the first `Enter` arms a forced cut and the second records it; moving the selection disarms it. Release creation and metadata edits remain CLI/MCP actions.
 
-Pipe `dyad tui` through a non-terminal and it exits with an error instead of drawing a broken frame.
+Pipe `dyad` or `dyad tui` through a non-terminal and it exits with an error instead of drawing a broken frame. Scripts should use `dyad --help` or a subcommand.
 
 ## 🔌 Connecting AI Agents (MCP Setup)
 

@@ -63,8 +63,11 @@ func NewRootCommand(deps Deps) *cobra.Command {
 	)
 
 	root := &cobra.Command{
-		Use:           "dyad",
-		Short:         "Local-first project tracker for humans and agents",
+		Use:   "dyad",
+		Short: "Local-first project tracker for humans and agents",
+		Long: "Local-first project tracker for humans and agents.\n\n" +
+			"Run dyad with no arguments to open the interactive dashboard for the project " +
+			"resolved from the current directory. Run dyad --help for the full command list.",
 		Args:          cobra.NoArgs,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -75,7 +78,7 @@ func NewRootCommand(deps Deps) *cobra.Command {
 			if uninstall {
 				return runUninstall(cmd, deps, clear)
 			}
-			return cmd.Help()
+			return launchTUI(cmd.Context(), deps)
 		},
 	}
 	root.SetIn(deps.In)

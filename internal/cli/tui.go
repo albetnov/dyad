@@ -21,10 +21,15 @@ func newTUICommand(deps Deps) *cobra.Command {
 			"NO_COLOR disables color.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if deps.TUI == nil {
-				return errors.New("tui command is not configured")
-			}
-			return deps.TUI(cmd.Context())
+			return launchTUI(cmd.Context(), deps)
 		},
 	}
+}
+
+// launchTUI runs the configured dashboard handler.
+func launchTUI(ctx context.Context, deps Deps) error {
+	if deps.TUI == nil {
+		return errors.New("tui command is not configured")
+	}
+	return deps.TUI(ctx)
 }
