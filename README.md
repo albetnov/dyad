@@ -24,7 +24,7 @@ Traditional project management tools (Jira, Linear, Trello) were built for human
 
 ### 🖥️ 1. Terminal Flight Deck (TUI)
 
-Vim-keybinding navigable interface (`h`/`j`/`k`/`l`) to review the task tree and inspect a task's status, claim metadata, path scopes, acceptance criteria, accepted decisions, and open questions directly in your terminal. Create and edit tasks in a centred modal of boxed fields, transition and claim them from the inspector; open decision and question drawers; and filter the tree as you type.
+Vim-keybinding navigable interface (`h`/`j`/`k`/`l`) to review the task tree and inspect a task's status, claim metadata, path scopes, acceptance criteria, accepted decisions, and open questions directly in your terminal. Create and edit tasks in a form, transition and claim them from the inspector, open decision and question drawers, and filter the tree as you type.
 
 ### 🛡️ 2. Immutable Decision Logs (ADRs)
 
@@ -172,10 +172,10 @@ Add `--json` to any task command for machine-readable output. Bulk commands retu
 dyad tui
 ```
 
-The dashboard is a full-screen shell: the task tree on the left as a list of outlined tiles, the selected task's inspector on the right, and a task form that opens as a centred modal over the live desk, which stays visible and dims behind it, when you create or edit. Status transitions and context drawers replace or split the inspector instead. It needs a terminal of at least 60x12; below that it shows a "terminal too small" message. Wide terminals show both panes, narrower ones show one pane toggled with `Tab`.
+The TUI needs a terminal of at least 60x12; below that it shows a "terminal too small" message. Wide terminals show the task tree and inspector side by side; narrower ones show one pane at a time, toggled with `Tab`.
 
 | Keys | Action |
-|---|---|
+| --- | --- |
 | `j` / `k`, arrows | Move in the tree, scroll the inspector |
 | `h` / `l`, arrows | Fold, unfold, or move between parent and child |
 | `Enter` | Toggle the selected row |
@@ -191,17 +191,9 @@ The dashboard is a full-screen shell: the task tree on the left as a list of out
 | `r` | Reload the project |
 | `q` / `Ctrl+C` | Quit |
 
-The task form is a centred modal card: `TITLE` is a required textbox, `PARENT` and `SCOPES` are searchable select boxes with a chevron, and `CRITERIA` and `DESC` are textareas. Criteria are a checklist: the first typed character seeds `[ ] `, `Enter` starts the next unchecked item, `Ctrl+T` toggles the item under the caret, and `Backspace` on a lone item removes it; an empty item is ignored on save. `Tab` and `Shift+Tab` move between fields, `Enter` saves from a textbox or select, and in a textarea it adds a line while `Ctrl+S` (or `Ctrl+Enter`) saves; `Esc` cancels. `PARENT` and `SCOPES` pickers open with `Space` or typing: text filters the options, `↑`/`↓` move, `Enter` chooses, and `Esc` returns to the form. `PARENT` is single-choice over the project's tasks, matched by ID or title, with a `no parent` row to clear the field; the task being edited and its descendants are excluded so the picker cannot propose a cycle. `SCOPES` is multi-choice and lists unique path scopes already used by the project's tasks, decisions, and questions, plus the current selection; it never lists task rows, and `Enter` toggles a known scope or adds the typed value. In the status picker, `j` / `k` choose the transition, `Tab` reaches the summary field, and `Enter` applies it. Terminal transitions (`done`, `cancelled`) require a second `Enter` after the picker warns in place. In a drawer, `j` / `k` choose a record, `PgUp` / `PgDn` scroll its detail, and `Esc` closes the drawer.
-
-Mutations run through the same feature services as the CLI and MCP server, reload the ledger after every write, and surface validation or transition errors in the editor instead of closing it. Claim identity is self-reported: the TUI records `$USER` with the `dyad tui` harness and the inspector always labels it `[SELF-REPORTED]`. Search is a live filter over the loaded project's task IDs and titles, keeping ancestors visible; global FTS search across projects arrives with P1.9.
-
-The shell is a docket desk: each panel is a card with its name set into the top edge, and the card that owns the keyboard is double-ruled in amber while the others stay rounded and muted. Every task is its own outlined tile: the ID and a `SELF-REPORTED` claim mark sit in the top edge, the title shares a row with the state stamp, and the claimant shares a row with the idle meter. Parent tiles show `▾` expanded or `▸` collapsed before their state mark; child tiles step their frame in two cells per level while keeping their right edge, so depth reads at a glance and the meters stay aligned. Only the selected tile is filled, and it is amber-framed while the tree owns the keyboard. State is a stamp: `IN PROGRESS` in teal for work in motion, `REVIEW` and `BLOCKED` in coral for work waiting on you, and `PARTIAL 60%` in amber for partial delivery. From 88 columns every open claim draws a bar on the shared idle meter (10 cells at 100+, 8 at 88-99) with its exact delay, so quiet work stands out. The header bar is the only painted band, the footer is a line of amber keycaps, and `NO_COLOR` keeps every distinction through text, stamps, frames, and attributes.
-
-Mouse clicks select tiles, collapse or expand a parent by clicking its disclosure or state-mark cell, focus the inspector, and run the footer's `q` / `r` / `tab` hints; the wheel moves the tree selection, scrolls the inspector, or steps through a drawer. Hold `Shift` to select terminal text while mouse capture is on. Clicks on the desk are ignored while the task modal, a status picker, or the search line owns the keyboard; the modal closes with `Esc`.
-
 | Environment variable | Effect |
-|---|---|
-| `NO_COLOR` | Disables color; the header shows a `mono` tag, and text, stamps, frames, and attributes keep every distinction |
+| --- | --- |
+| `NO_COLOR` | Disables color |
 | `DYAD_COLOR=always` | Forces color even when `NO_COLOR` is exported; `DYAD_COLOR=never` disables it explicitly |
 | `DYAD_NO_MOUSE=1` | Disables mouse capture |
 | `DYAD_NO_MOTION=1` | Disables the refresh spinner and eased scrolling |
