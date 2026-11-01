@@ -36,6 +36,7 @@ type Deps struct {
 	Releases    ReleaseDeps
 	Attachments AttachmentDeps
 	Search      SearchDeps
+	Portability PortabilityDeps
 	MCP         MCPFunc
 	TUI         TUIFunc
 	Uninstall   UninstallFunc
@@ -89,6 +90,8 @@ func NewRootCommand(deps Deps) *cobra.Command {
 	root.AddCommand(newReleaseCommand(deps))
 	root.AddCommand(newAttachmentCommand(deps))
 	root.AddCommand(newSearchCommand(deps))
+	root.AddCommand(newExportCommand(deps))
+	root.AddCommand(newImportCommand(deps))
 	root.AddCommand(newMCPCommand(deps))
 	root.AddCommand(newTUICommand(deps))
 

@@ -1,0 +1,185 @@
+package export
+
+import (
+	"sort"
+	"time"
+
+	"github.com/albetnov/dyad/internal/attachment"
+	"github.com/albetnov/dyad/internal/core"
+	"github.com/albetnov/dyad/internal/decision"
+	"github.com/albetnov/dyad/internal/question"
+	"github.com/albetnov/dyad/internal/release"
+	"github.com/albetnov/dyad/internal/task"
+)
+
+func snapshotFromDataset(dataset Dataset, exportedAt time.Time) Snapshot {
+	snapshot := Snapshot{
+		Format:      FormatName,
+		Version:     FormatVersion,
+		ExportedAt:  exportedAt.UTC(),
+		Project:     ProjectSnapshot{Name: dataset.Project.Name},
+		Releases:    make([]ReleaseSnapshot, 0, len(dataset.Releases)),
+		Decisions:   make([]DecisionSnapshot, 0, len(dataset.Decisions)),
+		Tasks:       make([]TaskSnapshot, 0, len(dataset.Tasks)),
+		Questions:   make([]QuestionSnapshot, 0, len(dataset.Questions)),
+		Attachments: make([]AttachmentSnapshot, 0, len(dataset.Attachments)),
+	}
+
+	releases := append([]release.Release(nil), dataset.Releases...)
+	sort.Slice(releases, func(i, j int) bool { return releases[i].ID < releases[j].ID })
+	for _, item := range releases {
+		snapshot.Releases = append(snapshot.Releases, ReleaseSnapshot{
+			ID:           item.ID.String(),
+			Name:         item.Name,
+			VersionTag:   item.VersionTag,
+			GitCommit:    item.GitCommit,
+			GitTag:       item.GitTag,
+			GitRemoteURL: item.GitRemoteURL,
+			Status:       item.Status.String(),
+			Forced:       item.Forced,
+			CutAt:        cloneTime(item.CutAt),
+			CreatedAt:    item.CreatedAt.UTC(),
+			UpdatedAt:    item.UpdatedAt.UTC(),
+		})
+	}
+
+	decisions := append([]decision.Decision(nil), dataset.Decisions...)
+	sort.Slice(decisions, func(i, j int) bool { return decisions[i].ID < decisions[j].ID })
+	for _, item := range decisions {
+		snapshot.Decisions = append(snapshot.Decisions, DecisionSnapshot{
+			ID:                item.ID.String(),
+			Title:             item.Title,
+			Context:           item.Context,
+			OptionsConsidered: append([]string(nil), item.OptionsConsidered...),
+			Decision:          item.Decision,
+			Consequences:      item.Consequences,
+			PathScopes:        append([]string(nil), item.PathScopes...),
+			Status:            item.Status.String(),
+			SupersedesID:      decisionIDString(item.SupersedesID),
+			SupersededByID:    decisionIDString(item.SupersededByID),
+			DecidedAt:         cloneTime(item.DecidedAt),
+			SupersededAt:      cloneTime(item.SupersededAt),
+			CreatedAt:         item.CreatedAt.UTC(),
+			UpdatedAt:         item.UpdatedAt.UTC(),
+		})
+	}
+
+	tasks := append([]task.Task(nil), dataset.Tasks...)
+	sort.Slice(tasks, func(i, j int) bool { return tasks[i].ID < tasks[j].ID })
+	for _, item := range tasks {
+		criteria := make([]AcceptanceCriterionSnapshot, 0, len(item.AcceptanceCriteria))
+		for _, criterion := range item.AcceptanceCriteria {
+			criteria = append(criteria, AcceptanceCriterionSnapshot{
+				Text:      criterion.Text,
+				Satisfied: criterion.Satisfied,
+			})
+		}
+		snapshot.Tasks = append(snapshot.Tasks, TaskSnapshot{
+			ID:                      item.ID.String(),
+			ParentID:                taskIDString(item.ParentID),
+			Title:                   item.Title,
+			Description:             item.Description,
+			PathScopes:              append([]string(nil), item.PathScopes...),
+			AcceptanceCriteria:      criteria,
+			ReleaseID:               releaseIDString(item.ReleaseID),
+			Status:                  item.Status.String(),
+			CompletionRatio:         cloneFloat(item.CompletionRatio),
+			PartialReasonDecisionID: decisionIDString(item.PartialReasonDecisionID),
+			ClaimedBy:               cloneString(item.ClaimedBy),
+			ClaimedByHarness:        cloneString(item.ClaimedByHarness),
+			ClaimedByModel:          cloneString(item.ClaimedByModel),
+			ClaimedBySession:        cloneString(item.ClaimedBySession),
+			ClaimedAt:               cloneTime(item.ClaimedAt),
+			LastSummary:             item.LastSummary,
+			CreatedAt:               item.CreatedAt.UTC(),
+			UpdatedAt:               item.UpdatedAt.UTC(),
+		})
+	}
+
+	questions := append([]question.Question(nil), dataset.Questions...)
+	sort.Slice(questions, func(i, j int) bool { return questions[i].ID < questions[j].ID })
+	for _, item := range questions {
+		snapshot.Questions = append(snapshot.Questions, QuestionSnapshot{
+			ID:                   item.ID.String(),
+			TaskID:               taskIDString(item.TaskID),
+			ReleaseID:            releaseIDString(item.ReleaseID),
+			PathScopes:           append([]string(nil), item.PathScopes...),
+			Question:             item.Question,
+			Context:              item.Context,
+			Priority:             item.Priority.String(),
+			Status:               item.Status.String(),
+			ResolutionDecisionID: decisionIDString(item.ResolutionDecisionID),
+			ResolvedAt:           cloneTime(item.ResolvedAt),
+			CreatedAt:            item.CreatedAt.UTC(),
+			UpdatedAt:            item.UpdatedAt.UTC(),
+		})
+	}
+
+	attachments := append([]attachment.Attachment(nil), dataset.Attachments...)
+	sort.Slice(attachments, func(i, j int) bool { return attachments[i].ID < attachments[j].ID })
+	for _, item := range attachments {
+		snapshot.Attachments = append(snapshot.Attachments, AttachmentSnapshot{
+			ID:        item.ID.String(),
+			TaskID:    item.TaskID.String(),
+			Filename:  item.Filename,
+			MediaType: item.MediaType,
+			Size:      item.Size,
+			Caption:   item.Caption,
+			CreatedAt: item.CreatedAt.UTC(),
+		})
+	}
+
+	return snapshot
+}
+
+func countsFor(dataset Dataset) Counts {
+	return Counts{
+		Releases:    len(dataset.Releases),
+		Decisions:   len(dataset.Decisions),
+		Tasks:       len(dataset.Tasks),
+		Questions:   len(dataset.Questions),
+		Attachments: len(dataset.Attachments),
+	}
+}
+
+func taskIDString(id *core.TaskID) *string {
+	if id == nil {
+		return nil
+	}
+	return new(id.String())
+}
+
+func decisionIDString(id *core.DecisionID) *string {
+	if id == nil {
+		return nil
+	}
+	return new(id.String())
+}
+
+func releaseIDString(id *core.ReleaseID) *string {
+	if id == nil {
+		return nil
+	}
+	return new(id.String())
+}
+
+func cloneString(value *string) *string {
+	if value == nil {
+		return nil
+	}
+	return new(*value)
+}
+
+func cloneTime(value *time.Time) *time.Time {
+	if value == nil {
+		return nil
+	}
+	return new(value.UTC())
+}
+
+func cloneFloat(value *float64) *float64 {
+	if value == nil {
+		return nil
+	}
+	return new(*value)
+}

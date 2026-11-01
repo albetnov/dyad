@@ -71,17 +71,12 @@ internal/
   release/        # feature: release milestones, guarded cut, passive Git metadata
   attachment/     # feature: central file storage, metadata, and text indexing
   search/        # feature: FTS cross-project queries
+  export/        # feature: .dyadpack snapshots, import strategies, path anchoring
   store/
     sqlite/      # adapter: GORM row models, AutoMigrate, repository implementations
   cli/           # adapter: Cobra commands, plain/JSON output
   mcp/           # adapter: stdio MCP server and tool handlers
   tui/           # adapter: Bubble Tea root model and components (later)
-```
-
-Future features follow the same shape:
-
-```text
-internal/export/       # snapshot export and import (upcoming)
 ```
 
 Each feature owns:
@@ -111,11 +106,12 @@ cmd/dyad
          ├── internal/release ──> internal/core
          ├── internal/attachment ──> internal/task, internal/core
          ├── internal/search ───> internal/core
-         └── internal/store/sqlite ──> internal/project, internal/task, internal/decision, internal/question, internal/release, internal/attachment, internal/search, internal/core
+         ├── internal/export ───> internal/project, internal/task, internal/decision, internal/question, internal/release, internal/attachment, internal/core
+         └── internal/store/sqlite ──> internal/project, internal/task, internal/decision, internal/question, internal/release, internal/attachment, internal/search, internal/export, internal/core
 ```
 
 - `internal/core` imports only the standard library.
-- Feature packages import `internal/core` and the standard library. They never import `cli`, `mcp`, `tui`, or `store`.
+- Feature packages import `internal/core`, the feature packages they compose, and the standard library. They never import `cli`, `mcp`, `tui`, or `store`.
 - Adapters import feature packages and `core`; they never import each other.
 - `internal/app` is the only place that wires concrete implementations.
 - Interfaces are defined by the consumer and kept small.

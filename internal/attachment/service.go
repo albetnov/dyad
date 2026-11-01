@@ -93,22 +93,25 @@ func (s *Service) Add(ctx context.Context, input AddInput) (Attachment, error) {
 	filename := filepath.Base(source)
 	mediaType := mediaTypeFor(filename)
 	projectDir := filepath.Join(s.dir, fmt.Sprintf("proj_%d", int64(input.ProjectID)))
-	if err := os.MkdirAll(projectDir, 0o700); err != nil {
-		return Attachment{}, fmt.Errorf("create attachment directory: %w", err)
-	}
 
-	destination, size, err := copyAttachment(source, projectDir, filename)
+	file, err := os.Open(source)
+	if err != nil {
+		return Attachment{}, fmt.Errorf("open attachment %s: %w", source, err)
+	}
+	destination, size, err := StoreFile(projectDir, filename, file)
+	closeErr := file.Close()
 	if err != nil {
 		return Attachment{}, err
 	}
+	if closeErr != nil {
+		_ = os.Remove(destination)
+		return Attachment{}, fmt.Errorf("close attachment %s: %w", source, closeErr)
+	}
 
-	indexedText := ""
-	if isText(filename) {
-		indexedText, err = readIndexedText(destination)
-		if err != nil {
-			_ = os.Remove(destination)
-			return Attachment{}, err
-		}
+	indexedText, err := IndexedText(filename, destination)
+	if err != nil {
+		_ = os.Remove(destination)
+		return Attachment{}, err
 	}
 
 	created, err := s.repo.Create(ctx, Attachment{
@@ -155,31 +158,48 @@ func (s *Service) List(ctx context.Context, input ListInput) ([]Attachment, erro
 	return attachments, nil
 }
 
-func copyAttachment(source, dir, filename string) (string, int64, error) {
-	file, err := os.Open(source)
-	if err != nil {
-		return "", 0, fmt.Errorf("open attachment %s: %w", source, err)
+// StoreFile copies source into dir under a random, inspectable name and
+// returns the stored absolute path and the copied size. The directory is
+// created when missing.
+func StoreFile(dir, filename string, source io.Reader) (string, int64, error) {
+	if strings.TrimSpace(dir) == "" {
+		return "", 0, fmt.Errorf("attachment directory is not configured")
 	}
-	defer file.Close()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", 0, fmt.Errorf("create attachment directory: %w", err)
+	}
 
-	name := randomName() + "-" + safeFilename(filename)
-	destination := filepath.Join(dir, name)
+	destination := filepath.Join(dir, randomName()+"-"+safeFilename(filename))
 	target, err := os.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return "", 0, fmt.Errorf("create attachment file: %w", err)
 	}
 
-	size, copyErr := io.Copy(target, file)
+	size, copyErr := io.Copy(target, source)
 	closeErr := target.Close()
 	if copyErr != nil {
 		_ = os.Remove(destination)
-		return "", 0, fmt.Errorf("copy attachment %s: %w", source, copyErr)
+		return "", 0, fmt.Errorf("copy attachment: %w", copyErr)
 	}
 	if closeErr != nil {
 		_ = os.Remove(destination)
 		return "", 0, fmt.Errorf("close attachment file: %w", closeErr)
 	}
 	return destination, size, nil
+}
+
+// IndexedText returns the text a stored file contributes to the full-text
+// index. Files with a non-text media type return an empty string.
+func IndexedText(filename, path string) (string, error) {
+	if !isText(filename) {
+		return "", nil
+	}
+	return readIndexedText(path)
+}
+
+// MediaType returns the media type derived from a filename extension.
+func MediaType(filename string) string {
+	return mediaTypeFor(filename)
 }
 
 func safeFilename(filename string) string {

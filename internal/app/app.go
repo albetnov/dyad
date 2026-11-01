@@ -7,7 +7,9 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
+	"unicode"
 
 	"github.com/mattn/go-isatty"
 	mcpgo "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -18,6 +20,7 @@ import (
 	"github.com/albetnov/dyad/internal/config"
 	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/decision"
+	"github.com/albetnov/dyad/internal/export"
 	dyadmcp "github.com/albetnov/dyad/internal/mcp"
 	"github.com/albetnov/dyad/internal/project"
 	"github.com/albetnov/dyad/internal/question"
@@ -103,6 +106,10 @@ func (a *App) Run(ctx context.Context, args []string) error {
 		},
 		Search: cli.SearchDeps{
 			Search: a.searchRecords,
+		},
+		Portability: cli.PortabilityDeps{
+			Export: a.exportProject,
+			Import: a.importProject,
 		},
 		MCP:       a.runMCP,
 		TUI:       a.runTUI,
@@ -444,6 +451,126 @@ func (a *App) searchRecords(ctx context.Context, input search.Input) ([]search.R
 	defer db.Close()
 
 	return a.searchService(db).Search(ctx, input)
+}
+
+func (a *App) exportProject(ctx context.Context, input export.ExportInput) (export.ExportResult, error) {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return export.ExportResult{}, err
+	}
+	defer db.Close()
+
+	current, err := a.resolveProject(ctx, db)
+	if err != nil {
+		return export.ExportResult{}, err
+	}
+	input.ProjectID = current.ID
+
+	service := export.NewService(sqlite.NewExportRepository(db.Gorm), a.clock, a.paths.AttachmentsDir)
+	if input.JSON && strings.TrimSpace(input.Path) == "" {
+		return service.Export(ctx, input)
+	}
+
+	path := strings.TrimSpace(input.Path)
+	if path == "" {
+		path = a.defaultExportPath(current)
+	}
+	result, err := writeSnapshotFile(path, func(writer io.Writer) (export.ExportResult, error) {
+		input.Writer = writer
+		return service.Export(ctx, input)
+	})
+	if err != nil {
+		return export.ExportResult{}, err
+	}
+	result.Path = path
+	return result, nil
+}
+
+func (a *App) importProject(ctx context.Context, input export.ImportInput) (export.ImportResult, error) {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return export.ImportResult{}, err
+	}
+	defer db.Close()
+
+	service := export.NewService(sqlite.NewExportRepository(db.Gorm), a.clock, a.paths.AttachmentsDir)
+	info, err := service.Inspect(ctx, input.Path)
+	if err != nil {
+		return export.ImportResult{}, err
+	}
+
+	projectService := project.NewService(sqlite.NewProjectRepository(db.Gorm))
+	current, err := projectService.Resolve(ctx, "")
+	if errors.Is(err, core.ErrNotFound) {
+		current, err = projectService.Register(ctx, project.RegisterInput{Name: info.ProjectName})
+	}
+	if err != nil {
+		return export.ImportResult{}, fmt.Errorf("resolve import project: %w", err)
+	}
+
+	input.ProjectID = current.ID
+	return service.Import(ctx, input)
+}
+
+func (a *App) defaultExportPath(current project.Project) string {
+	name := snapshotName(current.Name)
+	return filepath.Join(
+		a.paths.ExportsDir,
+		fmt.Sprintf("dyad-snapshot-%s-%s%s", name, a.clock.Now().Format("20060102"), export.ArchiveExtension),
+	)
+}
+
+func snapshotName(name string) string {
+	var builder strings.Builder
+	previousDash := false
+	for _, char := range strings.ToLower(strings.TrimSpace(name)) {
+		if unicode.IsLetter(char) || unicode.IsDigit(char) {
+			builder.WriteRune(char)
+			previousDash = false
+			continue
+		}
+		if !previousDash && builder.Len() > 0 {
+			builder.WriteByte('-')
+			previousDash = true
+		}
+	}
+	value := strings.Trim(builder.String(), "-")
+	if value == "" {
+		return "project"
+	}
+	return value
+}
+
+// writeSnapshotFile writes through a temporary file in the destination
+// directory so a failed export never leaves a partial archive behind.
+func writeSnapshotFile(
+	path string,
+	write func(io.Writer) (export.ExportResult, error),
+) (export.ExportResult, error) {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return export.ExportResult{}, fmt.Errorf("create export directory: %w", err)
+	}
+	file, err := os.CreateTemp(dir, ".dyad-snapshot-*")
+	if err != nil {
+		return export.ExportResult{}, fmt.Errorf("create snapshot file: %w", err)
+	}
+	temporary := file.Name()
+	result, writeErr := write(file)
+	closeErr := file.Close()
+	if writeErr != nil {
+		_ = os.Remove(temporary)
+		return export.ExportResult{}, writeErr
+	}
+	if closeErr != nil {
+		_ = os.Remove(temporary)
+		return export.ExportResult{}, fmt.Errorf("close snapshot file: %w", closeErr)
+	}
+	if err := os.Rename(temporary, path); err != nil {
+		_ = os.Remove(temporary)
+		return export.ExportResult{}, fmt.Errorf("write snapshot %s: %w", path, err)
+	}
+	return result, nil
 }
 
 func (a *App) taskService(db *sqlite.DB) *task.Service {

@@ -25,6 +25,9 @@ func TestResolvePaths(t *testing.T) {
 	if paths.AttachmentsDir != filepath.Join(wantConfigDir, "attachments") {
 		t.Fatalf("AttachmentsDir = %q, want %q", paths.AttachmentsDir, filepath.Join(wantConfigDir, "attachments"))
 	}
+	if paths.ExportsDir != filepath.Join(wantConfigDir, "exports") {
+		t.Fatalf("ExportsDir = %q, want %q", paths.ExportsDir, filepath.Join(wantConfigDir, "exports"))
+	}
 }
 
 func TestPathsEnsure(t *testing.T) {

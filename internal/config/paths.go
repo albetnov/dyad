@@ -11,6 +11,7 @@ type Paths struct {
 	ConfigDir      string
 	DBPath         string
 	AttachmentsDir string
+	ExportsDir     string
 }
 
 // ResolvePaths resolves Dyad's storage paths from the user's config directory.
@@ -26,6 +27,7 @@ func ResolvePaths() (Paths, error) {
 		ConfigDir:      configDir,
 		DBPath:         filepath.Join(configDir, "dyad.db"),
 		AttachmentsDir: filepath.Join(configDir, "attachments"),
+		ExportsDir:     filepath.Join(configDir, "exports"),
 	}, nil
 }
 

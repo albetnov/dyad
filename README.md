@@ -54,9 +54,10 @@ Dyad follows XDG base directory specifications. All tasks, decisions, open quest
 ~/.config/dyad/
 ├── config.toml           # UI keybindings, MCP configurations
 ├── dyad.db               # Central SQLite DB (Tasks, ADRs, FTS5 index)
-└── attachments/          # Central storage for specs & images (indexed by project/task ID)
-    ├── proj_101/
-    └── proj_102/
+├── attachments/          # Central storage for specs & images (indexed by project/task ID)
+│   ├── proj_101/
+│   └── proj_102/
+└── exports/              # Default destination for .dyadpack snapshots
 
 ```
 
@@ -315,16 +316,45 @@ Release assignment is available on `create_task`, `create_tasks`, and `update_ta
 
 ## 📦 Context Portability (`export` / `import`)
 
-Share architectural context, task graphs, and decision logs across machines, PRs, or release milestones without cloud dependencies.
+Share architectural context, task graphs, decisions, questions, releases, and attachments across machines, worktrees, PRs, or release milestones without cloud dependencies.
+
+A `.dyadpack` is a ZIP archive with a versioned `snapshot.json` graph and an `attachments/` payload directory:
+
+```text
+dyad-snapshot-dyad-20261101.dyadpack
+├── snapshot.json       # normalized project graph
+└── attachments/        # ATT-n filename payloads
+```
+
+IDs keep their canonical form (`TSK-1`, `DEC-2`), timestamps are RFC 3339, and path scopes stay project-relative. Local absolute paths and the exported project root never travel in the snapshot.
 
 ```bash
-# Export project context to a portable archive bundle
-dyad export --output=./releases/v1.0.0-context.dyadpack
+# Export to the XDG exports directory:
+# ~/.config/dyad/exports/dyad-snapshot-<project>-<YYYYMMDD>.dyadpack
+dyad export
 
-# Import context into a new machine and re-anchor file paths
-dyad import ./releases/v1.0.0-context.dyadpack --strategy=upsert
+# Or choose the destination
+dyad export --output=./snapshots/v1.0.0-context.dyadpack
 
+# Export the sanitized JSON graph (no attachment payloads)
+dyad export --json > /tmp/graph.json
+
+# Import into the project resolved from $PWD; an unregistered repository is
+# registered with the snapshot's project name
+dyad import ./snapshots/v1.0.0-context.dyadpack --strategy=upsert
 ```
+
+Conflict strategies:
+
+| Strategy | Behavior |
+| --- | --- |
+| `upsert` (default) | Insert missing records, update conflicting target records, keep local-only records. |
+| `overwrite` | Replace the target project's graph with the snapshot; local-only records are deleted. |
+| `skip` | Insert missing records and leave conflicting target records and local-only records untouched. |
+
+A conflict is an existing record with the same ID in the target project. IDs that belong to another project are never overwritten: the importer allocates a fresh local ID and rewrites parent, release, decision, question, and attachment references. Imports run in one SQLite transaction. Attachment files are copied into `~/.config/dyad/attachments/proj_<id>/` under a fresh stored name and indexed again, so a snapshot exported on one machine imports cleanly on another.
+
+Sanitized JSON exports carry attachment metadata but no payloads, so a JSON snapshot that names attachments is rejected on import. Use `.dyadpack` when the snapshot must restore files.
 
 ## 🔄 The Human + Agent Workflow
 
