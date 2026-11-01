@@ -24,7 +24,7 @@ Traditional project management tools (Jira, Linear, Trello) were built for human
 
 ### 🖥️ 1. Terminal Flight Deck (TUI)
 
-Vim-keybinding navigable interface (`h`/`j`/`k`/`l`) to review the task tree and inspect a task's status, claim metadata, path scopes, acceptance criteria, attachments, accepted decisions, and open questions directly in your terminal. Create and edit tasks in a form, transition and claim them from the inspector, force a crashed agent's claim back to unassigned with `U`, open decision, question, attachment, and release drawers, filter the tree as you type, find context across every registered project with `Ctrl+F`, and cut planned milestones from the `RELEASES` drawer. Claims with no movement for more than 24 hours carry a `STALE CLAIM` badge.
+Vim-keybinding navigable interface (`h`/`j`/`k`/`l`) to review the task tree and inspect a task's status, claim metadata, Markdown description, path scopes, acceptance criteria, attachments, accepted decisions, and open questions directly in your terminal. Create and edit tasks in a form, transition and claim them from the inspector, force a crashed agent's claim back to unassigned with `U`, open decision, question, attachment, and release drawers, filter the tree as you type, find context across every registered project with `Ctrl+F`, and cut planned milestones from the `RELEASES` drawer. Claims with no movement for more than 24 hours carry a `STALE CLAIM` badge.
 
 ### 🛡️ 2. Immutable Decision Logs (ADRs)
 
@@ -235,6 +235,7 @@ The TUI needs a terminal of at least 60x12; below that it shows a "terminal too 
 | `s` | Choose an allowed status transition and an optional summary |
 | `c` | Claim the selected task as the configured self-reported identity |
 | `U` | Force the selected non-terminal task back to `unassigned` and clear its claim |
+| `D` | Delete the selected task: opens `DELETE TSK-n`, blocks tasks with children, and requires a second `Enter` |
 | `d` / `Q` | Toggle the decisions or questions drawer |
 | `R` | Toggle the `RELEASES` drawer; `Enter` cuts the selected planned release, arming a forced cut when critical questions block it |
 | `/` | Filter the current tree by task ID or title; `Enter` applies, `Esc` clears |
@@ -251,6 +252,10 @@ The TUI needs a terminal of at least 60x12; below that it shows a "terminal too 
 | `DYAD_NO_MOTION=1` | Disables the refresh spinner and eased scrolling |
 
 The `DESC` field is the task's Markdown document. It takes the rows the other fields leave, up to eight, so it is always the tallest field in the form. `Ctrl+P` renders the current draft with glamour inside the task card: the edge reads `MARKDOWN`, the footer swaps to `ctrl+p write`, and `Ctrl+S` saves from either mode. Headings, lists, emphasis, links, inline code, and fenced code are rendered in the docket palette; `NO_COLOR` keeps the same text with weight and underline only. An empty description shows `nothing to preview yet`.
+
+The selected task's description also appears in the inspector as the first `DESCRIPTION` section after the metadata hairline, rendered with the same Markdown stylesheet. `j`/`k` and the page keys scroll long descriptions; an empty description omits the section entirely.
+
+`D` opens `DELETE TSK-n` for the selected task. The card names the task and warns that the removal is permanent; tasks with direct children show `! N child tasks remain` and can only be closed. Otherwise the first `Enter` arms the deletion and the second removes it; `Esc` cancels. After a successful delete the ledger reloads and the nearest surviving task is selected. Deletion matches the CLI and MCP rule: leaf tasks only.
 
 The `FIND` card ranks FTS5 matches across every registered project. Results show the project, record family, ID, title, and the matched snippet; `Enter` opens a task in the current project, while results from other projects stay read-only. `/` remains the project-local tree filter, and `dyad search` exposes the same index to scripts and agents.
 

@@ -196,6 +196,20 @@ func (m Model) footerHints() []hint {
 			{keys: "enter", desc: "save"},
 			{keys: "esc", desc: "cancel"},
 		}
+	case m.form.Kind() == editor.KindDelete:
+		if m.form.DeleteBlocked() {
+			return []hint{{keys: "esc", desc: "close"}}
+		}
+		if m.form.Confirming() {
+			return []hint{
+				{keys: "enter", desc: "confirm"},
+				{keys: "esc", desc: "cancel"},
+			}
+		}
+		return []hint{
+			{keys: "enter", desc: "delete"},
+			{keys: "esc", desc: "cancel"},
+		}
 	case m.form.Kind() == editor.KindStatus:
 		return []hint{
 			{keys: "j/k", desc: "status"},
@@ -250,6 +264,7 @@ func (m Model) footerHints() []hint {
 			{keys: "j/k", desc: "scroll"},
 			{keys: "f", desc: "files"},
 			{keys: "U", desc: "unclaim"},
+			{keys: "D", desc: "delete"},
 			{keys: "r", desc: "refresh", action: actionRefresh},
 		}
 	}
@@ -260,6 +275,7 @@ func (m Model) footerHints() []hint {
 		{keys: "e", desc: "edit"},
 		{keys: "s", desc: "status"},
 		{keys: "c", desc: "claim"},
+		{keys: "D", desc: "delete"},
 		{keys: "f", desc: "files"},
 		{keys: "ctrl+f", desc: "find"},
 		{keys: "/", desc: "search"},
@@ -362,6 +378,29 @@ func (m *Model) openStatusForm() tea.Cmd {
 	}
 	m.inspect.SetActionError("")
 	m.closeDrawer()
+	m.focus = FocusInspector
+	m.relayout()
+	return nil
+}
+
+// openDeleteForm shows the guarded deletion card for the selected task. Direct
+// children found in the loaded snapshot block the action before the service is
+// called; the service remains the final authority.
+func (m *Model) openDeleteForm() tea.Cmd {
+	selected, ok := m.tree.Selected()
+	if !ok {
+		return nil
+	}
+	children := 0
+	for _, t := range m.tasks {
+		if t.ParentID != nil && *t.ParentID == selected.ID {
+			children++
+		}
+	}
+	m.finder.Close()
+	m.inspect.SetActionError("")
+	m.closeDrawer()
+	m.form.OpenDelete(selected, children)
 	m.focus = FocusInspector
 	m.relayout()
 	return nil

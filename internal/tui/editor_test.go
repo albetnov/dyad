@@ -161,7 +161,7 @@ func TestEditFormUpdatesOnlyChangedFields(t *testing.T) {
 	if input.Title == nil || *input.Title != "OAuth middleware v2" {
 		t.Fatalf("title = %v, want the edited title", input.Title)
 	}
-	if input.Description == nil || *input.Description != " rewritten" {
+	if input.Description == nil || *input.Description != fixtureTasks()[1].Description+" rewritten" {
 		t.Fatalf("description = %v, want the edited description", input.Description)
 	}
 	if input.PathScopes != nil || input.AcceptanceCriteria != nil || input.ParentID != nil || input.ClearParent {

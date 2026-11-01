@@ -122,6 +122,29 @@ func prepareFinderNoMatches(t *testing.T, m Model) Model {
 	return prepareFinderQuery(t, m, "zzz")
 }
 
+// prepareDelete opens the delete card for a leaf task.
+func prepareDelete(t *testing.T, m Model) Model {
+	t.Helper()
+	m, _ = send(t, m, keyPress('j'))
+	m, _ = send(t, m, keyPress('D'))
+	return m
+}
+
+// prepareDeleteArmed arms the deletion of a leaf task.
+func prepareDeleteArmed(t *testing.T, m Model) Model {
+	t.Helper()
+	m = prepareDelete(t, m)
+	m, _ = send(t, m, specialKey(tea.KeyEnter))
+	return m
+}
+
+// prepareDeleteBlocked opens the delete card for a parent task.
+func prepareDeleteBlocked(t *testing.T, m Model) Model {
+	t.Helper()
+	m, _ = send(t, m, keyPress('D'))
+	return m
+}
+
 // prepareDecisions opens the decisions drawer.
 func prepareDecisions(t *testing.T, m Model) Model {
 	t.Helper()
@@ -288,6 +311,13 @@ func frameCases() []frameCase {
 				return m
 			},
 		},
+		{name: "delete_120x30", width: 120, height: 30, prepare: prepareDelete},
+		{name: "delete_80x24", width: 80, height: 24, prepare: prepareDelete},
+		{name: "delete_60x12", width: 60, height: 12, prepare: prepareDelete},
+		{name: "delete_armed_80x24", width: 80, height: 24, prepare: prepareDeleteArmed},
+		{name: "delete_blocked_80x24", width: 80, height: 24, prepare: prepareDeleteBlocked},
+		{name: "color_delete_80x24", width: 80, height: 24, color: true, prepare: prepareDelete},
+		{name: "light_delete_80x24", width: 80, height: 24, color: true, light: true, prepare: prepareDelete},
 		{name: "drawer_decisions_120x30", width: 120, height: 30, prepare: prepareDecisions},
 		{name: "releases_120x30", width: 120, height: 30, prepare: prepareReleases},
 		{name: "releases_80x24", width: 80, height: 24, prepare: prepareReleases},
@@ -436,7 +466,7 @@ func TestFrameWidths(t *testing.T) {
 func TestFooterHints(t *testing.T) {
 	wide, _ := sizedLoaded(t, baseOptions(), 80, 24)
 	line, _ := wide.footerLayout()
-	if want := " q quit  tab pane  a new  e edit  s status  c claim  f files  ctrl+f find"; line != want {
+	if want := " q quit  tab pane  a new  e edit  s status  c claim  D delete  f files"; line != want {
 		t.Fatalf("wide tree footer = %q, want %q", line, want)
 	}
 
@@ -454,7 +484,7 @@ func TestFooterHints(t *testing.T) {
 
 	narrow, _ = send(t, narrow, specialKey(tea.KeyTab))
 	line, _ = narrow.footerLayout()
-	if want := " q quit  tab tasks  j/k scroll  f files  U unclaim"; line != want {
+	if want := " q quit  tab tasks  j/k scroll  f files  U unclaim  D delete"; line != want {
 		t.Fatalf("narrow inspector footer = %q, want %q", line, want)
 	}
 

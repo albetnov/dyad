@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/albetnov/dyad/internal/attachment"
 	"github.com/albetnov/dyad/internal/bundle"
 	"github.com/albetnov/dyad/internal/core"
@@ -12,6 +14,73 @@ import (
 	"github.com/albetnov/dyad/internal/tui/keys"
 	"github.com/albetnov/dyad/internal/tui/theme"
 )
+
+func TestDocumentRendersDescriptionMarkdown(t *testing.T) {
+	m := New(theme.New(false, false), keys.Default(), false, nil)
+	m.SetLoaded(true)
+
+	selected := task.Task{
+		ID:          core.TaskID(7),
+		ProjectID:   core.ProjectID(1),
+		Title:       "Auth",
+		Description: "## Context\n\nRotate **refresh** tokens.\n\n- Keep callbacks stable",
+		PathScopes:  []string{"src/auth/**"},
+		Status:      task.StatusInProgress,
+	}
+	m.Select(selected, true)
+	m.SetDetail(bundle.Bundle{Task: selected}, nil)
+	m.SetGeometry(80, 40)
+
+	content := ansi.Strip(strings.Join(m.Content(), "\n"))
+	for _, want := range []string{"DESCRIPTION", "## Context", "Rotate", "refresh", "Keep callbacks stable", "PATH SCOPES"} {
+		if !strings.Contains(content, want) {
+			t.Fatalf("Content() missing %q:\n%s", want, content)
+		}
+	}
+	if strings.Contains(content, "**refresh**") {
+		t.Fatalf("Content() kept raw strong markers:\n%s", content)
+	}
+	if strings.Index(content, "DESCRIPTION") > strings.Index(content, "PATH SCOPES") {
+		t.Fatalf("DESCRIPTION is not before PATH SCOPES:\n%s", content)
+	}
+}
+
+func TestDocumentOmitsEmptyDescription(t *testing.T) {
+	m := New(theme.New(false, false), keys.Default(), false, nil)
+	m.SetLoaded(true)
+
+	selected := task.Task{ID: core.TaskID(7), ProjectID: core.ProjectID(1), Title: "Auth", Status: task.StatusInProgress}
+	m.Select(selected, true)
+	m.SetDetail(bundle.Bundle{Task: selected}, nil)
+	m.SetGeometry(80, 20)
+
+	if content := strings.Join(m.Content(), "\n"); strings.Contains(content, "DESCRIPTION") {
+		t.Fatalf("Content() unexpectedly lists a description:\n%s", content)
+	}
+}
+
+func TestDescriptionCacheTracksWidth(t *testing.T) {
+	m := New(theme.New(false, false), keys.Default(), false, nil)
+	m.SetLoaded(true)
+
+	selected := task.Task{
+		ID:          core.TaskID(7),
+		ProjectID:   core.ProjectID(1),
+		Title:       "Auth",
+		Description: "A description long enough to wrap differently at each width.",
+		Status:      task.StatusInProgress,
+	}
+	m.Select(selected, true)
+	m.SetDetail(bundle.Bundle{Task: selected}, nil)
+
+	m.SetGeometry(20, 20)
+	narrow := len(m.desc.lines)
+	m.SetGeometry(60, 20)
+	wide := len(m.desc.lines)
+	if m.desc.width != 60 || wide >= narrow {
+		t.Fatalf("cache width = %d, narrow lines = %d, wide lines = %d", m.desc.width, narrow, wide)
+	}
+}
 
 func TestDocumentRendersAttachments(t *testing.T) {
 	m := New(theme.New(false, false), keys.Default(), false, func() time.Time {

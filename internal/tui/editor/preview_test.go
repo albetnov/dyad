@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/task"
 	"github.com/albetnov/dyad/internal/tui/keys"
 	"github.com/albetnov/dyad/internal/tui/theme"
@@ -137,4 +138,8 @@ func (previewBackend) UpdateTaskInfo(context.Context, task.UpdateInfoInput) (tas
 
 func (previewBackend) UpdateTaskStatus(context.Context, task.UpdateStatusInput) (task.Task, error) {
 	return task.Task{}, nil
+}
+
+func (previewBackend) DeleteTask(context.Context, core.TaskID) error {
+	return nil
 }

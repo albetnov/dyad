@@ -52,6 +52,8 @@ type fakeLoader struct {
 	statusUpdates []task.UpdateStatusInput
 	claims        []task.ClaimInput
 	unclaims      []core.TaskID
+	deleted       []core.TaskID
+	deleteErr     error
 }
 
 func (f *fakeLoader) Load(context.Context) (project.Project, []task.Task, error) {
@@ -253,6 +255,30 @@ func (f *fakeLoader) ClaimTask(_ context.Context, input task.ClaimInput) (task.T
 	return task.Task{}, core.ErrNotFound
 }
 
+func (f *fakeLoader) DeleteTask(_ context.Context, id core.TaskID) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if f.deleteErr != nil {
+		return f.deleteErr
+	}
+	for _, existing := range f.tasks {
+		if existing.ParentID != nil && *existing.ParentID == id {
+			return core.ErrConflict
+		}
+	}
+	for i, existing := range f.tasks {
+		if existing.ID != id {
+			continue
+		}
+		f.tasks = append(f.tasks[:i], f.tasks[i+1:]...)
+		f.deleted = append(f.deleted, id)
+		delete(f.details, id)
+		return nil
+	}
+	return core.ErrNotFound
+}
+
 func (f *fakeLoader) UnclaimTask(_ context.Context, id core.TaskID) (task.Task, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -306,6 +332,7 @@ func fixtureTasks() []task.Task {
 			ID:                      2,
 			ProjectID:               1,
 			Title:                   "OAuth middleware",
+			Description:             "Refresh-token rotation for the **OAuth** flow.\n\n- Keep callbacks stable",
 			Status:                  task.StatusInProgress,
 			ReleaseID:               &release1,
 			PathScopes:              []string{"src/auth/**", "tests/auth_test.go"},
@@ -542,6 +569,13 @@ func typeText(t *testing.T, m Model, text string) Model {
 
 // applySaved sends a form save result and replays the refresh load.
 func applySaved(t *testing.T, m Model, msg editor.SavedMsg) Model {
+	t.Helper()
+	next, cmd := send(t, m, msg)
+	return replayLoads(t, next, cmd)
+}
+
+// applyDeleted sends a delete result and replays the refresh load.
+func applyDeleted(t *testing.T, m Model, msg editor.DeletedMsg) Model {
 	t.Helper()
 	next, cmd := send(t, m, msg)
 	return replayLoads(t, next, cmd)

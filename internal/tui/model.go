@@ -235,6 +235,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case editor.SavedMsg:
 		cmd := m.applySaved(msg)
 		return m, cmd
+	case editor.DeletedMsg:
+		cmd := m.applyDeleted(msg)
+		return m, cmd
 	case claimMsg:
 		cmd := m.applyClaim(msg)
 		return m, cmd
@@ -382,6 +385,8 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, m.claimCmd()
 	case key.Matches(msg, m.keys.Unclaim):
 		return m, m.unclaimCmd()
+	case key.Matches(msg, m.keys.Delete):
+		return m, m.openDeleteForm()
 	case key.Matches(msg, m.keys.Decisions):
 		return m, m.openDrawer(drawer.KindDecisions)
 	case key.Matches(msg, m.keys.Questions):
@@ -450,6 +455,26 @@ func (m *Model) applySaved(msg editor.SavedMsg) tea.Cmd {
 	if msg.Kind == editor.KindNew {
 		m.pendingSelect = msg.Task.ID
 	}
+	if handled {
+		m.focus = FocusTree
+		m.relayout()
+	}
+	m.refreshing = true
+	return tea.Batch(m.loadCmd(), m.startTicks())
+}
+
+// applyDeleted folds a confirmed deletion back into the shell. A failure stays
+// inside the delete card; success reloads and lets the tree pick the nearest
+// surviving row.
+func (m *Model) applyDeleted(msg editor.DeletedMsg) tea.Cmd {
+	handled := m.form.ApplyDeleted(msg)
+	if msg.Err != nil {
+		if !handled {
+			m.inspect.SetActionError(msg.Err.Error())
+		}
+		return nil
+	}
+	m.inspect.SetActionError("")
 	if handled {
 		m.focus = FocusTree
 		m.relayout()

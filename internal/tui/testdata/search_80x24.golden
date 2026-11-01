@@ -9,16 +9,16 @@
 ║   ╭─ [1mTSK-3[m ─ [2mSELF-REPORTED[m ╮ ║ │                                             │
 ║   │ [2m [m? Route wi...[1;7m REVIEW [m │ ║ │ [2m───────────────────────────────────────────[m │
 ║   │ [2munknown[m                │ ║ │                                             │
-║   ╰────────────────────────╯ ║ │ [2mPATH SCOPES[m                                 │
+║   ╰────────────────────────╯ ║ │ [2mDESCRIPTION[m                                 │
+║                              ║ │ Refresh-token rotation for the [1mOAuth[m flow.  │
+║                              ║ │                                             │
+║                              ║ │ • Keep callbacks stable                     │
+║                              ║ │                                             │
+║                              ║ │ [2mPATH SCOPES[m                                 │
 ║                              ║ │   src/auth/**                               │
 ║                              ║ │   tests/auth_test.go                        │
 ║                              ║ │                                             │
 ║                              ║ │ [2mACCEPTANCE CRITERIA[m                         │
 ║                              ║ │   [x] Unit tests pass                       │
-║                              ║ │   [ ] Integration test passes               │
-║                              ║ │                                             │
-║                              ║ │ [2mDECISIONS[m                                   │
-║                              ║ │   DEC-1  Use WAL mode                       │
-║                              ║ │   DEC-3  Defer refresh token rotation       │
 ╚══════════════════════════════╝ ╰─────────────────────────────────────────────╯
  [1menter[m [2mapply[m  [1mesc[m [2mclear[m                                                         

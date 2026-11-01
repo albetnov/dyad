@@ -798,6 +798,11 @@ func (l tuiLoader) UnclaimTask(ctx context.Context, id core.TaskID) (task.Task, 
 	return l.tasks.Unclaim(ctx, id)
 }
 
+// DeleteTask removes the selected leaf task from the dashboard.
+func (l tuiLoader) DeleteTask(ctx context.Context, id core.TaskID) error {
+	return l.tasks.Delete(ctx, id)
+}
+
 func (a *App) openDB(ctx context.Context) (*sqlite.DB, error) {
 	if err := a.paths.Ensure(); err != nil {
 		return nil, err

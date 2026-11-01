@@ -38,6 +38,17 @@ type Model struct {
 	width  int
 	rows   int
 	loaded bool
+
+	// desc caches the rendered description until the text, width, or styles
+	// change. The inspector rebuilds its document on every scroll tick.
+	desc descriptionCache
+}
+
+// descriptionCache holds the Markdown lines for the selected task.
+type descriptionCache struct {
+	text  string
+	width int
+	lines []string
 }
 
 // New builds an empty inspector.
@@ -48,6 +59,7 @@ func New(styles theme.Styles, binds keys.Map, motion bool, now func() time.Time)
 // SetStyles swaps the style tokens after the terminal reported its ground.
 func (m *Model) SetStyles(styles theme.Styles) {
 	m.styles = styles
+	m.desc = descriptionCache{}
 }
 
 // SetLoaded records whether the ledger finished loading.
@@ -81,6 +93,7 @@ func (m *Model) Select(t task.Task, ok bool) {
 func (m *Model) SetDetail(detail bundle.Bundle, err error) {
 	m.detail = detail
 	m.detailErr = err
+	m.desc = descriptionCache{}
 	m.ResetScroll()
 }
 
@@ -101,7 +114,11 @@ func (m *Model) ActionError() string {
 
 // SetGeometry sets the card's text area.
 func (m *Model) SetGeometry(width, rows int) {
-	m.width = max(1, width)
+	width = max(1, width)
+	if width != m.width {
+		m.desc = descriptionCache{}
+	}
+	m.width = width
 	m.rows = max(1, rows)
 	m.offset = clamp(m.offset, 0, m.MaxOffset())
 	m.target = clamp(m.target, 0, m.MaxOffset())

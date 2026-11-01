@@ -9,16 +9,16 @@
 ║                                                          ║
 ║ [2m────────────────────────────────────────────────────────[m ║
 ║                                                          ║
+║ [2mDESCRIPTION[m                                              ║
+║ Refresh-token rotation for the [1mOAuth[m flow.               ║
+║                                                          ║
+║ • Keep callbacks stable                                  ║
+║                                                          ║
 ║ [2mPATH SCOPES[m                                              ║
 ║   src/auth/**                                            ║
 ║   tests/auth_test.go                                     ║
 ║                                                          ║
 ║ [2mACCEPTANCE CRITERIA[m                                      ║
 ║   [x] Unit tests pass                                    ║
-║   [ ] Integration test passes                            ║
-║                                                          ║
-║ [2mDECISIONS[m                                                ║
-║   DEC-1  Use WAL mode                                    ║
-║   DEC-3  Defer refresh token rotation                    ║
 ╚══════════════════════════════════════════════════════════╝
- [1mq[m [2mquit[m  [1mtab[m [2mtasks[m  [1mj/k[m [2mscroll[m  [1mf[m [2mfiles[m  [1mU[m [2munclaim[m          
+ [1mq[m [2mquit[m  [1mtab[m [2mtasks[m  [1mj/k[m [2mscroll[m  [1mf[m [2mfiles[m  [1mU[m [2munclaim[m  [1mD[m [2mdelete[m

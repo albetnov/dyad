@@ -77,6 +77,11 @@ func (m *Model) document() []string {
 
 	lines = append(lines, "", m.styles.Rule.Render(strings.Repeat("\u2500", max(1, m.width))), "")
 
+	if desc := m.descriptionLines(); len(desc) > 0 {
+		lines = append(lines, render.SectionLabel(m.styles, "DESCRIPTION"))
+		lines = append(lines, desc...)
+		lines = append(lines, "")
+	}
 	if len(selected.PathScopes) > 0 {
 		lines = append(lines, render.SectionLabel(m.styles, "PATH SCOPES"))
 		for _, scope := range selected.PathScopes {
@@ -129,6 +134,24 @@ func (m *Model) document() []string {
 	for len(lines) > 0 && lines[len(lines)-1] == "" {
 		lines = lines[:len(lines)-1]
 	}
+	return lines
+}
+
+// descriptionLines renders the selected task's Markdown description or returns
+// the cached lines. The cache keeps scroll ticks from re-rendering the document.
+func (m *Model) descriptionLines() []string {
+	text := m.detail.Task.Description
+	if strings.TrimSpace(text) == "" {
+		return nil
+	}
+	if m.desc.text == text && m.desc.width == m.width {
+		return m.desc.lines
+	}
+	lines, err := render.Markdown(text, m.width, m.styles.Markdown)
+	if err != nil {
+		lines = []string{m.styles.Held.Render("! " + err.Error())}
+	}
+	m.desc = descriptionCache{text: text, width: m.width, lines: lines}
 	return lines
 }
 

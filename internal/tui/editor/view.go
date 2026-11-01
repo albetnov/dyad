@@ -56,6 +56,8 @@ func (m *Model) lines(width, height int) []string {
 	switch m.kind {
 	case KindStatus:
 		lines = append(lines, m.statusLines(width)...)
+	case KindDelete:
+		lines = append(lines, m.deleteLines(width)...)
 	default:
 		for i, field := range m.fields {
 			focused := i == m.focus &&
@@ -107,6 +109,33 @@ func (m *Model) fieldLine(index int, field inputField, width int, focused bool) 
 	}
 	spans := render.InputSpans(m.styles, field.value, field.cursor, valueWidth, true)
 	return label + render.Spans(valueWidth, m.styles.FieldWell, spans...)
+}
+
+// deleteLines renders the leaf-task deletion confirmation: the task, the
+// child blocker or the permanent warning, and the selected delete action.
+func (m *Model) deleteLines(width int) []string {
+	lines := []string{render.MastheadRow(m.styles, "TASK", m.original.Title)}
+	if m.children > 0 {
+		noun := "child tasks"
+		if m.children == 1 {
+			noun = "child task"
+		}
+		lines = append(lines, m.styles.Held.Render(fmt.Sprintf("! %d %s remain", m.children, noun)))
+		lines = append(lines, m.styles.Muted.Render("move or delete them first"))
+		return lines
+	}
+	if m.busy {
+		lines = append(lines, m.styles.Muted.Render("deleting..."))
+		return lines
+	}
+	if m.confirm {
+		lines = append(lines, m.styles.Held.Render("! press enter again to delete"))
+	} else {
+		lines = append(lines, m.styles.Held.Render("! this permanently removes the task"))
+	}
+	lines = append(lines, "")
+	lines = append(lines, render.Spans(width, m.styles.SelectedRow, render.Span{Text: "  delete"}))
+	return lines
 }
 
 // statusLines renders the transition picker, its confirmation, and the summary

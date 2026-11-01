@@ -31,6 +31,8 @@ const (
 	KindEdit
 	// KindStatus is the status transition picker.
 	KindStatus
+	// KindDelete is the leaf-task deletion confirmation.
+	KindDelete
 )
 
 // Indices of the shared task form fields.
@@ -53,6 +55,7 @@ type Backend interface {
 	AddTask(ctx context.Context, input task.AddInput) (task.Task, error)
 	UpdateTaskInfo(ctx context.Context, input task.UpdateInfoInput) (task.Task, error)
 	UpdateTaskStatus(ctx context.Context, input task.UpdateStatusInput) (task.Task, error)
+	DeleteTask(ctx context.Context, id core.TaskID) error
 }
 
 // Catalog is the record snapshot the scope picker offers as options.
@@ -70,6 +73,12 @@ type SavedMsg struct {
 	Kind Kind
 	Task task.Task
 	Err  error
+}
+
+// DeletedMsg reports the result of the TUI's confirmed task deletion.
+type DeletedMsg struct {
+	ID  core.TaskID
+	Err error
 }
 
 // Model is the editor component: it owns the form fields, the pickers, and the
@@ -94,6 +103,7 @@ type Model struct {
 	choices  []task.Status
 	choice   int
 	confirm  bool
+	children int
 	err      string
 	busy     bool
 
@@ -204,6 +214,14 @@ func (m *Model) OpenStatus(t task.Task) error {
 	return nil
 }
 
+// OpenDelete shows the confirmation card for a leaf task. children is the
+// number of direct child tasks in the loaded snapshot; a positive count blocks
+// the action before the service is called.
+func (m *Model) OpenDelete(t task.Task, children int) {
+	m.reset(KindDelete, t.ID, t, nil)
+	m.children = max(0, children)
+}
+
 // reset opens a form kind with the given fields and clears the save state.
 func (m *Model) reset(kind Kind, id core.TaskID, original task.Task, fields []inputField) {
 	m.kind = kind
@@ -215,6 +233,7 @@ func (m *Model) reset(kind Kind, id core.TaskID, original task.Task, fields []in
 	m.choices = nil
 	m.choice = 0
 	m.confirm = false
+	m.children = 0
 	m.err = ""
 	m.busy = false
 	m.closeParentPicker()
@@ -235,6 +254,7 @@ func (m *Model) Close() {
 	m.choices = nil
 	m.choice = 0
 	m.confirm = false
+	m.children = 0
 	m.err = ""
 	m.busy = false
 	m.focus = 0
@@ -275,6 +295,8 @@ func (m *Model) Title() string {
 		return "EDIT " + m.taskID.String()
 	case KindStatus:
 		return "STATUS " + m.taskID.String()
+	case KindDelete:
+		return "DELETE " + m.taskID.String()
 	default:
 		return "RECORD"
 	}
@@ -368,6 +390,21 @@ func (m *Model) ApplySaved(msg SavedMsg) bool {
 	return true
 }
 
+// ApplyDeleted consumes a deletion result. It reports whether the message
+// belonged to the open delete card.
+func (m *Model) ApplyDeleted(msg DeletedMsg) bool {
+	if m.kind != KindDelete || msg.ID != m.taskID {
+		return false
+	}
+	if msg.Err != nil {
+		m.err = msg.Err.Error()
+		m.busy = false
+		return true
+	}
+	m.Close()
+	return true
+}
+
 // FieldValue is the raw value of one form field.
 func (m *Model) FieldValue(index int) string {
 	if index < 0 || index >= len(m.fields) {
@@ -391,10 +428,15 @@ func (m *Model) Choice() int {
 	return m.choice
 }
 
-// Confirming reports whether a terminal transition is waiting for its second
-// enter.
+// Confirming reports whether a terminal transition or deletion is waiting for
+// its second enter.
 func (m *Model) Confirming() bool {
 	return m.confirm
+}
+
+// DeleteBlocked reports whether the loaded snapshot shows direct children.
+func (m *Model) DeleteBlocked() bool {
+	return m.kind == KindDelete && m.children > 0
 }
 
 // Error is the validation or save failure shown above the fields.
@@ -446,6 +488,15 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	if m.preview {
 		return m.previewKey(msg)
+	}
+	if m.kind == KindDelete {
+		switch msg.Code {
+		case tea.KeyEscape:
+			m.Close()
+		case tea.KeyEnter:
+			return m.submit()
+		}
+		return nil
 	}
 	if msg.Code == 'p' && msg.Mod.Contains(tea.ModCtrl) {
 		m.togglePreview()
@@ -561,6 +612,15 @@ func (m *Model) cycleFocus(back bool) {
 // submit builds the mutation input and, unless it is invalid, returns the
 // command that applies it.
 func (m *Model) submit() tea.Cmd {
+	if m.kind == KindDelete {
+		if m.children > 0 {
+			return nil
+		}
+		if !m.confirm {
+			m.confirm = true
+			return nil
+		}
+	}
 	if m.backend == nil {
 		return nil
 	}
@@ -608,6 +668,13 @@ func (m *Model) submit() tea.Cmd {
 		return func() tea.Msg {
 			updated, err := backend.UpdateTaskStatus(ctx, input)
 			return SavedMsg{Kind: KindStatus, Task: updated, Err: err}
+		}
+	case KindDelete:
+		id := m.taskID
+		m.err = ""
+		m.busy = true
+		return func() tea.Msg {
+			return DeletedMsg{ID: id, Err: backend.DeleteTask(ctx, id)}
 		}
 	default:
 		return nil

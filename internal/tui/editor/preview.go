@@ -2,13 +2,11 @@ package editor
 
 import (
 	"fmt"
-	"strings"
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
-	"charm.land/glamour/v2"
-	glamouransi "charm.land/glamour/v2/ansi"
-	"github.com/charmbracelet/x/ansi"
+
+	"github.com/albetnov/dyad/internal/tui/render"
 )
 
 // previewCache keeps the rendered description until the source, the card
@@ -96,7 +94,7 @@ func (m *Model) previewSourceLines() []string {
 		return m.previewCache.lines
 	}
 
-	lines, err := renderMarkdown(value, m.width, m.styles.Markdown)
+	lines, err := render.Markdown(value, m.width, m.styles.Markdown)
 	switch {
 	case err != nil:
 		lines = []string{m.styles.Held.Render("! " + err.Error())}
@@ -133,41 +131,4 @@ func (m *Model) descriptionValue() string {
 		return ""
 	}
 	return m.fields[DescriptionField].value
-}
-
-// renderMarkdown turns the description into width-bounded terminal lines.
-// Leading and trailing blank rows are dropped; internal blank lines stay so
-// paragraphs keep their shape.
-func renderMarkdown(text string, width int, style glamouransi.StyleConfig) ([]string, error) {
-	if strings.TrimSpace(text) == "" {
-		return nil, nil
-	}
-	renderer, err := glamour.NewTermRenderer(
-		glamour.WithStyles(style),
-		glamour.WithWordWrap(max(1, width)),
-	)
-	if err != nil {
-		return nil, err
-	}
-	rendered, err := renderer.Render(text)
-	if err != nil {
-		return nil, err
-	}
-
-	raw := strings.Split(strings.ReplaceAll(rendered, "\r\n", "\n"), "\n")
-	lines := make([]string, 0, len(raw))
-	for _, line := range raw {
-		lines = append(lines, ansi.Truncate(line, max(1, width), "..."))
-	}
-	for len(lines) > 0 && blankLine(lines[0]) {
-		lines = lines[1:]
-	}
-	for len(lines) > 0 && blankLine(lines[len(lines)-1]) {
-		lines = lines[:len(lines)-1]
-	}
-	return lines, nil
-}
-
-func blankLine(line string) bool {
-	return strings.TrimSpace(ansi.Strip(line)) == ""
 }

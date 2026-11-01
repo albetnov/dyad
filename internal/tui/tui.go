@@ -32,6 +32,7 @@ type Editor interface {
 	UpdateTaskStatus(ctx context.Context, input task.UpdateStatusInput) (task.Task, error)
 	ClaimTask(ctx context.Context, input task.ClaimInput) (task.Task, error)
 	UnclaimTask(ctx context.Context, id core.TaskID) (task.Task, error)
+	DeleteTask(ctx context.Context, id core.TaskID) error
 }
 
 // Catalog lists the project's decisions, questions, and releases for the

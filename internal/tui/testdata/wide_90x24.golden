@@ -9,16 +9,16 @@
 ║[1;7m▌[m[1;7m│[m[1;7m [m[1;7;2m▾[m[1;7m·[m[1;7m OAuth mid...[m[1;7m IN PROGRESS [m[1;7m [m[1;7m│[m ║ │                                                   │
 ║ [1;7m│[m[1;7m [m[1;7;2magent-a · omp...[m[1;7m [m━━      [1;7m [m[1;7;2m6m[m[1;7m [m[1;7m│[m ║ │ [2m─────────────────────────────────────────────────[m │
 ║ [1;7m╰──────────────────────────────╯[m ║ │                                                   │
+║                                  ║ │ [2mDESCRIPTION[m                                       │
+║   ╭─ [1mTSK-3[m ───── [2mSELF-REPORTED[m ╮ ║ │ Refresh-token rotation for the [1mOAuth[m flow.        │
+║   │ [2m [m? Route wiring   [1;7m REVIEW [m │ ║ │                                                   │
+║   │ [2munknown[m       ━━━━━━━━ [2m20m[m │ ║ │ • Keep callbacks stable                           │
+║   ╰────────────────────────────╯ ║ │                                                   │
 ║                                  ║ │ [2mPATH SCOPES[m                                       │
-║   ╭─ [1mTSK-3[m ───── [2mSELF-REPORTED[m ╮ ║ │   src/auth/**                                     │
-║   │ [2m [m? Route wiring   [1;7m REVIEW [m │ ║ │   tests/auth_test.go                              │
-║   │ [2munknown[m       ━━━━━━━━ [2m20m[m │ ║ │                                                   │
+║   ╭─ [1mTSK-4[m ───── [2mSELF-REPORTED[m ╮ ║ │   src/auth/**                                     │
+║   │ [2m [m! FTS search    [1;7m BLOCKED [m │ ║ │   tests/auth_test.go                              │
+║   │ [2munknown[m        ━━       [2m2m[m │ ║ │                                                   │
 ║   ╰────────────────────────────╯ ║ │ [2mACCEPTANCE CRITERIA[m                               │
 ║                                  ║ │   [x] Unit tests pass                             │
-║   ╭─ [1mTSK-4[m ───── [2mSELF-REPORTED[m ╮ ║ │   [ ] Integration test passes                     │
-║   │ [2m [m! FTS search    [1;7m BLOCKED [m │ ║ │                                                   │
-║   │ [2munknown[m        ━━       [2m2m[m │ ║ │ [2mDECISIONS[m                                         │
-║   ╰────────────────────────────╯ ║ │   DEC-1  Use WAL mode                             │
-║                                  ║ │   DEC-3  Defer refresh token rotation             │
 ╚══════════════════════════════════╝ ╰───────────────────────────────────────────────────╯
- [1mq[m [2mquit[m  [1mtab[m [2mpane[m  [1ma[m [2mnew[m  [1me[m [2medit[m  [1ms[m [2mstatus[m  [1mc[m [2mclaim[m  [1mf[m [2mfiles[m  [1mctrl+f[m [2mfind[m  [1m/[m [2msearch[m       
+ [1mq[m [2mquit[m  [1mtab[m [2mpane[m  [1ma[m [2mnew[m  [1me[m [2medit[m  [1ms[m [2mstatus[m  [1mc[m [2mclaim[m  [1mD[m [2mdelete[m  [1mf[m [2mfiles[m  [1mctrl+f[m [2mfind[m       
