@@ -1,12 +1,14 @@
 package tui
 
 import (
+	"cmp"
 	"context"
+	"errors"
+	"slices"
 	"time"
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 
 	"github.com/albetnov/dyad/internal/bundle"
 	"github.com/albetnov/dyad/internal/core"
@@ -14,6 +16,13 @@ import (
 	"github.com/albetnov/dyad/internal/project"
 	"github.com/albetnov/dyad/internal/question"
 	"github.com/albetnov/dyad/internal/task"
+	"github.com/albetnov/dyad/internal/tui/drawer"
+	"github.com/albetnov/dyad/internal/tui/editor"
+	"github.com/albetnov/dyad/internal/tui/inspector"
+	"github.com/albetnov/dyad/internal/tui/keys"
+	"github.com/albetnov/dyad/internal/tui/render"
+	"github.com/albetnov/dyad/internal/tui/theme"
+	"github.com/albetnov/dyad/internal/tui/tree"
 )
 
 // Focus identifies the pane that owns navigation keys.
@@ -26,34 +35,8 @@ const (
 	FocusInspector
 )
 
-const (
-	// minWidth and minHeight are the smallest terminal the shell renders.
-	minWidth  = 60
-	minHeight = 12
-
-	// narrowWidth is the width below which the panes collapse to one.
-	narrowWidth = 80
-
-	// railMinWidth is the width at which the idle meter earns its cells,
-	// railCells is its full width, and railNarrow is its reduced width.
-	railMinWidth = 88
-	railCells    = 10
-	railNarrow   = 8
-	railFloor    = 15 * time.Minute
-
-	// taskTileRows is the height of one task tile: top edge, title, claim,
-	// bottom edge. taskTileGap separates consecutive tiles, and yields when it
-	// would cost a whole tile. maxTaskTileInset caps how far a nested tile
-	// steps in, and minTaskTileWidth stops the frame before the ID and claim
-	// mark lose their room.
-	taskTileRows     = 4
-	taskTileGap      = 1
-	maxTaskTileInset = 8
-	minTaskTileWidth = 24
-
-	// tickInterval is the animation frame interval.
-	tickInterval = 80 * time.Millisecond
-)
+// tickInterval is the animation frame interval.
+const tickInterval = 80 * time.Millisecond
 
 // tickMsg advances the spinner and eased scrolling.
 type tickMsg struct{}
@@ -70,17 +53,25 @@ type detailMsg struct {
 	err    error
 }
 
-// spinnerFrames is the Braille spinner shown while a refresh is in flight.
 var spinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 
-// idleSpan is how long an open claim has gone without movement, drawn on the
-// shared rail as a delay.
-type idleSpan struct {
-	start  time.Time
-	end    time.Time
-	status task.Status
+// recordsMsg carries the project's records for the drawers.
+type recordsMsg struct {
+	decisions []decision.Decision
+	questions []question.Question
+	err       error
 }
 
+// errRecordDrawersUnavailable is reported when the shell has no catalog port.
+var errRecordDrawersUnavailable = errors.New("record drawers are unavailable")
+
+// claimMsg reports the result of a claim executed in a tea.Cmd.
+type claimMsg struct {
+	task task.Task
+	err  error
+}
+
+// spinnerFrames is the Braille spinner shown while a refresh is in flight.
 // Model is the root Bubble Tea model.
 type Model struct {
 	ctx     context.Context
@@ -88,8 +79,8 @@ type Model struct {
 	editor  Editor
 	catalog Catalog
 	options Options
-	keys    KeyMap
-	styles  Styles
+	keys    keys.Map
+	styles  theme.Styles
 	now     func() time.Time
 	light   bool
 
@@ -99,32 +90,19 @@ type Model struct {
 
 	project project.Project
 	tasks   []task.Task
-	rows    []row
 
-	selected   int
-	selectedID core.TaskID
-	collapsed  map[core.TaskID]bool
-	treeOffset int
+	tree tree.Model
 
-	detail          bundle.Bundle
-	detailErr       error
-	inspectorOffset int
-	actionErr       string
+	inspect inspector.Model
 
-	form formState
+	form editor.Model
 
-	drawer         drawerKind
+	drawer         drawer.Model
 	decisions      []decision.Decision
 	questions      []question.Question
-	drawerIndex    int
-	drawerOffset   int
-	drawerDetail   int
 	recordsLoaded  bool
 	recordsLoading bool
 	recordsErr     error
-
-	query         string
-	searchEditing bool
 
 	pendingSelect core.TaskID
 
@@ -134,7 +112,6 @@ type Model struct {
 
 	refreshing   bool
 	spinnerFrame int
-	scrollTarget int
 	animating    bool
 }
 
@@ -151,19 +128,26 @@ func New(ctx context.Context, backend Backend, options Options) Model {
 	if options.Agent.Harness == "" {
 		options.Agent.Harness = "dyad"
 	}
-	return Model{
+	styles := theme.New(options.Color, false)
+	binds := keys.Default()
+	m := Model{
 		ctx:        ctx,
 		loader:     backend.Loader,
 		editor:     backend.Editor,
 		catalog:    backend.Catalog,
 		options:    options,
-		keys:       defaultKeyMap(),
-		styles:     newStyles(options.Color, false),
+		keys:       binds,
+		styles:     styles,
 		now:        now,
-		collapsed:  make(map[core.TaskID]bool),
-		selected:   -1,
+		tree:       tree.New(styles, binds, now),
+		inspect:    inspector.New(styles, binds, options.Motion, now),
+		form:       editor.New(ctx, backend.Editor, options.Agent, styles, binds),
+		drawer:     drawer.New(styles, binds),
 		refreshing: true,
 	}
+	m.syncCatalog()
+	m.relayout()
+	return m
 }
 
 // Init loads the project, arms the animation ticks, and asks the terminal for
@@ -184,25 +168,29 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case tea.BackgroundColorMsg:
 		m.light = !msg.IsDark()
-		m.styles = newStyles(m.options.Color, m.light)
+		m.styles = theme.New(m.options.Color, m.light)
+		m.tree.SetStyles(m.styles)
+		m.inspect.SetStyles(m.styles)
+		m.form.SetStyles(m.styles)
+		m.drawer.SetStyles(m.styles)
 		return m, nil
 	case loadedMsg:
 		cmd := m.applyLoaded(msg)
 		return m, cmd
 	case detailMsg:
-		if msg.taskID != m.selectedID {
+		if msg.taskID != m.tree.SelectedID() {
 			return m, nil
 		}
-		m.detail = msg.detail
-		m.detailErr = msg.err
-		m.inspectorOffset = 0
-		m.scrollTarget = 0
+		m.inspect.SetDetail(msg.detail, msg.err)
 		return m, nil
 	case recordsMsg:
 		m.applyRecords(msg)
 		return m, nil
-	case mutationMsg:
-		cmd := m.applyMutation(msg)
+	case editor.SavedMsg:
+		cmd := m.applySaved(msg)
+		return m, cmd
+	case claimMsg:
+		cmd := m.applyClaim(msg)
 		return m, cmd
 	case tea.PasteMsg:
 		cmd := m.handlePaste(msg)
@@ -221,22 +209,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 }
 
-// View renders the shell.
-func (m Model) View() tea.View {
-	view := tea.View{
-		Content:     m.render(),
-		AltScreen:   true,
-		WindowTitle: "dyad",
-	}
-	if m.options.Mouse {
-		view.MouseMode = tea.MouseModeCellMotion
-	}
-	return view
-}
-
 func (m *Model) applyLoaded(msg loadedMsg) tea.Cmd {
 	m.loaded = true
 	m.refreshing = false
+	m.tree.SetLoadState(true, msg.err)
+	m.inspect.SetLoaded(true)
 	if msg.err != nil {
 		m.loadErr = msg.err
 		return nil
@@ -244,14 +221,16 @@ func (m *Model) applyLoaded(msg loadedMsg) tea.Cmd {
 	m.loadErr = nil
 	m.project = msg.project
 	m.tasks = msg.tasks
+	m.tree.SetTasks(msg.tasks)
+	m.form.SetContext(m.project.ID, m.tasks)
 	if m.pendingSelect.Valid() {
-		m.selectedID = m.pendingSelect
-		m.expandAncestors(msg.tasks, m.pendingSelect)
+		pending := m.pendingSelect
 		m.pendingSelect = 0
-		m.query = ""
-		m.searchEditing = false
+		m.tree.ExpandAncestors(pending)
+		m.tree.ResetSearch()
+		m.tree.SelectID(pending)
 	}
-	m.rebuildRows()
+	m.trackSelection(false)
 	m.relayout()
 	return m.detailCmd()
 }
@@ -265,10 +244,11 @@ func (m Model) loadCmd() tea.Cmd {
 }
 
 func (m Model) detailCmd() tea.Cmd {
-	if !m.selectedID.Valid() {
+	id := m.tree.SelectedID()
+	if !id.Valid() {
 		return nil
 	}
-	loader, ctx, id := m.loader, m.ctx, m.selectedID
+	loader, ctx := m.loader, m.ctx
 	return func() tea.Msg {
 		detail, err := loader.Detail(ctx, id)
 		return detailMsg{taskID: id, detail: detail, err: err}
@@ -288,20 +268,12 @@ func tick() tea.Cmd {
 }
 
 func (m Model) needsTicks() bool {
-	return m.refreshing || m.scrollTarget != m.inspectorOffset
+	return m.refreshing || m.inspect.Scrolling()
 }
 
 func (m *Model) handleTick() tea.Cmd {
 	m.spinnerFrame++
-	if m.scrollTarget != m.inspectorOffset {
-		delta := m.scrollTarget - m.inspectorOffset
-		step := max(1, abs(delta)/3)
-		if delta > 0 {
-			m.inspectorOffset = min(m.scrollTarget, m.inspectorOffset+step)
-		} else {
-			m.inspectorOffset = max(m.scrollTarget, m.inspectorOffset-step)
-		}
-	}
+	m.inspect.Tick()
 	m.animating = false
 	return m.startTicks()
 }
@@ -311,11 +283,11 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if msg.Code == 'c' && msg.Mod.Contains(tea.ModCtrl) {
 		return m, tea.Quit
 	}
-	if m.searchEditing {
-		return m, m.handleSearchKey(msg)
+	if m.tree.Editing() {
+		return m, m.searchKey(msg)
 	}
-	if m.form.kind != formNone {
-		return m, m.handleFormKey(msg)
+	if m.form.Open() {
+		return m, m.formUpdate(msg)
 	}
 
 	switch {
@@ -329,23 +301,21 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		cmd := m.applyAction(actionPane)
 		return m, cmd
 	case key.Matches(msg, m.keys.Back):
-		var cmd tea.Cmd
 		switch {
-		case m.drawer != drawerNone:
+		case m.drawer.Open():
 			m.closeDrawer()
 			m.focus = FocusTree
 			m.relayout()
-		case m.query != "" && m.focus == FocusTree:
-			before := m.selectedID
-			m.clearSearch()
-			if m.selectedID != before {
-				cmd = m.detailCmd()
+		case m.focus == FocusTree:
+			if m.tree.Query() != "" {
+				return m, m.searchKey(msg)
 			}
+			return m, m.treeKey(msg)
 		case m.narrow() && m.focus == FocusInspector:
 			m.focus = FocusTree
 			m.relayout()
 		}
-		return m, cmd
+		return m, nil
 	}
 
 	switch {
@@ -358,324 +328,203 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case key.Matches(msg, m.keys.Claim):
 		return m, m.claimCmd()
 	case key.Matches(msg, m.keys.Decisions):
-		return m, m.openDrawer(drawerDecisions)
+		return m, m.openDrawer(drawer.KindDecisions)
 	case key.Matches(msg, m.keys.Questions):
-		return m, m.openDrawer(drawerQuestions)
+		return m, m.openDrawer(drawer.KindQuestions)
 	case key.Matches(msg, m.keys.Search):
 		m.startSearch()
 		return m, nil
 	}
 
-	if m.drawer != drawerNone && m.focus == FocusInspector {
-		switch {
-		case key.Matches(msg, m.keys.Up):
-			m.moveDrawer(-1)
-		case key.Matches(msg, m.keys.Down):
-			m.moveDrawer(1)
-		case key.Matches(msg, m.keys.PageUp):
-			m.scrollDrawerDetail(-3)
-		case key.Matches(msg, m.keys.PageDown):
-			m.scrollDrawerDetail(3)
-		case key.Matches(msg, m.keys.Top):
-			m.moveDrawerTo(0)
-		case key.Matches(msg, m.keys.Bottom):
-			m.moveDrawerTo(m.drawerLen() - 1)
-		}
+	if m.drawer.Open() && m.focus == FocusInspector {
+		_ = m.drawer.Update(msg)
 		return m, nil
 	}
 
 	if m.focus == FocusInspector {
-		switch {
-		case key.Matches(msg, m.keys.Up):
-			m.scrollInspector(-1)
-		case key.Matches(msg, m.keys.Down):
-			m.scrollInspector(1)
-		case key.Matches(msg, m.keys.PageUp):
-			m.scrollInspector(-m.paneRows)
-		case key.Matches(msg, m.keys.PageDown):
-			m.scrollInspector(m.paneRows)
-		case key.Matches(msg, m.keys.Top):
-			m.scrollInspector(-m.maxInspectorOffset())
-		case key.Matches(msg, m.keys.Bottom):
-			m.scrollInspector(m.maxInspectorOffset())
-		default:
-			return m, nil
-		}
-		tickCmd := m.startTicks()
-		return m, tickCmd
+		_ = m.inspect.Update(msg)
+		return m, m.startTicks()
 	}
 
-	var cmd tea.Cmd
+	return m, m.treeKey(msg)
+}
+
+// syncCatalog hands the editor the record snapshot the scope picker offers.
+func (m *Model) syncCatalog() {
+	m.form.SetCatalog(editor.Catalog{
+		Decisions: m.decisions,
+		Questions: m.questions,
+		Available: m.catalog != nil,
+		Loaded:    m.recordsLoaded,
+		Loading:   m.recordsLoading,
+		Err:       m.recordsErr,
+	})
+}
+
+// beginRecords launches the catalog load the drawers and the scope picker share.
+func (m *Model) beginRecords() tea.Cmd {
+	if m.catalog == nil {
+		return nil
+	}
+	m.recordsErr = nil
+	m.recordsLoading = true
+	m.syncCatalog()
+	return m.recordsCmd()
+}
+
+// applySaved folds a form save back into the shell. A failure stays inside the
+// open form or surfaces on the inspector.
+func (m *Model) applySaved(msg editor.SavedMsg) tea.Cmd {
+	handled := m.form.ApplySaved(msg)
+	if msg.Err != nil {
+		if !handled {
+			m.inspect.SetActionError(msg.Err.Error())
+		}
+		return nil
+	}
+	m.inspect.SetActionError("")
+	if msg.Kind == editor.KindNew {
+		m.pendingSelect = msg.Task.ID
+	}
+	if handled {
+		m.focus = FocusTree
+		m.relayout()
+	}
+	m.refreshing = true
+	return tea.Batch(m.loadCmd(), m.startTicks())
+}
+
+// applyClaim folds a claim back into the shell and reloads the ledger.
+func (m *Model) applyClaim(msg claimMsg) tea.Cmd {
+	if msg.err != nil {
+		m.inspect.SetActionError(msg.err.Error())
+		return nil
+	}
+	m.inspect.SetActionError("")
+	m.refreshing = true
+	return tea.Batch(m.loadCmd(), m.startTicks())
+}
+
+// handlePaste inserts pasted text into the active text owner.
+func (m *Model) handlePaste(msg tea.PasteMsg) tea.Cmd {
 	switch {
-	case key.Matches(msg, m.keys.Up):
-		cmd = m.move(-1)
-	case key.Matches(msg, m.keys.Down):
-		cmd = m.move(1)
-	case key.Matches(msg, m.keys.Fold):
-		cmd = m.fold()
-	case key.Matches(msg, m.keys.Unfold):
-		cmd = m.unfold()
-	case key.Matches(msg, m.keys.Toggle):
-		cmd = m.toggle()
-	case key.Matches(msg, m.keys.Top):
-		cmd = m.moveTo(0)
-	case key.Matches(msg, m.keys.Bottom):
-		cmd = m.moveTo(len(m.rows) - 1)
+	case m.tree.Editing():
+		return m.searchKey(msg)
+	case !m.form.Open():
+		return nil
 	}
-	return m, cmd
+	return m.formUpdate(msg)
 }
 
-// move selects the row delta places away from the current one.
-func (m *Model) move(delta int) tea.Cmd {
-	if m.selected < 0 || len(m.rows) == 0 {
+// openDrawer toggles a record drawer and asks the catalog for a fresh list.
+func (m *Model) openDrawer(kind drawer.Kind) tea.Cmd {
+	if !m.drawer.Toggle(kind) {
+		m.focus = FocusTree
+		m.relayout()
 		return nil
 	}
-	if !m.selectIndex(m.selected + delta) {
+	m.focus = FocusInspector
+	m.tree.StopSearch()
+	m.inspect.SetActionError("")
+	m.relayout()
+	if m.catalog == nil {
+		m.recordsErr = errRecordDrawersUnavailable
+		m.drawer.SetError(m.recordsErr)
+		m.syncCatalog()
 		return nil
 	}
-	return m.detailCmd()
+	return m.beginRecords()
 }
 
-// moveTo selects the row at index, clamped into range.
-func (m *Model) moveTo(index int) tea.Cmd {
-	if m.selected < 0 || len(m.rows) == 0 {
-		return nil
-	}
-	if !m.selectIndex(index) {
-		return nil
-	}
-	return m.detailCmd()
+// closeDrawer drops the drawer and its load state.
+func (m *Model) closeDrawer() {
+	m.drawer.Close()
+	m.recordsErr = nil
+	m.recordsLoading = false
+	m.syncCatalog()
 }
 
-// selectIndex selects index and reports whether the selected task changed.
-func (m *Model) selectIndex(index int) bool {
-	if len(m.rows) == 0 {
-		m.selected = -1
-		return false
-	}
-	index = clamp(index, 0, len(m.rows)-1)
-	changed := index != m.selected
-	m.selected = index
-	m.selectedID = m.rows[index].Task.ID
-	if changed {
-		m.inspectorOffset = 0
-		m.scrollTarget = 0
-		m.actionErr = ""
-	}
-	m.ensureTreeVisible()
-	return changed
-}
-
-// toggle flips the collapse state of the selected row when it has children.
-func (m *Model) toggle() tea.Cmd {
-	if m.selected < 0 || len(m.rows) == 0 {
+// recordsCmd loads the project's decisions and open questions.
+func (m Model) recordsCmd() tea.Cmd {
+	catalog, ctx := m.catalog, m.ctx
+	if catalog == nil {
 		return nil
 	}
-	current := m.rows[m.selected]
-	if !current.HasChildren {
-		return nil
-	}
-	m.collapsed[current.Task.ID] = !m.collapsed[current.Task.ID]
-	m.reflatten()
-	return nil
-}
-
-// fold collapses the selected row, or selects its parent when it is already a
-// leaf or collapsed.
-func (m *Model) fold() tea.Cmd {
-	if m.selected < 0 || len(m.rows) == 0 {
-		return nil
-	}
-	current := m.rows[m.selected]
-	if current.HasChildren && !m.collapsed[current.Task.ID] {
-		m.collapsed[current.Task.ID] = true
-		m.reflatten()
-		return nil
-	}
-	if current.Depth == 0 {
-		return nil
-	}
-	for i := m.selected - 1; i >= 0; i-- {
-		if m.rows[i].Depth == current.Depth-1 {
-			m.selectIndex(i)
-			return nil
+	return func() tea.Msg {
+		decisions, err := catalog.Decisions(ctx)
+		if err != nil {
+			return recordsMsg{err: err}
 		}
-	}
-	return nil
-}
-
-// unfold expands the selected row, or selects its first child when it is
-// already a leaf or expanded.
-func (m *Model) unfold() tea.Cmd {
-	if m.selected < 0 || len(m.rows) == 0 {
-		return nil
-	}
-	current := m.rows[m.selected]
-	if current.HasChildren && m.collapsed[current.Task.ID] {
-		delete(m.collapsed, current.Task.ID)
-		m.reflatten()
-		return nil
-	}
-	next := m.selected + 1
-	if next < len(m.rows) && m.rows[next].Depth == current.Depth+1 {
-		m.selectIndex(next)
-	}
-	return nil
-}
-
-// reflatten rebuilds the visible rows after a tree mutation, keeping the
-// selected task when it is still visible.
-func (m *Model) reflatten() {
-	m.rebuildRows()
-}
-
-// rebuildRows applies the active search filter and rebuilds the visible tree
-// while keeping the selected task when it is still visible.
-func (m *Model) rebuildRows() {
-	visible := m.tasks
-	collapsed := m.collapsed
-	if m.query != "" {
-		visible = filterTasks(m.tasks, m.query)
-		collapsed = nil
-	}
-	m.rows = flattenTasks(visible, collapsed)
-	m.selected = selectRow(m.rows, m.selectedID, m.selected)
-	if m.selected >= 0 {
-		m.selectedID = m.rows[m.selected].Task.ID
-	} else {
-		m.selectedID = 0
-	}
-	m.ensureTreeVisible()
-}
-
-// expandAncestors removes collapse markers on the path to id so a newly
-// created or re-parented task is visible.
-func (m *Model) expandAncestors(tasks []task.Task, id core.TaskID) {
-	byID := make(map[core.TaskID]task.Task, len(tasks))
-	for _, t := range tasks {
-		byID[t.ID] = t
-	}
-	for range tasks {
-		t, ok := byID[id]
-		if !ok || t.ParentID == nil {
-			return
-		}
-		delete(m.collapsed, *t.ParentID)
-		id = *t.ParentID
+		questions, err := catalog.Questions(ctx)
+		return recordsMsg{decisions: decisions, questions: questions, err: err}
 	}
 }
 
-func (m *Model) scrollInspector(delta int) {
-	m.scrollTarget = clamp(m.scrollTarget+delta, 0, m.maxInspectorOffset())
-	if !m.options.Motion {
-		m.inspectorOffset = m.scrollTarget
-	}
-}
-
-func (m *Model) relayout() {
-	m.paneRows = max(1, m.height-4)
-	if m.narrow() {
-		m.treeWidth = m.width
-	} else {
-		m.treeWidth = clamp(m.width*40/100, 30, 50)
-	}
-	m.ensureTreeVisible()
-	m.inspectorOffset = clamp(m.inspectorOffset, 0, m.maxInspectorOffset())
-}
-
-func (m Model) narrow() bool {
-	return m.width < narrowWidth
-}
-
-// tooSmall reports whether the terminal cannot hold the smallest usable shell.
-func (m Model) tooSmall() bool {
-	return m.width < minWidth || m.height < minHeight
-}
-
-// bodyHeight is the row budget of the card deck between the header bar and the
-// footer hints.
-func (m Model) bodyHeight() int {
-	return m.paneRows + 2
-}
-
-func (m Model) inspectorWidth() int {
-	if m.narrow() {
-		return m.width
-	}
-	return m.width - m.treeWidth - 1
-}
-
-// treeContentWidth is the text area inside the tree card.
-func (m Model) treeContentWidth() int {
-	return max(1, m.treeWidth-4)
-}
-
-// inspectorContentWidth is the text area inside the inspector card.
-func (m Model) inspectorContentWidth() int {
-	return max(1, m.inspectorWidth()-4)
-}
-
-// railWidth is the idle meter's share of the tree card; it disappears before
-// titles lose their room, and when no open claim is waiting.
-func (m Model) railWidth() int {
-	if m.narrow() || m.width < railMinWidth || len(m.idleSpans()) == 0 {
-		return 0
-	}
-	if m.width >= 100 {
-		return railCells
-	}
-	return railNarrow
-}
-
-func (m Model) maxInspectorOffset() int {
-	return max(0, len(m.inspectorContent(m.inspectorContentWidth()))-m.inspectorRows())
-}
-
-// inspectorRows is the number of inspector content lines the card shows; the
-// card's top edge carries the record, so no row is pinned inside it.
-func (m Model) inspectorRows() int {
-	return max(1, m.paneRows)
-}
-
-// treeRows is the number of complete task tiles the tree card can show below
-// its search strip.
-func (m Model) treeRows() int {
-	count, _ := m.treeTiles()
-	return count
-}
-
-// treeTiles reports how many complete tiles the tree card shows and the pitch
-// between their top edges. The gap between tiles yields when keeping it would
-// hide a whole task.
-func (m Model) treeTiles() (count, pitch int) {
-	rows := max(0, m.paneRows-m.treeStripRows())
-	if withGap := (rows + taskTileGap) / (taskTileRows + taskTileGap); withGap >= 2 {
-		return withGap, taskTileRows + taskTileGap
-	}
-	return max(1, rows/taskTileRows), taskTileRows
-}
-
-// treeStripRows is the number of task rows the search strip takes.
-func (m Model) treeStripRows() int {
-	if m.searchEditing || m.query != "" {
-		return 1
-	}
-	return 0
-}
-
-func (m *Model) ensureTreeVisible() {
-	if m.selected < 0 {
-		m.treeOffset = 0
+// applyRecords stores the loaded records and hands them to the drawers and the
+// scope picker.
+func (m *Model) applyRecords(msg recordsMsg) {
+	m.recordsLoading = false
+	if msg.err != nil {
+		m.recordsErr = msg.err
+		m.drawer.SetError(msg.err)
+		m.syncCatalog()
 		return
 	}
-	rows := m.treeRows()
-	if m.selected < m.treeOffset {
-		m.treeOffset = m.selected
+	m.recordsErr = nil
+	m.recordsLoaded = true
+	m.decisions = msg.decisions
+	m.questions = msg.questions
+	slices.SortFunc(m.decisions, func(a, b decision.Decision) int { return cmp.Compare(a.ID, b.ID) })
+	slices.SortFunc(m.questions, func(a, b question.Question) int { return cmp.Compare(a.ID, b.ID) })
+	m.drawer.SetRecords(m.decisions, m.questions)
+	m.form.ClampScopePicker()
+	m.syncCatalog()
+}
+
+// startSearch gives the keyboard to the tree's search line. The previous query
+// is kept so / can refine an applied filter.
+func (m *Model) startSearch() {
+	m.closeDrawer()
+	m.inspect.SetActionError("")
+	m.tree.StartSearch()
+	m.focus = FocusTree
+	m.relayout()
+}
+
+// treeKey routes a key to the tree and loads the detail of the new selection.
+func (m *Model) treeKey(msg tea.Msg) tea.Cmd {
+	before := m.tree.SelectedID()
+	_ = m.tree.Update(msg)
+	return m.afterTree(before, true)
+}
+
+// searchKey routes a key to the tree's query line. A live filter leaves the
+// scroll and error state to the detail reply.
+func (m *Model) searchKey(msg tea.Msg) tea.Cmd {
+	before := m.tree.SelectedID()
+	_ = m.tree.Update(msg)
+	return m.afterTree(before, false)
+}
+
+// afterTree syncs the inspector with the tree and asks for the new detail.
+func (m *Model) afterTree(before core.TaskID, reset bool) tea.Cmd {
+	m.trackSelection(reset)
+	if m.tree.SelectedID() != before && m.tree.SelectedID().Valid() {
+		return m.detailCmd()
 	}
-	if m.selected >= m.treeOffset+rows {
-		m.treeOffset = m.selected - rows + 1
+	return nil
+}
+
+// trackSelection hands the tree's selection to the inspector. Keyboard and
+// mouse navigation reset the scroll window; the search and load paths leave it
+// to the detail reply.
+func (m *Model) trackSelection(reset bool) {
+	selected, ok := m.tree.Selected()
+	if reset {
+		m.inspect.Select(selected, ok)
+		return
 	}
-	m.treeOffset = clamp(m.treeOffset, 0, max(0, len(m.rows)-rows))
+	m.inspect.SetSelection(selected, ok)
 }
 
 // nowTime reads the injected clock.
@@ -708,46 +557,6 @@ func (m Model) held() int {
 	return count
 }
 
-// idleSpans returns the time each open claim has waited without movement. Done
-// and cancelled records have nothing to watch, so they carry no bar.
-func (m Model) idleSpans() map[core.TaskID]idleSpan {
-	now := m.nowTime()
-	spans := make(map[core.TaskID]idleSpan, len(m.tasks))
-	for _, t := range m.tasks {
-		switch t.Status {
-		case task.StatusInProgress, task.StatusAwaitingReview, task.StatusBlocked:
-		default:
-			continue
-		}
-		last := t.UpdatedAt
-		if t.ClaimedAt != nil && last.Before(*t.ClaimedAt) {
-			last = *t.ClaimedAt
-		}
-		if last.IsZero() {
-			last = now
-		}
-		if now.Before(last) {
-			last = now
-		}
-		spans[t.ID] = idleSpan{start: last, end: now, status: t.Status}
-	}
-	return spans
-}
-
-// railSpan returns the longest delay the rail normalises against.
-func (m Model) railSpan() time.Duration {
-	span := time.Duration(0)
-	for _, idle := range m.idleSpans() {
-		if idle.end.Sub(idle.start) > span {
-			span = idle.end.Sub(idle.start)
-		}
-	}
-	if span < railFloor {
-		span = railFloor
-	}
-	return span
-}
-
 // freshness is the time since the newest movement on the ledger.
 func (m Model) freshness() string {
 	var latest time.Time
@@ -763,7 +572,7 @@ func (m Model) freshness() string {
 	if age < time.Minute {
 		return "updated just now"
 	}
-	return "updated " + formatSpan(age) + " ago"
+	return "updated " + render.FormatSpan(age) + " ago"
 }
 
 // applyAction runs an action shared by the keyboard and the footer hints.
@@ -782,8 +591,9 @@ func (m *Model) applyAction(a action) tea.Cmd {
 	case actionRefresh:
 		m.refreshing = true
 		commands := []tea.Cmd{m.loadCmd(), m.startTicks()}
-		if m.drawer != drawerNone && m.catalog != nil {
+		if m.drawer.Open() && m.catalog != nil {
 			m.recordsLoading = true
+			m.syncCatalog()
 			commands = append(commands, m.recordsCmd())
 		}
 		return tea.Batch(commands...)
@@ -805,52 +615,20 @@ func clamp(value, low, high int) int {
 	return value
 }
 
-func abs(value int) int {
-	if value < 0 {
-		return -value
+// formUpdate routes a message to the open form and loads the records the scope
+// picker needs.
+func (m *Model) formUpdate(msg tea.Msg) tea.Cmd {
+	cmd := m.form.Update(msg)
+	need := m.form.TakeCatalogNeed()
+	if !m.form.Open() {
+		m.focus = FocusTree
+		m.relayout()
 	}
-	return value
-}
-
-// idWidth is the width shared by task IDs in the tree.
-func (m Model) idWidth() int {
-	width := 0
-	for _, t := range m.tasks {
-		width = max(width, lipgloss.Width(t.ID.String()))
+	if need && m.catalog != nil {
+		if cmd == nil {
+			return m.beginRecords()
+		}
+		return tea.Batch(cmd, m.beginRecords())
 	}
-	return clamp(width, 5, 7)
-}
-
-// formatDuration renders a span as a timetable figure.
-func formatDuration(d time.Duration) string {
-	if d < 0 {
-		d = 0
-	}
-	switch {
-	case d < time.Hour:
-		return fmtClock(int(d.Minutes()), int(d.Seconds())%60)
-	case d < 24*time.Hour:
-		return fmtHours(int(d.Hours()), int(d.Minutes())%60)
-	default:
-		return fmtDays(int(d.Hours())/24, int(d.Hours())%24)
-	}
-}
-
-func fmtClock(minutes, seconds int) string {
-	return twoDigits(minutes) + ":" + twoDigits(seconds)
-}
-
-func fmtHours(hours, minutes int) string {
-	return twoDigits(hours) + "h" + twoDigits(minutes)
-}
-
-func fmtDays(days, hours int) string {
-	return twoDigits(days) + "d" + twoDigits(hours)
-}
-
-func twoDigits(value int) string {
-	if value < 10 {
-		return "0" + string(rune('0'+value))
-	}
-	return string(rune('0'+value/10)) + string(rune('0'+value%10))
+	return cmd
 }

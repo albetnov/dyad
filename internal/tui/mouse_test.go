@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/albetnov/dyad/internal/core"
 )
 
 func mouseOptions() Options {
@@ -24,8 +26,8 @@ func TestMouseClickSelectsRow(t *testing.T) {
 	m, _ := sizedLoaded(t, mouseOptions(), 80, 24)
 
 	m, cmd := send(t, m, click(5, 13))
-	if m.selectedID != 3 {
-		t.Fatalf("selectedID = %s, want TSK-3", m.selectedID)
+	if m.tree.SelectedID() != 3 {
+		t.Fatalf("selectedID = %s, want TSK-3", m.tree.SelectedID())
 	}
 	if m.focus != FocusTree {
 		t.Fatalf("focus = %v, want FocusTree", m.focus)
@@ -37,16 +39,16 @@ func TestMouseClickSelectsRow(t *testing.T) {
 
 func TestMouseClickGapBetweenTiles(t *testing.T) {
 	m, _ := sizedLoaded(t, mouseOptions(), 80, 24)
-	before := m.selectedID
+	before := m.tree.SelectedID()
 
 	// Row 6 is the gap between the first two tiles; row 7 is TSK-2's top edge.
 	m, _ = send(t, m, click(5, 6))
-	if m.selectedID != before {
-		t.Fatalf("clicking the tile gap selected %s", m.selectedID)
+	if m.tree.SelectedID() != before {
+		t.Fatalf("clicking the tile gap selected %s", m.tree.SelectedID())
 	}
 	m, _ = send(t, m, click(5, 7))
-	if m.selectedID != 2 {
-		t.Fatalf("clicking the second tile selected %s, want TSK-2", m.selectedID)
+	if m.tree.SelectedID() != 2 {
+		t.Fatalf("clicking the second tile selected %s, want TSK-2", m.tree.SelectedID())
 	}
 }
 
@@ -54,14 +56,14 @@ func TestMouseClickMarkerToggles(t *testing.T) {
 	m, _ := sizedLoaded(t, mouseOptions(), 80, 24)
 
 	m, _ = send(t, m, click(4, 8))
-	if !m.collapsed[2] {
+	if !m.tree.Collapsed(core.TaskID(2)) {
 		t.Fatal("clicking the TSK-2 marker did not collapse it")
 	}
-	if len(m.rows) != 3 {
-		t.Fatalf("rows after click = %d, want 3", len(m.rows))
+	if len(m.tree.Rows()) != 3 {
+		t.Fatalf("rows after click = %d, want 3", len(m.tree.Rows()))
 	}
-	if m.selectedID != 2 {
-		t.Fatalf("selectedID = %s, want TSK-2", m.selectedID)
+	if m.tree.SelectedID() != 2 {
+		t.Fatalf("selectedID = %s, want TSK-2", m.tree.SelectedID())
 	}
 }
 
@@ -92,12 +94,12 @@ func TestMouseWheelTreeMovesSelection(t *testing.T) {
 	m, _ := sizedLoaded(t, mouseOptions(), 80, 24)
 
 	m, _ = send(t, m, wheel(tea.MouseWheelDown, 2, 2+2))
-	if m.selectedID != 2 {
-		t.Fatalf("selectedID after wheel down = %s, want TSK-2", m.selectedID)
+	if m.tree.SelectedID() != 2 {
+		t.Fatalf("selectedID after wheel down = %s, want TSK-2", m.tree.SelectedID())
 	}
 	m, _ = send(t, m, wheel(tea.MouseWheelUp, 2, 2+2))
-	if m.selectedID != 1 {
-		t.Fatalf("selectedID after wheel up = %s, want TSK-1", m.selectedID)
+	if m.tree.SelectedID() != 1 {
+		t.Fatalf("selectedID after wheel up = %s, want TSK-1", m.tree.SelectedID())
 	}
 }
 
@@ -107,13 +109,13 @@ func TestMouseWheelInspectorScrolls(t *testing.T) {
 	m, _ := sizedLoaded(t, mouseOptions(), 80, 14)
 	m, _ = send(t, m, keyPress('j'))
 	m, _ = send(t, m, detailMsg{taskID: 2, detail: fixtureDetail()[2]})
-	if m.maxInspectorOffset() < 3 {
-		t.Fatalf("inspector does not overflow: max = %d", m.maxInspectorOffset())
+	if m.inspect.MaxOffset() < 3 {
+		t.Fatalf("inspector does not overflow: max = %d", m.inspect.MaxOffset())
 	}
 
 	m, _ = send(t, m, wheel(tea.MouseWheelDown, m.treeWidth+3, 2+8))
-	if m.inspectorOffset != 3 {
-		t.Fatalf("inspectorOffset = %d, want 3", m.inspectorOffset)
+	if m.inspect.Offset() != 3 {
+		t.Fatalf("inspectorOffset = %d, want 3", m.inspect.Offset())
 	}
 }
 
@@ -123,8 +125,8 @@ func TestMouseWheelNavigatesDrawer(t *testing.T) {
 	m, _ = send(t, m, runCmd(t, cmd))
 
 	m, _ = send(t, m, wheel(tea.MouseWheelDown, m.treeWidth+3, 2+8))
-	if m.drawerIndex != 1 {
-		t.Fatalf("drawerIndex = %d, want the wheel to select DEC-2", m.drawerIndex)
+	if m.drawer.Index() != 1 {
+		t.Fatalf("drawerIndex = %d, want the wheel to select DEC-2", m.drawer.Index())
 	}
 }
 
@@ -132,21 +134,21 @@ func TestMouseIgnoredWhileEditing(t *testing.T) {
 	m, _ := sizedLoaded(t, mouseOptions(), 80, 24)
 	m, _ = send(t, m, keyPress('a'))
 
-	before := m.selectedID
+	before := m.tree.SelectedID()
 	m, _ = send(t, m, click(5, 4))
-	if m.selectedID != before {
-		t.Fatalf("tree click moved the selection to %s while the form was open", m.selectedID)
+	if m.tree.SelectedID() != before {
+		t.Fatalf("tree click moved the selection to %s while the form was open", m.tree.SelectedID())
 	}
 	m, _ = send(t, m, wheel(tea.MouseWheelDown, 2, 2+2))
-	if m.selectedID != before {
-		t.Fatalf("wheel moved the selection to %s while the form was open", m.selectedID)
+	if m.tree.SelectedID() != before {
+		t.Fatalf("wheel moved the selection to %s while the form was open", m.tree.SelectedID())
 	}
 
 	m, _ = send(t, m, specialKey(tea.KeyEscape))
 	m, _ = send(t, m, keyPress('/'))
 	m, _ = send(t, m, click(5, 4))
-	if m.selectedID != before {
-		t.Fatalf("tree click moved the selection to %s while searching", m.selectedID)
+	if m.tree.SelectedID() != before {
+		t.Fatalf("tree click moved the selection to %s while searching", m.tree.SelectedID())
 	}
 }
 
@@ -157,10 +159,10 @@ func TestMouseDisabled(t *testing.T) {
 		t.Fatalf("MouseMode = %v, want MouseModeNone", got)
 	}
 
-	before := m.selectedID
+	before := m.tree.SelectedID()
 	m, _ = send(t, m, click(5, 4))
-	if m.selectedID != before {
-		t.Fatalf("selectedID = %s, want unchanged %s", m.selectedID, before)
+	if m.tree.SelectedID() != before {
+		t.Fatalf("selectedID = %s, want unchanged %s", m.tree.SelectedID(), before)
 	}
 }
 
@@ -172,18 +174,18 @@ func TestMouseIgnoredWhenTooSmall(t *testing.T) {
 		t.Fatal("footer click acted on an undrawn frame")
 	}
 	m, _ = send(t, m, wheel(tea.MouseWheelDown, 2, 2))
-	if m.selectedID != 1 {
-		t.Fatalf("wheel changed the selection to %s", m.selectedID)
+	if m.tree.SelectedID() != 1 {
+		t.Fatalf("wheel changed the selection to %s", m.tree.SelectedID())
 	}
 }
 
 func TestMouseClickOutsideRegionsIgnored(t *testing.T) {
 	m, _ := sizedLoaded(t, mouseOptions(), 80, 24)
-	before := m.selectedID
+	before := m.tree.SelectedID()
 
 	m, _ = send(t, m, click(5, 0))
-	if m.selectedID != before || m.selected != 0 || m.focus != FocusTree || m.inspectorOffset != 0 {
+	if m.tree.SelectedID() != before || m.tree.SelectedIndex() != 0 || m.focus != FocusTree || m.inspect.Offset() != 0 {
 		t.Fatalf("band click changed state: selectedID=%s selected=%d focus=%v offset=%d",
-			m.selectedID, m.selected, m.focus, m.inspectorOffset)
+			m.tree.SelectedID(), m.tree.SelectedIndex(), m.focus, m.inspect.Offset())
 	}
 }

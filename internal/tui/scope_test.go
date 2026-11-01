@@ -13,6 +13,7 @@ import (
 	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/decision"
 	"github.com/albetnov/dyad/internal/task"
+	"github.com/albetnov/dyad/internal/tui/editor"
 )
 
 func openScopes(t *testing.T, m Model) Model {
@@ -34,7 +35,7 @@ func TestScopePickerListsLedgerScopesNotTasks(t *testing.T) {
 	m, _ = send(t, m, runCmd(t, cmd))
 
 	want := []string{"internal/store/**", "src/auth/**", "tests/auth_test.go"}
-	got := m.filteredScopes()
+	got := m.form.FilteredScopes()
 	if len(got) != len(want) {
 		t.Fatalf("scopes = %v, want %v", got, want)
 	}
@@ -44,7 +45,7 @@ func TestScopePickerListsLedgerScopesNotTasks(t *testing.T) {
 		}
 	}
 
-	picker := ansi.Strip(strings.Join(m.scopePickerLines(m.inspectorContentWidth(), m.paneRows), "\n"))
+	picker := ansi.Strip(strings.Join(m.form.ScopePickerLines(m.inspectorContentWidth(), m.paneRows), "\n"))
 	for _, scope := range want {
 		if !strings.Contains(picker, scope) {
 			t.Fatalf("picker is missing %q:\n%s", scope, picker)
@@ -67,49 +68,49 @@ func TestScopePickerSearchesTogglesAndAdds(t *testing.T) {
 	m, _ = send(t, m, runCmd(t, cmd))
 
 	m = typeText(t, m, "auth")
-	if got := m.filteredScopes(); len(got) != 2 || got[0] != "src/auth/**" || got[1] != "tests/auth_test.go" {
+	if got := m.form.FilteredScopes(); len(got) != 2 || got[0] != "src/auth/**" || got[1] != "tests/auth_test.go" {
 		t.Fatalf("filtered scopes = %v", got)
 	}
-	if query, ok := m.scopeAddQuery(); !ok || query != "auth" {
+	if query, ok := m.form.ScopeAddQuery(); !ok || query != "auth" {
 		t.Fatalf("partial filter add query = %q, %v", query, ok)
 	}
 
 	m, _ = send(t, m, specialKey(tea.KeyEnter))
-	if got := m.form.fields[fieldScopes].value; got != "src/auth/**" {
+	if got := m.form.FieldValue(editor.ScopesField); got != "src/auth/**" {
 		t.Fatalf("scopes after first toggle = %q", got)
 	}
 	m, _ = send(t, m, specialKey(tea.KeyDown))
 	m, _ = send(t, m, specialKey(tea.KeyEnter))
-	if got := m.form.fields[fieldScopes].value; got != "src/auth/**, tests/auth_test.go" {
+	if got := m.form.FieldValue(editor.ScopesField); got != "src/auth/**, tests/auth_test.go" {
 		t.Fatalf("scopes after second toggle = %q", got)
 	}
-	picker := ansi.Strip(strings.Join(m.scopePickerLines(m.inspectorContentWidth(), m.paneRows), "\n"))
+	picker := ansi.Strip(strings.Join(m.form.ScopePickerLines(m.inspectorContentWidth(), m.paneRows), "\n"))
 	if !strings.Contains(picker, "[x] src/auth/**") || !strings.Contains(picker, "[x] tests/auth_test.go") {
 		t.Fatalf("picker does not show both selected scopes:\n%s", picker)
 	}
 
 	m, _ = send(t, m, ctrlKey('u'))
 	m = typeText(t, m, "docs/**")
-	if query, ok := m.scopeAddQuery(); !ok || query != "docs/**" {
+	if query, ok := m.form.ScopeAddQuery(); !ok || query != "docs/**" {
 		t.Fatalf("add query = %q, %v", query, ok)
 	}
 	m, _ = send(t, m, specialKey(tea.KeyEnter))
-	if got := m.form.fields[fieldScopes].value; got != "src/auth/**, tests/auth_test.go, docs/**" {
+	if got := m.form.FieldValue(editor.ScopesField); got != "src/auth/**, tests/auth_test.go, docs/**" {
 		t.Fatalf("scopes after custom add = %q", got)
 	}
 
 	m, _ = send(t, m, specialKey(tea.KeyEscape))
-	if m.form.scopeOpen || m.form.kind != formNewTask {
-		t.Fatalf("esc left scopeOpen=%v form=%v", m.form.scopeOpen, m.form.kind)
+	if m.form.ScopeOpen() || m.form.Kind() != editor.KindNew {
+		t.Fatalf("esc left scopeOpen=%v form=%v", m.form.ScopeOpen(), m.form.Kind())
 	}
-	if m.form.focus != fieldScopes {
-		t.Fatalf("focus = %d, want SCOPES after closing the picker", m.form.focus)
+	if m.form.FocusField() != editor.ScopesField {
+		t.Fatalf("focus = %d, want SCOPES after closing the picker", m.form.FocusField())
 	}
 
 	m, cmd = send(t, m, specialKey(tea.KeyEnter))
-	msg := runCmd(t, cmd).(mutationMsg)
-	if msg.err != nil {
-		t.Fatalf("save failed: %v", msg.err)
+	msg := runCmd(t, cmd).(editor.SavedMsg)
+	if msg.Err != nil {
+		t.Fatalf("save failed: %v", msg.Err)
 	}
 	if len(loader.added) != 1 {
 		t.Fatalf("AddTask calls = %d, want 1", len(loader.added))
@@ -131,7 +132,7 @@ func TestScopePickerOpensWithTypedFilter(t *testing.T) {
 	m = openScopes(t, m)
 
 	m, cmd := send(t, m, keyPress('s'))
-	if !m.form.scopeOpen || m.form.scopeQuery != "s" {
+	if !m.form.ScopeOpen() || m.form.ScopeQuery() != "s" {
 		t.Fatalf("typing did not open the picker with a filter")
 	}
 	if cmd != nil {
@@ -140,10 +141,10 @@ func TestScopePickerOpensWithTypedFilter(t *testing.T) {
 	for _, r := range "tore" {
 		m, _ = send(t, m, keyPress(r))
 	}
-	if m.form.scopeQuery != "store" {
-		t.Fatalf("query = %q, want store", m.form.scopeQuery)
+	if m.form.ScopeQuery() != "store" {
+		t.Fatalf("query = %q, want store", m.form.ScopeQuery())
 	}
-	if got := m.filteredScopes(); len(got) != 1 || got[0] != "internal/store/**" {
+	if got := m.form.FilteredScopes(); len(got) != 1 || got[0] != "internal/store/**" {
 		t.Fatalf("filtered scopes = %v", got)
 	}
 }
@@ -157,7 +158,7 @@ func TestScopePickerKeepsCurrentScopesSelected(t *testing.T) {
 	m, cmd := send(t, m, specialKey(tea.KeySpace))
 	m, _ = send(t, m, runCmd(t, cmd))
 
-	picker := ansi.Strip(strings.Join(m.scopePickerLines(m.inspectorContentWidth(), m.paneRows), "\n"))
+	picker := ansi.Strip(strings.Join(m.form.ScopePickerLines(m.inspectorContentWidth(), m.paneRows), "\n"))
 	if !strings.Contains(picker, "[x] src/auth/**") || !strings.Contains(picker, "[x] tests/auth_test.go") {
 		t.Fatalf("current scopes are not selected:\n%s", picker)
 	}
@@ -165,7 +166,7 @@ func TestScopePickerKeepsCurrentScopesSelected(t *testing.T) {
 	// Sorted options are internal/store/**, src/auth/**, tests/auth_test.go.
 	m, _ = send(t, m, specialKey(tea.KeyDown))
 	m, _ = send(t, m, specialKey(tea.KeyEnter))
-	if got := m.form.fields[fieldScopes].value; got != "tests/auth_test.go" {
+	if got := m.form.FieldValue(editor.ScopesField); got != "tests/auth_test.go" {
 		t.Fatalf("scopes after removing one = %q", got)
 	}
 }
@@ -182,16 +183,16 @@ func TestScopePickerEmptyLedgerOffersCustomScope(t *testing.T) {
 	if cmd != nil {
 		t.Fatal("a missing catalog requested records")
 	}
-	picker := ansi.Strip(strings.Join(m.scopePickerLines(m.inspectorContentWidth(), m.paneRows), "\n"))
+	picker := ansi.Strip(strings.Join(m.form.ScopePickerLines(m.inspectorContentWidth(), m.paneRows), "\n"))
 	if !strings.Contains(picker, "no known scopes; type to add one") {
 		t.Fatalf("empty picker is missing its hint:\n%s", picker)
 	}
 	m = typeText(t, m, "docs/**")
-	if query, ok := m.scopeAddQuery(); !ok || query != "docs/**" {
+	if query, ok := m.form.ScopeAddQuery(); !ok || query != "docs/**" {
 		t.Fatalf("add query = %q, %v", query, ok)
 	}
 	m, _ = send(t, m, specialKey(tea.KeyEnter))
-	if got := m.form.fields[fieldScopes].value; got != "docs/**" {
+	if got := m.form.FieldValue(editor.ScopesField); got != "docs/**" {
 		t.Fatalf("scopes after add = %q", got)
 	}
 }
@@ -218,7 +219,7 @@ func TestScopePickerBoundsLongLists(t *testing.T) {
 	m, _ = send(t, m, specialKey(tea.KeyTab))
 	m, _ = send(t, m, specialKey(tea.KeySpace))
 
-	lines := m.scopePickerLines(m.inspectorContentWidth(), m.paneRows)
+	lines := m.form.ScopePickerLines(m.inspectorContentWidth(), m.paneRows)
 	if len(lines) != 8 {
 		t.Fatalf("picker rendered %d lines, want a sheet with the filter and the five-row cap", len(lines))
 	}
@@ -233,7 +234,7 @@ func TestScopePickerBoundsLongLists(t *testing.T) {
 	for range 6 {
 		m, _ = send(t, m, specialKey(tea.KeyDown))
 	}
-	lines = m.scopePickerLines(m.inspectorContentWidth(), m.paneRows)
+	lines = m.form.ScopePickerLines(m.inspectorContentWidth(), m.paneRows)
 	sheet = ansi.Strip(strings.Join(lines, "\n"))
 	if !strings.Contains(sheet, "7/12") {
 		t.Fatalf("sheet status is missing 7/12 after moving:\n%s", sheet)
@@ -266,7 +267,7 @@ func TestScopePickerSurvivesCatalogFailure(t *testing.T) {
 		t.Fatal("catalog failure was not recorded")
 	}
 
-	picker := ansi.Strip(strings.Join(m.scopePickerLines(m.inspectorContentWidth(), m.paneRows), "\n"))
+	picker := ansi.Strip(strings.Join(m.form.ScopePickerLines(m.inspectorContentWidth(), m.paneRows), "\n"))
 	if !strings.Contains(picker, "! catalog") {
 		t.Fatalf("picker is missing the catalog error:\n%s", picker)
 	}

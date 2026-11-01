@@ -1,4 +1,4 @@
-package tui
+package theme
 
 import "charm.land/lipgloss/v2"
 
@@ -46,9 +46,9 @@ type Styles struct {
 	Track     lipgloss.Style // idle meter: track and empty rail cells
 }
 
-// newStyles builds the tokens for the terminal's ground. Dark ground is the
+// New builds the tokens for the terminal's ground. Dark ground is the
 // default; light swaps the values while every cell keeps its job.
-func newStyles(color, light bool) Styles {
+func New(color, light bool) Styles {
 	if !color {
 		return Styles{
 			Header:      lipgloss.NewStyle().Bold(true).Reverse(true),

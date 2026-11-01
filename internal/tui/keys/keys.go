@@ -1,9 +1,9 @@
-package tui
+package keys
 
 import "charm.land/bubbles/v2/key"
 
-// KeyMap holds the shell's key bindings.
-type KeyMap struct {
+// Map holds the shell's key bindings.
+type Map struct {
 	Quit, Refresh, Pane, Back               key.Binding
 	Up, Down, PageUp, PageDown, Top, Bottom key.Binding
 	Fold, Unfold, Toggle                    key.Binding
@@ -11,8 +11,8 @@ type KeyMap struct {
 	Decisions, Questions, Search            key.Binding
 }
 
-func defaultKeyMap() KeyMap {
-	return KeyMap{
+func Default() Map {
+	return Map{
 		Quit:      key.NewBinding(key.WithKeys("q", "ctrl+c"), key.WithHelp("q", "quit")),
 		Refresh:   key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "refresh")),
 		Pane:      key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "pane")),

@@ -11,6 +11,7 @@ import (
 
 	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/task"
+	"github.com/albetnov/dyad/internal/tui/editor"
 )
 
 // openParents opens the new-task form and focuses PARENT.
@@ -35,10 +36,10 @@ func TestParentPickerSelectsATaskBySearch(t *testing.T) {
 	m = openParents(t, m)
 
 	m, _ = send(t, m, specialKey(tea.KeySpace))
-	if !m.form.parentOpen {
+	if !m.form.ParentOpen() {
 		t.Fatal("space did not open the parent dropdown")
 	}
-	picker := ansi.Strip(strings.Join(m.parentPickerLines(m.inspectorContentWidth(), m.paneRows), "\n"))
+	picker := ansi.Strip(strings.Join(m.form.ParentPickerLines(m.inspectorContentWidth(), m.paneRows), "\n"))
 	for _, want := range []string{"no parent", "TSK-1", "Repo contract", "TSK-2", "OAuth middleware"} {
 		if !strings.Contains(picker, want) {
 			t.Fatalf("parent picker is missing %q:\n%s", want, picker)
@@ -49,20 +50,20 @@ func TestParentPickerSelectsATaskBySearch(t *testing.T) {
 	}
 
 	m = typeText(t, m, "oauth")
-	options := m.filteredParents()
+	options := m.form.FilteredParents()
 	if len(options) != 1 || options[0].ID != 2 {
 		t.Fatalf("filtered parents = %v, want only TSK-2", parentIDs(options))
 	}
-	picker = ansi.Strip(strings.Join(m.parentPickerLines(m.inspectorContentWidth(), m.paneRows), "\n"))
+	picker = ansi.Strip(strings.Join(m.form.ParentPickerLines(m.inspectorContentWidth(), m.paneRows), "\n"))
 	if strings.Contains(picker, "no parent") {
 		t.Fatalf("the clear row survived a typed filter:\n%s", picker)
 	}
 
 	m, _ = send(t, m, specialKey(tea.KeyEnter))
-	if m.form.parentOpen {
+	if m.form.ParentOpen() {
 		t.Fatal("choosing a parent left the dropdown open")
 	}
-	if got := m.form.fields[fieldParent].value; got != "TSK-2" {
+	if got := m.form.FieldValue(editor.ParentField); got != "TSK-2" {
 		t.Fatalf("parent field = %q, want TSK-2", got)
 	}
 	if frame := ansi.Strip(m.View().Content); !strings.Contains(frame, "TSK-2  OAuth middleware") {
@@ -70,9 +71,9 @@ func TestParentPickerSelectsATaskBySearch(t *testing.T) {
 	}
 
 	m, cmd := send(t, m, specialKey(tea.KeyEnter))
-	msg := runCmd(t, cmd).(mutationMsg)
-	if msg.err != nil {
-		t.Fatalf("save failed: %v", msg.err)
+	msg := runCmd(t, cmd).(editor.SavedMsg)
+	if msg.Err != nil {
+		t.Fatalf("save failed: %v", msg.Err)
 	}
 	if len(loader.added) != 1 || loader.added[0].ParentID == nil || *loader.added[0].ParentID != 2 {
 		t.Fatalf("add input = %+v, want parent TSK-2", loader.added)
@@ -83,17 +84,17 @@ func TestParentPickerExcludesSelfAndDescendants(t *testing.T) {
 	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
 	m, _ = send(t, m, keyPress('j'))
 	m, _ = send(t, m, keyPress('e'))
-	if m.form.taskID != 2 {
-		t.Fatalf("editing = %s, want TSK-2", m.form.taskID)
+	if m.form.TaskID() != 2 {
+		t.Fatalf("editing = %s, want TSK-2", m.form.TaskID())
 	}
 	m, _ = send(t, m, specialKey(tea.KeyTab))
 	m, _ = send(t, m, specialKey(tea.KeySpace))
 
-	got := parentIDs(m.filteredParents())
+	got := parentIDs(m.form.FilteredParents())
 	if len(got) != 2 || got[0] != 1 || got[1] != 5 {
 		t.Fatalf("candidates = %v, want TSK-1 and TSK-5", got)
 	}
-	picker := ansi.Strip(strings.Join(m.parentPickerLines(m.inspectorContentWidth(), m.paneRows), "\n"))
+	picker := ansi.Strip(strings.Join(m.form.ParentPickerLines(m.inspectorContentWidth(), m.paneRows), "\n"))
 	for _, banned := range []string{"OAuth middleware", "Route wiring", "FTS search"} {
 		if strings.Contains(picker, banned) {
 			t.Fatalf("picker lists %q, which would create a cycle:\n%s", banned, picker)
@@ -109,14 +110,14 @@ func TestParentPickerClearsTheParent(t *testing.T) {
 	m, _ = send(t, m, specialKey(tea.KeyTab))
 	m, _ = send(t, m, specialKey(tea.KeySpace))
 
-	if m.form.parentIndex != 2 {
-		t.Fatalf("opened on row %d, want the current parent row", m.form.parentIndex)
+	if m.form.ParentIndex() != 2 {
+		t.Fatalf("opened on row %d, want the current parent row", m.form.ParentIndex())
 	}
-	for range m.parentTotal() {
+	for range m.form.ParentTotal() {
 		m, _ = send(t, m, specialKey(tea.KeyUp))
 	}
 	m, _ = send(t, m, specialKey(tea.KeyEnter))
-	if got := m.form.fields[fieldParent].value; got != "" {
+	if got := m.form.FieldValue(editor.ParentField); got != "" {
 		t.Fatalf("parent field = %q, want empty", got)
 	}
 	if frame := ansi.Strip(m.View().Content); !strings.Contains(frame, "PARENT") || !strings.Contains(frame, "none") {
@@ -124,9 +125,9 @@ func TestParentPickerClearsTheParent(t *testing.T) {
 	}
 
 	m, cmd := send(t, m, specialKey(tea.KeyEnter))
-	msg := runCmd(t, cmd).(mutationMsg)
-	if msg.err != nil {
-		t.Fatalf("save failed: %v", msg.err)
+	msg := runCmd(t, cmd).(editor.SavedMsg)
+	if msg.Err != nil {
+		t.Fatalf("save failed: %v", msg.Err)
 	}
 	input := loader.infoUpdates[0]
 	if !input.ClearParent || input.ParentID != nil {
@@ -144,14 +145,14 @@ func TestParentPickerEscapeKeepsTheParent(t *testing.T) {
 	m = typeText(t, m, "auth")
 	m, _ = send(t, m, specialKey(tea.KeyEscape))
 
-	if m.form.parentOpen || m.form.kind != formEditTask {
-		t.Fatalf("esc left parentOpen=%v form=%v", m.form.parentOpen, m.form.kind)
+	if m.form.ParentOpen() || m.form.Kind() != editor.KindEdit {
+		t.Fatalf("esc left parentOpen=%v form=%v", m.form.ParentOpen(), m.form.Kind())
 	}
-	if got := m.form.fields[fieldParent].value; got != "TSK-2" {
+	if got := m.form.FieldValue(editor.ParentField); got != "TSK-2" {
 		t.Fatalf("parent field = %q, want the untouched TSK-2", got)
 	}
-	if m.form.focus != fieldParent {
-		t.Fatalf("focus = %d, want PARENT", m.form.focus)
+	if m.form.FocusField() != editor.ParentField {
+		t.Fatalf("focus = %d, want PARENT", m.form.FocusField())
 	}
 }
 
@@ -172,7 +173,7 @@ func TestParentPickerBoundsLongLists(t *testing.T) {
 	m = openParents(t, m)
 	m, _ = send(t, m, specialKey(tea.KeySpace))
 
-	lines := m.parentPickerLines(m.inspectorContentWidth(), m.paneRows)
+	lines := m.form.ParentPickerLines(m.inspectorContentWidth(), m.paneRows)
 	if len(lines) != 8 {
 		t.Fatalf("picker rendered %d lines, want a sheet with the filter and the five-row cap", len(lines))
 	}
@@ -187,7 +188,7 @@ func TestParentPickerBoundsLongLists(t *testing.T) {
 	for range 6 {
 		m, _ = send(t, m, specialKey(tea.KeyDown))
 	}
-	sheet = ansi.Strip(strings.Join(m.parentPickerLines(m.inspectorContentWidth(), m.paneRows), "\n"))
+	sheet = ansi.Strip(strings.Join(m.form.ParentPickerLines(m.inspectorContentWidth(), m.paneRows), "\n"))
 	if !strings.Contains(sheet, "7/13") {
 		t.Fatalf("sheet status is missing 7/13 after moving:\n%s", sheet)
 	}
@@ -204,7 +205,7 @@ func TestFlatParentPickerKeepsItsStatus(t *testing.T) {
 		t.Fatalf("paneRows = %d, want the flat picker", m.paneRows)
 	}
 
-	lines := m.parentPickerLines(m.inspectorContentWidth(), m.paneRows)
+	lines := m.form.ParentPickerLines(m.inspectorContentWidth(), m.paneRows)
 	picker := ansi.Strip(strings.Join(lines, "\n"))
 	if !strings.Contains(picker, "1/6") || !strings.Contains(picker, "FILTER") {
 		t.Fatalf("the flat parent picker lost its filter or position:\n%s", picker)

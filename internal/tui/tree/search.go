@@ -1,4 +1,4 @@
-package tui
+package tree
 
 import (
 	"strings"
@@ -9,66 +9,72 @@ import (
 	"github.com/albetnov/dyad/internal/task"
 )
 
-// startSearch gives the keyboard to the tree's search line. The previous query
-// is kept so / can refine an applied filter.
-func (m *Model) startSearch() {
-	m.closeDrawer()
-	m.actionErr = ""
-	m.searchEditing = true
-	m.focus = FocusTree
-	m.relayout()
+// StartSearch gives the query line the keyboard. The previous query is kept so
+// / can refine an applied filter.
+func (m *Model) StartSearch() {
+	m.editing = true
 }
 
-// handleSearchKey edits the query and applies it to the tree on every key.
-func (m *Model) handleSearchKey(msg tea.KeyPressMsg) tea.Cmd {
+// StopSearch releases the query line without touching the applied filter.
+func (m *Model) StopSearch() {
+	m.editing = false
+}
+
+// ResetSearch drops the filter and returns the tree to the full ledger.
+func (m *Model) ResetSearch() {
+	m.editing = false
+	m.query = ""
+	m.rebuild()
+}
+
+// Editing reports whether the query line owns the keyboard.
+func (m *Model) Editing() bool {
+	return m.editing
+}
+
+// Query is the filter currently applied to the tree.
+func (m *Model) Query() string {
+	return m.query
+}
+
+// searchKey edits the query and applies it to the tree on every key.
+func (m *Model) searchKey(msg tea.KeyPressMsg) {
 	switch msg.Code {
 	case tea.KeyEscape:
-		m.searchEditing = false
-		m.clearSearch()
-		return m.searchChangedCmd()
+		m.ResetSearch()
+		return
 	case tea.KeyEnter:
-		m.searchEditing = false
+		m.editing = false
 		m.query = strings.TrimSpace(m.query)
-		return m.searchChangedCmd()
+		m.rebuild()
+		return
 	case tea.KeyBackspace:
 		runes := []rune(m.query)
 		if len(runes) > 0 {
 			m.query = string(runes[:len(runes)-1])
 		}
-		return m.searchChangedCmd()
+		m.rebuild()
+		return
 	case tea.KeySpace:
-		m.appendSearch(" ")
-		return m.searchChangedCmd()
+		m.appendQuery(" ")
+		m.rebuild()
+		return
 	}
 	if msg.Text == "" || msg.Mod&(tea.ModCtrl|tea.ModAlt) != 0 {
-		return nil
+		return
 	}
-	m.appendSearch(msg.Text)
-	return m.searchChangedCmd()
+	m.appendQuery(msg.Text)
+	m.rebuild()
 }
 
-func (m *Model) appendSearch(text string) {
+func (m *Model) appendQuery(text string) {
 	text = strings.NewReplacer("\r", " ", "\n", " ").Replace(text)
 	m.query += text
 }
 
-func (m *Model) clearSearch() {
-	m.query = ""
-	m.rebuildRows()
-}
-
-func (m *Model) searchChangedCmd() tea.Cmd {
-	before := m.selectedID
-	m.rebuildRows()
-	if m.selectedID != before && m.selectedID.Valid() {
-		return m.detailCmd()
-	}
-	return nil
-}
-
-// filterTasks keeps tasks whose ID or title contains the query, plus the
-// ancestors needed to place them in the tree. The original order is preserved.
-func filterTasks(tasks []task.Task, query string) []task.Task {
+// filter keeps tasks whose ID or title contains the query, plus the ancestors
+// needed to place them in the tree. The original order is preserved.
+func filter(tasks []task.Task, query string) []task.Task {
 	query = strings.ToLower(strings.TrimSpace(query))
 	if query == "" {
 		return tasks

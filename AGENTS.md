@@ -153,6 +153,20 @@ Do not copy v1 examples from `github.com/charmbracelet/*`.
 - Keep global single-letter keys away from text entry. Respect list/filter focus before handling `q`, `/`, and similar keys.
 - Do not call `os.Exit` from `Update`. Return `tea.Quit` or `tea.Interrupt`.
 
+### Component layout
+
+`internal/tui` is the shell; each UI region is an Elm-style component in its
+own subpackage:
+
+- `tree/` — task rows, selection, collapse, search filter, idle rail;
+- `inspector/` — selected record detail and eased scrolling;
+- `editor/` — task forms and the parent/scope pickers;
+- `drawer/` — decision and question drawers;
+- `keys/`, `theme/`, `render/` — shared bindings, tokens, rendering.
+
+Components receive explicit messages, return `tea.Cmd`, and never import the
+root `tui` package. The root owns I/O, layout, focus, and composition.
+
 TUI testing:
 
 - Unit-test `Update` as a pure state transition.

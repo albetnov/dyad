@@ -8,27 +8,28 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/albetnov/dyad/internal/core"
+	"github.com/albetnov/dyad/internal/tui/drawer"
 )
 
 func TestSearchFiltersLiveAndKeepsAncestors(t *testing.T) {
 	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
 	m, _ = send(t, m, keyPress('/'))
-	if !m.searchEditing || m.focus != FocusTree {
-		t.Fatalf("search = %v focus = %v, want the tree query line", m.searchEditing, m.focus)
+	if !m.tree.Editing() || m.focus != FocusTree {
+		t.Fatalf("search = %v focus = %v, want the tree query line", m.tree.Editing(), m.focus)
 	}
 	m = typeText(t, m, "route")
 
 	want := []int{2, 3}
-	if len(m.rows) != len(want) {
-		t.Fatalf("rows = %d, want %d", len(m.rows), len(want))
+	if len(m.tree.Rows()) != len(want) {
+		t.Fatalf("rows = %d, want %d", len(m.tree.Rows()), len(want))
 	}
 	for i, id := range want {
-		if m.rows[i].Task.ID != coreID(id) {
-			t.Fatalf("row %d = %s, want TSK-%d", i, m.rows[i].Task.ID, id)
+		if m.tree.Rows()[i].Task.ID != coreID(id) {
+			t.Fatalf("row %d = %s, want TSK-%d", i, m.tree.Rows()[i].Task.ID, id)
 		}
 	}
-	if m.selectedID != 2 {
-		t.Fatalf("selected = %s, want the first match TSK-2", m.selectedID)
+	if m.tree.SelectedID() != 2 {
+		t.Fatalf("selected = %s, want the first match TSK-2", m.tree.SelectedID())
 	}
 	frame := ansi.Strip(m.View().Content)
 	if !strings.Contains(frame, "/route") {
@@ -39,16 +40,16 @@ func TestSearchFiltersLiveAndKeepsAncestors(t *testing.T) {
 	}
 
 	m, _ = send(t, m, specialKey(tea.KeyEnter))
-	if m.searchEditing {
+	if m.tree.Editing() {
 		t.Fatal("enter did not apply the query")
 	}
-	if len(m.rows) != 2 {
-		t.Fatalf("applied query rows = %d, want 2", len(m.rows))
+	if len(m.tree.Rows()) != 2 {
+		t.Fatalf("applied query rows = %d, want 2", len(m.tree.Rows()))
 	}
 
 	m, _ = send(t, m, specialKey(tea.KeyEscape))
-	if m.query != "" || len(m.rows) != 5 {
-		t.Fatalf("esc left query = %q with %d rows, want the full tree", m.query, len(m.rows))
+	if m.tree.Query() != "" || len(m.tree.Rows()) != 5 {
+		t.Fatalf("esc left query = %q with %d rows, want the full tree", m.tree.Query(), len(m.tree.Rows()))
 	}
 }
 
@@ -58,12 +59,12 @@ func TestSearchMatchesTaskID(t *testing.T) {
 	m = typeText(t, m, "tsk-4")
 
 	want := []int{2, 4}
-	if len(m.rows) != len(want) {
-		t.Fatalf("rows = %d, want %d (match plus its parent)", len(m.rows), len(want))
+	if len(m.tree.Rows()) != len(want) {
+		t.Fatalf("rows = %d, want %d (match plus its parent)", len(m.tree.Rows()), len(want))
 	}
 	for i, id := range want {
-		if m.rows[i].Task.ID != coreID(id) {
-			t.Fatalf("row %d = %s, want TSK-%d", i, m.rows[i].Task.ID, id)
+		if m.tree.Rows()[i].Task.ID != coreID(id) {
+			t.Fatalf("row %d = %s, want TSK-%d", i, m.tree.Rows()[i].Task.ID, id)
 		}
 	}
 }
@@ -72,8 +73,8 @@ func TestSearchEmptyResultAndBackspace(t *testing.T) {
 	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
 	m, _ = send(t, m, keyPress('/'))
 	m = typeText(t, m, "zzz")
-	if len(m.rows) != 0 {
-		t.Fatalf("rows = %d, want no matches", len(m.rows))
+	if len(m.tree.Rows()) != 0 {
+		t.Fatalf("rows = %d, want no matches", len(m.tree.Rows()))
 	}
 	frame := ansi.Strip(m.View().Content)
 	if !strings.Contains(frame, "No tasks match /zzz.") || !strings.Contains(frame, "esc clears the filter") {
@@ -81,12 +82,12 @@ func TestSearchEmptyResultAndBackspace(t *testing.T) {
 	}
 
 	m, _ = send(t, m, specialKey(tea.KeyBackspace))
-	if m.query != "zz" {
-		t.Fatalf("query = %q, want zz", m.query)
+	if m.tree.Query() != "zz" {
+		t.Fatalf("query = %q, want zz", m.tree.Query())
 	}
 	m, _ = send(t, m, specialKey(tea.KeyEscape))
-	if m.query != "" || len(m.rows) != 5 {
-		t.Fatalf("esc left query = %q with %d rows", m.query, len(m.rows))
+	if m.tree.Query() != "" || len(m.tree.Rows()) != 5 {
+		t.Fatalf("esc left query = %q with %d rows", m.tree.Query(), len(m.tree.Rows()))
 	}
 
 	// Applying an empty-result search leaves no selection; clearing it must
@@ -94,12 +95,12 @@ func TestSearchEmptyResultAndBackspace(t *testing.T) {
 	m, _ = send(t, m, keyPress('/'))
 	m = typeText(t, m, "zzz")
 	m, _ = send(t, m, specialKey(tea.KeyEnter))
-	if m.selectedID != 0 {
-		t.Fatalf("selected = %s, want no selection on an empty result", m.selectedID)
+	if m.tree.SelectedID() != 0 {
+		t.Fatalf("selected = %s, want no selection on an empty result", m.tree.SelectedID())
 	}
 	m, cmd := send(t, m, specialKey(tea.KeyEscape))
-	if m.selectedID != 1 {
-		t.Fatalf("selected after clear = %s, want TSK-1", m.selectedID)
+	if m.tree.SelectedID() != 1 {
+		t.Fatalf("selected after clear = %s, want TSK-1", m.tree.SelectedID())
 	}
 	if cmd == nil {
 		t.Fatal("clearing the filter did not request the restored detail")
@@ -116,8 +117,8 @@ func TestSearchDoesNotStealTextKeys(t *testing.T) {
 	if cmd != nil {
 		t.Fatal("q while searching returned a command")
 	}
-	if m.query != "q" {
-		t.Fatalf("query = %q, want q", m.query)
+	if m.tree.Query() != "q" {
+		t.Fatalf("query = %q, want q", m.tree.Query())
 	}
 
 	m, _ = send(t, m, specialKey(tea.KeyEnter))
@@ -133,8 +134,8 @@ func TestSearchDoesNotStealTextKeys(t *testing.T) {
 func TestDecisionDrawerListsAndNavigates(t *testing.T) {
 	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
 	m, cmd := send(t, m, keyPress('d'))
-	if m.drawer != drawerDecisions || m.focus != FocusInspector {
-		t.Fatalf("drawer = %v focus = %v", m.drawer, m.focus)
+	if m.drawer.Kind() != drawer.KindDecisions || m.focus != FocusInspector {
+		t.Fatalf("drawer = %v focus = %v", m.drawer.Kind(), m.focus)
 	}
 	if cmd == nil {
 		t.Fatal("opening the drawer did not request records")
@@ -164,8 +165,8 @@ func TestDecisionDrawerListsAndNavigates(t *testing.T) {
 	}
 
 	m, _ = send(t, m, keyPress('j'))
-	if m.drawerIndex != 1 {
-		t.Fatalf("drawerIndex = %d, want 1", m.drawerIndex)
+	if m.drawer.Index() != 1 {
+		t.Fatalf("drawerIndex = %d, want 1", m.drawer.Index())
 	}
 	frame = ansi.Strip(m.View().Content)
 	if !strings.Contains(frame, "Adopt relative path scopes") || !strings.Contains(frame, "proposed") {
@@ -173,20 +174,20 @@ func TestDecisionDrawerListsAndNavigates(t *testing.T) {
 	}
 
 	m, _ = send(t, m, keyPress('G'))
-	if m.drawerIndex != 2 {
-		t.Fatalf("drawerIndex after G = %d, want 2", m.drawerIndex)
+	if m.drawer.Index() != 2 {
+		t.Fatalf("drawerIndex after G = %d, want 2", m.drawer.Index())
 	}
 	m, _ = send(t, m, keyPress('g'))
-	if m.drawerIndex != 0 {
-		t.Fatalf("drawerIndex after g = %d, want 0", m.drawerIndex)
+	if m.drawer.Index() != 0 {
+		t.Fatalf("drawerIndex after g = %d, want 0", m.drawer.Index())
 	}
 }
 
 func TestQuestionDrawer(t *testing.T) {
 	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
 	m, cmd := send(t, m, keyPress('Q'))
-	if m.drawer != drawerQuestions {
-		t.Fatalf("drawer = %v, want questions", m.drawer)
+	if m.drawer.Kind() != drawer.KindQuestions {
+		t.Fatalf("drawer = %v, want questions", m.drawer.Kind())
 	}
 	m, _ = send(t, m, runCmd(t, cmd))
 
@@ -211,13 +212,13 @@ func TestDrawerTogglesAndEscapes(t *testing.T) {
 	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
 	m, _ = send(t, m, keyPress('d'))
 	m, cmd := send(t, m, keyPress('d'))
-	if cmd != nil || m.drawer != drawerNone || m.focus != FocusTree {
+	if cmd != nil || m.drawer.Kind() != drawer.KindNone || m.focus != FocusTree {
 		t.Fatalf("second d did not close the drawer")
 	}
 
 	m, _ = send(t, m, keyPress('d'))
 	m, _ = send(t, m, specialKey(tea.KeyEscape))
-	if m.drawer != drawerNone || m.focus != FocusTree {
+	if m.drawer.Kind() != drawer.KindNone || m.focus != FocusTree {
 		t.Fatalf("esc did not close the drawer")
 	}
 }

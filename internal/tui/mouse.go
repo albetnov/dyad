@@ -20,25 +20,24 @@ func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	if m.form.kind != formNone || m.searchEditing {
+	if m.form.Open() || m.tree.Editing() {
 		return m, nil
 	}
 
 	if index, ok := m.treeRowAt(msg.X, msg.Y); ok {
 		m.focus = FocusTree
-		m.selected = index
-		m.selectedID = m.rows[index].Task.ID
-		m.inspectorOffset = 0
-		m.scrollTarget = 0
-		m.ensureTreeVisible()
-		_, pitch := m.treeTiles()
-		line := msg.Y - 2 - m.treeStripRows()
-		markX := 4 + 2*m.rows[index].Depth
-		if line%pitch == 1 && (msg.X == markX || msg.X == markX+1) && m.rows[index].HasChildren {
-			m.toggle()
+		m.tree.Select(index)
+		rows := m.tree.Rows()
+		_, pitch := m.tree.Tiles()
+		line := msg.Y - 2 - m.tree.StripRows()
+		markX := 4 + 2*rows[index].Depth
+		if line%pitch == 1 && (msg.X == markX || msg.X == markX+1) && rows[index].HasChildren {
+			m.tree.Toggle()
 		}
-		cmd := m.detailCmd()
-		return m, cmd
+		m.trackSelection(true)
+		m.inspect.ResetScroll()
+		m.inspect.SetActionError("")
+		return m, m.detailCmd()
 	}
 
 	if m.inspectorContains(msg.X, msg.Y) {
@@ -52,36 +51,38 @@ func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 
 // handleMouseWheel moves the tree selection or scrolls the inspector.
 func (m Model) handleMouseWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
-	if !m.options.Mouse || m.tooSmall() || m.form.kind != formNone || m.searchEditing {
+	if !m.options.Mouse || m.tooSmall() || m.form.Open() || m.tree.Editing() {
 		return m, nil
 	}
 
 	switch msg.Button {
 	case tea.MouseWheelDown:
 		if m.treeContains(msg.X, msg.Y) {
-			cmd := m.move(1)
-			return m, cmd
+			before := m.tree.SelectedID()
+			m.tree.Move(1)
+			return m, m.afterTree(before, true)
 		}
 		if m.inspectorContains(msg.X, msg.Y) {
-			if m.drawer != drawerNone {
-				m.moveDrawer(1)
+			if m.drawer.Open() {
+				m.drawer.Move(1)
 				return m, nil
 			}
-			m.scrollInspector(3)
+			m.inspect.Scroll(3)
 			cmd := m.startTicks()
 			return m, cmd
 		}
 	case tea.MouseWheelUp:
 		if m.treeContains(msg.X, msg.Y) {
-			cmd := m.move(-1)
-			return m, cmd
+			before := m.tree.SelectedID()
+			m.tree.Move(-1)
+			return m, m.afterTree(before, true)
 		}
 		if m.inspectorContains(msg.X, msg.Y) {
-			if m.drawer != drawerNone {
-				m.moveDrawer(-1)
+			if m.drawer.Open() {
+				m.drawer.Move(-1)
 				return m, nil
 			}
-			m.scrollInspector(-3)
+			m.inspect.Scroll(-3)
 			cmd := m.startTicks()
 			return m, cmd
 		}
@@ -91,26 +92,13 @@ func (m Model) handleMouseWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 }
 
 // treeRowAt maps a screen cell to the task tile it belongs to. The card top
-// edge is row 1 and the first content row is row 2; clicks on the gap between
-// tiles belong to no row.
+// edge is row 1 and the first content row is row 2, so the tree reads
+// content-relative cells; clicks on the gap between tiles belong to no row.
 func (m Model) treeRowAt(x, y int) (int, bool) {
 	if !m.treeContains(x, y) {
 		return 0, false
 	}
-	top := 2 + m.treeStripRows()
-	if y < top {
-		return 0, false
-	}
-	visible, pitch := m.treeTiles()
-	line := y - top
-	index := m.treeOffset + line/pitch
-	if index < 0 || index >= len(m.rows) || index >= m.treeOffset+visible {
-		return 0, false
-	}
-	if line%pitch >= taskTileRows {
-		return 0, false
-	}
-	return index, true
+	return m.tree.RowAt(x-2, y-2)
 }
 
 func (m Model) treeContains(x, y int) bool {

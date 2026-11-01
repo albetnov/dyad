@@ -15,6 +15,7 @@ import (
 	"github.com/albetnov/dyad/internal/project"
 	"github.com/albetnov/dyad/internal/question"
 	"github.com/albetnov/dyad/internal/task"
+	"github.com/albetnov/dyad/internal/tui/editor"
 )
 
 // baseTime anchors every claim window so frames and durations are stable.
@@ -352,10 +353,23 @@ func typeText(t *testing.T, m Model, text string) Model {
 	return m
 }
 
-// applyMutationResult sends the mutation message and replays the refresh load.
-func applyMutationResult(t *testing.T, m Model, msg mutationMsg) Model {
+// applySaved sends a form save result and replays the refresh load.
+func applySaved(t *testing.T, m Model, msg editor.SavedMsg) Model {
 	t.Helper()
 	next, cmd := send(t, m, msg)
+	return replayLoads(t, next, cmd)
+}
+
+// applyClaim sends a claim result and replays the refresh load.
+func applyClaim(t *testing.T, m Model, msg claimMsg) Model {
+	t.Helper()
+	next, cmd := send(t, m, msg)
+	return replayLoads(t, next, cmd)
+}
+
+// replayLoads applies the refresh load a successful mutation returns.
+func replayLoads(t *testing.T, next Model, cmd tea.Cmd) Model {
+	t.Helper()
 	for _, result := range runCmds(t, cmd) {
 		if loaded, ok := result.(loadedMsg); ok {
 			var detailCmd tea.Cmd

@@ -1,4 +1,4 @@
-package tui
+package editor
 
 import (
 	"slices"
@@ -6,12 +6,14 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+
+	"github.com/albetnov/dyad/internal/tui/render"
 )
 
 // knownScopes is the searchable option set for the SCOPES field: every unique
 // path scope already used by the project's tasks, decisions, and questions,
 // plus the scopes currently selected. It never lists task rows.
-func (m Model) knownScopes() []string {
+func (m *Model) knownScopes() []string {
 	seen := make(map[string]struct{}, len(m.tasks))
 	add := func(scopes []string) {
 		for _, scope := range scopes {
@@ -23,10 +25,10 @@ func (m Model) knownScopes() []string {
 	for _, t := range m.tasks {
 		add(t.PathScopes)
 	}
-	for _, d := range m.decisions {
+	for _, d := range m.catalog.Decisions {
 		add(d.PathScopes)
 	}
-	for _, q := range m.questions {
+	for _, q := range m.catalog.Questions {
 		add(q.PathScopes)
 	}
 	add(m.currentScopes())
@@ -39,16 +41,17 @@ func (m Model) knownScopes() []string {
 	return scopes
 }
 
-func (m Model) currentScopes() []string {
-	if m.form.kind == formStatus || len(m.form.fields) <= fieldScopes {
+func (m *Model) currentScopes() []string {
+	if m.kind == KindStatus || len(m.fields) <= ScopesField {
 		return nil
 	}
-	return splitScopes(m.form.fields[fieldScopes].value)
+	return splitScopes(m.fields[ScopesField].value)
 }
 
-func (m Model) filteredScopes() []string {
+// FilteredScopes matches the typed filter against the known scopes.
+func (m *Model) FilteredScopes() []string {
 	all := m.knownScopes()
-	query := strings.ToLower(strings.TrimSpace(m.form.scopeQuery))
+	query := strings.ToLower(strings.TrimSpace(m.scopeQuery))
 	if query == "" {
 		return all
 	}
@@ -61,10 +64,10 @@ func (m Model) filteredScopes() []string {
 	return filtered
 }
 
-// scopeAddQuery returns the typed scope when it is new, so the picker can offer
+// ScopeAddQuery returns the typed scope when it is new, so the picker can offer
 // an explicit add row instead of silently turning free text into a selection.
-func (m Model) scopeAddQuery() (string, bool) {
-	query := strings.TrimSpace(m.form.scopeQuery)
+func (m *Model) ScopeAddQuery() (string, bool) {
+	query := strings.TrimSpace(m.scopeQuery)
 	if query == "" {
 		return "", false
 	}
@@ -76,40 +79,37 @@ func (m Model) scopeAddQuery() (string, bool) {
 	return query, true
 }
 
-func (m Model) scopeSelected(scope string) bool {
+func (m *Model) scopeSelected(scope string) bool {
 	return slices.Contains(m.currentScopes(), scope)
 }
 
-func (m Model) scopeTotal() int {
-	total := len(m.filteredScopes())
-	if _, ok := m.scopeAddQuery(); ok {
+func (m *Model) scopeTotal() int {
+	total := len(m.FilteredScopes())
+	if _, ok := m.ScopeAddQuery(); ok {
 		total++
 	}
 	return total
 }
 
-// openScopePicker opens the searchable scope dropdown and asks the catalog for
-// decision and question scopes when they are not loaded yet.
+// openScopePicker opens the searchable scope dropdown and records that the
+// picker wants the project's records when they are not loaded yet.
 func (m *Model) openScopePicker(seed string) tea.Cmd {
-	m.form.scopeOpen = true
-	m.form.scopeQuery = strings.NewReplacer("\r", " ", "\n", " ").Replace(seed)
-	m.form.scopeIndex = 0
-	m.form.scopeOffset = 0
-	if m.catalog != nil && !m.recordsLoaded && !m.recordsLoading {
-		m.recordsLoading = true
-		return m.recordsCmd()
-	}
+	m.scopeOpen = true
+	m.scopeQuery = strings.NewReplacer("\r", " ", "\n", " ").Replace(seed)
+	m.scopeIndex = 0
+	m.scopeOffset = 0
+	m.needRecords()
 	return nil
 }
 
 func (m *Model) closeScopePicker() {
-	m.form.scopeOpen = false
-	m.form.scopeQuery = ""
-	m.form.scopeIndex = 0
-	m.form.scopeOffset = 0
+	m.scopeOpen = false
+	m.scopeQuery = ""
+	m.scopeIndex = 0
+	m.scopeOffset = 0
 }
 
-func (m *Model) handleScopeKey(msg tea.KeyPressMsg) tea.Cmd {
+func (m *Model) scopeKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.Code {
 	case tea.KeyEscape:
 		m.closeScopePicker()
@@ -124,15 +124,15 @@ func (m *Model) handleScopeKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.moveScope(1)
 		return nil
 	case tea.KeyPgUp:
-		m.moveScope(-m.pickerRows(m.paneRows))
+		m.moveScope(-m.pickerRows(m.height))
 		return nil
 	case tea.KeyPgDown:
-		m.moveScope(m.pickerRows(m.paneRows))
+		m.moveScope(m.pickerRows(m.height))
 		return nil
 	case tea.KeyBackspace:
-		runes := []rune(m.form.scopeQuery)
+		runes := []rune(m.scopeQuery)
 		if len(runes) > 0 {
-			m.form.scopeQuery = string(runes[:len(runes)-1])
+			m.scopeQuery = string(runes[:len(runes)-1])
 			m.resetScopeFilter()
 		}
 		return nil
@@ -141,7 +141,7 @@ func (m *Model) handleScopeKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	if msg.Code == 'u' && msg.Mod.Contains(tea.ModCtrl) {
-		m.form.scopeQuery = ""
+		m.scopeQuery = ""
 		m.resetScopeFilter()
 		return nil
 	}
@@ -156,52 +156,52 @@ func (m *Model) appendScopeQuery(text string) {
 	if text == "" {
 		return
 	}
-	m.form.scopeQuery += text
+	m.scopeQuery += text
 	m.resetScopeFilter()
 }
 
 func (m *Model) resetScopeFilter() {
-	m.form.scopeIndex = 0
-	m.form.scopeOffset = 0
+	m.scopeIndex = 0
+	m.scopeOffset = 0
 }
 
 func (m *Model) moveScope(delta int) {
 	total := m.scopeTotal()
 	if total == 0 {
-		m.form.scopeIndex = 0
-		m.form.scopeOffset = 0
+		m.scopeIndex = 0
+		m.scopeOffset = 0
 		return
 	}
-	m.form.scopeIndex = clamp(m.form.scopeIndex+delta, 0, total-1)
+	m.scopeIndex = clamp(m.scopeIndex+delta, 0, total-1)
 	m.ensureScopeVisible()
 }
 
 func (m *Model) chooseScope() {
-	options := m.filteredScopes()
-	if m.form.scopeIndex >= 0 && m.form.scopeIndex < len(options) {
-		m.toggleScope(options[m.form.scopeIndex])
+	options := m.FilteredScopes()
+	if m.scopeIndex >= 0 && m.scopeIndex < len(options) {
+		m.toggleScope(options[m.scopeIndex])
 		return
 	}
-	query, ok := m.scopeAddQuery()
+	query, ok := m.ScopeAddQuery()
 	if !ok {
 		return
 	}
 	m.toggleScope(query)
-	m.form.scopeQuery = ""
-	m.form.scopeIndex = 0
-	m.form.scopeOffset = 0
-	if index := slices.Index(m.filteredScopes(), query); index >= 0 {
-		m.form.scopeIndex = index
+	m.scopeQuery = ""
+	m.scopeIndex = 0
+	m.scopeOffset = 0
+	if index := slices.Index(m.FilteredScopes(), query); index >= 0 {
+		m.scopeIndex = index
 	}
 	m.ensureScopeVisible()
 }
 
 func (m *Model) toggleScope(scope string) {
 	scope = strings.TrimSpace(scope)
-	if scope == "" || m.form.kind == formStatus || len(m.form.fields) <= fieldScopes {
+	if scope == "" || m.kind == KindStatus || len(m.fields) <= ScopesField {
 		return
 	}
-	field := &m.form.fields[fieldScopes]
+	field := &m.fields[ScopesField]
 	scopes := splitScopes(field.value)
 	if index := slices.Index(scopes, scope); index >= 0 {
 		scopes = append(scopes[:index], scopes[index+1:]...)
@@ -214,37 +214,26 @@ func (m *Model) toggleScope(scope string) {
 }
 
 func (m *Model) ensureScopeVisible() {
-	options := m.filteredScopes()
+	options := m.FilteredScopes()
 	total := len(options)
-	if _, ok := m.scopeAddQuery(); ok {
+	if _, ok := m.ScopeAddQuery(); ok {
 		total++
 	}
-	rows := m.pickerRows(m.paneRows)
-	if m.form.scopeIndex < m.form.scopeOffset {
-		m.form.scopeOffset = m.form.scopeIndex
+	rows := m.pickerRows(m.height)
+	if m.scopeIndex < m.scopeOffset {
+		m.scopeOffset = m.scopeIndex
 	}
-	if m.form.scopeIndex >= m.form.scopeOffset+rows {
-		m.form.scopeOffset = m.form.scopeIndex - rows + 1
+	if m.scopeIndex >= m.scopeOffset+rows {
+		m.scopeOffset = m.scopeIndex - rows + 1
 	}
-	m.form.scopeOffset = clamp(m.form.scopeOffset, 0, max(0, total-rows))
-}
-
-// clampScopePicker keeps the selection valid after records arrive or a toggle
-// changes the option list.
-func (m *Model) clampScopePicker() {
-	if !m.form.scopeOpen {
-		return
-	}
-	total := m.scopeTotal()
-	m.form.scopeIndex = clamp(m.form.scopeIndex, 0, max(0, total-1))
-	m.ensureScopeVisible()
+	m.scopeOffset = clamp(m.scopeOffset, 0, max(0, total-rows))
 }
 
 // scopeLayout resolves the current filter, scroll offset, and row budget. The
 // sheet spans the form's content width; the flat picker uses the full card.
-func (m Model) scopeLayout(width, height int, indent string) pickerLayout {
-	options := m.filteredScopes()
-	_, hasAdd := m.scopeAddQuery()
+func (m *Model) scopeLayout(width, height int, indent string) pickerLayout {
+	options := m.FilteredScopes()
+	_, hasAdd := m.ScopeAddQuery()
 	total := len(options)
 	if hasAdd {
 		total++
@@ -254,7 +243,7 @@ func (m Model) scopeLayout(width, height int, indent string) pickerLayout {
 		width:  width,
 		indent: indent,
 		rows:   rows,
-		start:  clamp(m.form.scopeOffset, 0, max(0, total-rows)),
+		start:  clamp(m.scopeOffset, 0, max(0, total-rows)),
 		total:  total,
 		status: m.scopePickerStatus(total, rows),
 	}
@@ -262,40 +251,40 @@ func (m Model) scopeLayout(width, height int, indent string) pickerLayout {
 
 // scopePickerStatus reports the position, the catalog load, or its failure in
 // the picker's right label.
-func (m Model) scopePickerStatus(total, rows int) string {
+func (m *Model) scopePickerStatus(total, rows int) string {
 	switch {
-	case m.recordsLoading:
+	case m.catalog.Loading:
 		return "loading"
-	case m.recordsErr != nil && !m.recordsLoaded:
+	case m.catalog.Err != nil && !m.catalog.Loaded:
 		return "! catalog"
 	default:
-		return pickerStatus(m.form.scopeIndex, total, rows)
+		return pickerStatus(m.scopeIndex, total, rows)
 	}
 }
 
-// scopePickerLines renders the searchable scope picker as a nested sheet or
-// the flat inset the 60x12 floor needs.
-func (m Model) scopePickerLines(width, height int) []string {
+// ScopePickerLines renders the searchable scope picker as a nested sheet or the
+// flat inset the 60x12 floor needs.
+func (m *Model) ScopePickerLines(width, height int) []string {
 	winWidth, indent := width, ""
 	if height >= 16 {
 		winWidth = max(1, width-4)
 	} else {
-		indent = strings.Repeat(" ", labelWidth+2)
+		indent = strings.Repeat(" ", render.LabelWidth+2)
 	}
 	win := m.scopeLayout(winWidth, height, indent)
-	return m.pickerSheet(width, height, "SCOPES", m.form.scopeQuery, win, m.form.scopeIndex, m.scopeEntries(win))
+	return m.pickerSheet(width, height, "SCOPES", m.scopeQuery, win, m.scopeIndex, m.scopeEntries(win))
 }
 
 // scopeEntries renders the visible option rows: known scopes with their check
 // marks, the empty hint, and the typed-scope add row.
-func (m Model) scopeEntries(win pickerLayout) []string {
+func (m *Model) scopeEntries(win pickerLayout) []string {
 	total := win.total
 	if total == 0 {
 		return []string{win.indent + m.styles.Muted.Render("no known scopes; type to add one")}
 	}
 
-	options := m.filteredScopes()
-	addQuery, _ := m.scopeAddQuery()
+	options := m.FilteredScopes()
+	addQuery, _ := m.ScopeAddQuery()
 	end := min(total, win.start+win.rows)
 	lines := make([]string, 0, win.rows)
 	for i := win.start; i < end; i++ {
@@ -308,10 +297,10 @@ func (m Model) scopeEntries(win pickerLayout) []string {
 			text = win.indent + mark + " " + options[i]
 		}
 		base := lipgloss.NewStyle()
-		if i == m.form.scopeIndex {
+		if i == m.scopeIndex {
 			base = m.styles.SelectedRow
 		}
-		lines = append(lines, renderSpans(win.width, base, span{text: text}))
+		lines = append(lines, render.Spans(win.width, base, render.Span{Text: text}))
 	}
 	return lines
 }

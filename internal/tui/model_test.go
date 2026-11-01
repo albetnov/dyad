@@ -39,22 +39,22 @@ func TestLoadBuildsTree(t *testing.T) {
 
 	wantDepths := []int{0, 0, 1, 1, 0}
 	wantChildren := []bool{false, true, false, false, false}
-	if len(m.rows) != len(wantDepths) {
-		t.Fatalf("rows = %d, want %d", len(m.rows), len(wantDepths))
+	if len(m.tree.Rows()) != len(wantDepths) {
+		t.Fatalf("rows = %d, want %d", len(m.tree.Rows()), len(wantDepths))
 	}
 	for i := range wantDepths {
-		if m.rows[i].Depth != wantDepths[i] {
-			t.Fatalf("row %d depth = %d, want %d", i, m.rows[i].Depth, wantDepths[i])
+		if m.tree.Rows()[i].Depth != wantDepths[i] {
+			t.Fatalf("row %d depth = %d, want %d", i, m.tree.Rows()[i].Depth, wantDepths[i])
 		}
-		if m.rows[i].HasChildren != wantChildren[i] {
-			t.Fatalf("row %d hasChildren = %v, want %v", i, m.rows[i].HasChildren, wantChildren[i])
+		if m.tree.Rows()[i].HasChildren != wantChildren[i] {
+			t.Fatalf("row %d hasChildren = %v, want %v", i, m.tree.Rows()[i].HasChildren, wantChildren[i])
 		}
-		if want := core.TaskID(i + 1); m.rows[i].Task.ID != want {
-			t.Fatalf("row %d ID = %s, want %s", i, m.rows[i].Task.ID, want)
+		if want := core.TaskID(i + 1); m.tree.Rows()[i].Task.ID != want {
+			t.Fatalf("row %d ID = %s, want %s", i, m.tree.Rows()[i].Task.ID, want)
 		}
 	}
-	if m.selected != 0 || m.selectedID != 1 {
-		t.Fatalf("selection = (%d, %s), want (0, TSK-1)", m.selected, m.selectedID)
+	if m.tree.SelectedIndex() != 0 || m.tree.SelectedID() != 1 {
+		t.Fatalf("selection = (%d, %s), want (0, TSK-1)", m.tree.SelectedIndex(), m.tree.SelectedID())
 	}
 
 	msg, ok := runCmd(t, cmd).(detailMsg)
@@ -73,16 +73,16 @@ func TestMoveSelectionLoadsDetail(t *testing.T) {
 	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
 
 	m, cmd := send(t, m, keyPress('j'))
-	if m.selectedID != 2 {
-		t.Fatalf("selectedID = %s, want TSK-2", m.selectedID)
+	if m.tree.SelectedID() != 2 {
+		t.Fatalf("selectedID = %s, want TSK-2", m.tree.SelectedID())
 	}
 	if msg := runCmd(t, cmd).(detailMsg); msg.taskID != 2 {
 		t.Fatalf("detail taskID = %s, want TSK-2", msg.taskID)
 	}
 
 	m, cmd = send(t, m, keyPress('k'))
-	if m.selectedID != 1 {
-		t.Fatalf("selectedID = %s, want TSK-1", m.selectedID)
+	if m.tree.SelectedID() != 1 {
+		t.Fatalf("selectedID = %s, want TSK-1", m.tree.SelectedID())
 	}
 	if msg := runCmd(t, cmd).(detailMsg); msg.taskID != 1 {
 		t.Fatalf("detail taskID = %s, want TSK-1", msg.taskID)
@@ -94,30 +94,30 @@ func TestCollapseAndExpand(t *testing.T) {
 	m, _ = send(t, m, keyPress('j'))
 
 	m, _ = send(t, m, keyPress('h'))
-	if len(m.rows) != 3 {
-		t.Fatalf("rows after collapse = %d, want 3", len(m.rows))
+	if len(m.tree.Rows()) != 3 {
+		t.Fatalf("rows after collapse = %d, want 3", len(m.tree.Rows()))
 	}
-	if m.selectedID != 2 {
-		t.Fatalf("selectedID after collapse = %s, want TSK-2", m.selectedID)
+	if m.tree.SelectedID() != 2 {
+		t.Fatalf("selectedID after collapse = %s, want TSK-2", m.tree.SelectedID())
 	}
-	for _, r := range m.rows {
+	for _, r := range m.tree.Rows() {
 		if r.Task.ID == 3 || r.Task.ID == 4 {
 			t.Fatalf("collapsed tree still shows %s", r.Task.ID)
 		}
 	}
 
 	m, _ = send(t, m, keyPress('l'))
-	if len(m.rows) != 5 {
-		t.Fatalf("rows after expand = %d, want 5", len(m.rows))
+	if len(m.tree.Rows()) != 5 {
+		t.Fatalf("rows after expand = %d, want 5", len(m.tree.Rows()))
 	}
 
 	m, _ = send(t, m, specialKey(tea.KeyEnter))
-	if len(m.rows) != 3 {
-		t.Fatalf("rows after enter collapse = %d, want 3", len(m.rows))
+	if len(m.tree.Rows()) != 3 {
+		t.Fatalf("rows after enter collapse = %d, want 3", len(m.tree.Rows()))
 	}
 	m, _ = send(t, m, specialKey(tea.KeyEnter))
-	if len(m.rows) != 5 {
-		t.Fatalf("rows after enter expand = %d, want 5", len(m.rows))
+	if len(m.tree.Rows()) != 5 {
+		t.Fatalf("rows after enter expand = %d, want 5", len(m.tree.Rows()))
 	}
 }
 
@@ -125,21 +125,21 @@ func TestFoldMovesToParentAndUnfoldToChild(t *testing.T) {
 	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
 	m, _ = send(t, m, keyPress('j'))
 	m, _ = send(t, m, keyPress('j'))
-	if m.selectedID != 3 {
-		t.Fatalf("selectedID = %s, want TSK-3", m.selectedID)
+	if m.tree.SelectedID() != 3 {
+		t.Fatalf("selectedID = %s, want TSK-3", m.tree.SelectedID())
 	}
 
 	m, _ = send(t, m, keyPress('h'))
-	if m.selectedID != 2 {
-		t.Fatalf("selectedID after fold = %s, want TSK-2", m.selectedID)
+	if m.tree.SelectedID() != 2 {
+		t.Fatalf("selectedID after fold = %s, want TSK-2", m.tree.SelectedID())
 	}
-	if len(m.rows) != 5 {
-		t.Fatalf("folding a leaf changed the rows to %d, want 5", len(m.rows))
+	if len(m.tree.Rows()) != 5 {
+		t.Fatalf("folding a leaf changed the rows to %d, want 5", len(m.tree.Rows()))
 	}
 
 	m, _ = send(t, m, keyPress('l'))
-	if m.selectedID != 3 {
-		t.Fatalf("selectedID after unfold = %s, want TSK-3", m.selectedID)
+	if m.tree.SelectedID() != 3 {
+		t.Fatalf("selectedID after unfold = %s, want TSK-3", m.tree.SelectedID())
 	}
 }
 
@@ -147,8 +147,8 @@ func TestSelectionSurvivesRefresh(t *testing.T) {
 	m, loader := sizedLoaded(t, baseOptions(), 80, 24)
 	m, _ = send(t, m, keyPress('j'))
 	m, _ = send(t, m, keyPress('j'))
-	if m.selectedID != 3 {
-		t.Fatalf("selectedID = %s, want TSK-3", m.selectedID)
+	if m.tree.SelectedID() != 3 {
+		t.Fatalf("selectedID = %s, want TSK-3", m.tree.SelectedID())
 	}
 
 	kept := make([]task.Task, 0, len(loader.tasks))
@@ -158,8 +158,8 @@ func TestSelectionSurvivesRefresh(t *testing.T) {
 		}
 	}
 	m, _ = send(t, m, loadedMsg{project: loader.project, tasks: kept})
-	if m.selectedID != 4 {
-		t.Fatalf("selectedID after refresh = %s, want TSK-4", m.selectedID)
+	if m.tree.SelectedID() != 4 {
+		t.Fatalf("selectedID after refresh = %s, want TSK-4", m.tree.SelectedID())
 	}
 }
 
@@ -263,24 +263,24 @@ func TestInspectorScroll(t *testing.T) {
 	m, _ := sizedLoaded(t, baseOptions(), 80, 14)
 	m, _ = send(t, m, keyPress('j'))
 	m, _ = send(t, m, detailMsg{taskID: 2, detail: fixtureDetail()[2]})
-	wantMax := m.maxInspectorOffset()
+	wantMax := m.inspect.MaxOffset()
 	if wantMax <= 0 {
 		t.Fatalf("maxInspectorOffset() = %d, want the card to overflow", wantMax)
 	}
 
 	m, _ = send(t, m, specialKey(tea.KeyTab))
 	m, _ = send(t, m, keyPress('j'))
-	if m.inspectorOffset != 1 {
-		t.Fatalf("inspectorOffset after j = %d, want 1", m.inspectorOffset)
+	if m.inspect.Offset() != 1 {
+		t.Fatalf("inspectorOffset after j = %d, want 1", m.inspect.Offset())
 	}
 
 	m, _ = send(t, m, keyPress('G'))
-	if m.inspectorOffset != wantMax {
-		t.Fatalf("inspectorOffset after G = %d, want %d", m.inspectorOffset, wantMax)
+	if m.inspect.Offset() != wantMax {
+		t.Fatalf("inspectorOffset after G = %d, want %d", m.inspect.Offset(), wantMax)
 	}
 	m, _ = send(t, m, keyPress('g'))
-	if m.inspectorOffset != 0 {
-		t.Fatalf("inspectorOffset after g = %d, want 0", m.inspectorOffset)
+	if m.inspect.Offset() != 0 {
+		t.Fatalf("inspectorOffset after g = %d, want 0", m.inspect.Offset())
 	}
 }
 
@@ -302,11 +302,11 @@ func TestStaleDetailIgnored(t *testing.T) {
 	m, _ = send(t, m, detailMsg{taskID: 2, detail: fresh})
 
 	m, _ = send(t, m, detailMsg{taskID: 1, detail: bundle.Bundle{Task: task.Task{ID: 1, Title: "stale"}}})
-	if m.detail.Task.ID != 2 {
-		t.Fatalf("detail task = %s, want TSK-2", m.detail.Task.ID)
+	if m.inspect.Detail().Task.ID != 2 {
+		t.Fatalf("detail task = %s, want TSK-2", m.inspect.Detail().Task.ID)
 	}
-	if m.detail.Task.Title != "OAuth middleware" {
-		t.Fatalf("detail title = %q, want OAuth middleware", m.detail.Task.Title)
+	if m.inspect.Detail().Task.Title != "OAuth middleware" {
+		t.Fatalf("detail title = %q, want OAuth middleware", m.inspect.Detail().Task.Title)
 	}
 }
 
@@ -378,27 +378,27 @@ func TestScrollEasesWithMotion(t *testing.T) {
 	m, _ := sizedLoaded(t, options, 80, 14)
 	m, _ = send(t, m, keyPress('j'))
 	m, _ = send(t, m, detailMsg{taskID: 2, detail: fixtureDetail()[2]})
-	wantMax := m.maxInspectorOffset()
+	wantMax := m.inspect.MaxOffset()
 	m, _ = send(t, m, specialKey(tea.KeyTab))
 
 	m, cmd := send(t, m, keyPress('G'))
-	if m.scrollTarget != wantMax {
-		t.Fatalf("scrollTarget = %d, want %d", m.scrollTarget, wantMax)
+	if m.inspect.Target() != wantMax {
+		t.Fatalf("scrollTarget = %d, want %d", m.inspect.Target(), wantMax)
 	}
-	if m.inspectorOffset != 0 {
-		t.Fatalf("inspectorOffset = %d, want 0 before easing", m.inspectorOffset)
+	if m.inspect.Offset() != 0 {
+		t.Fatalf("inspectorOffset = %d, want 0 before easing", m.inspect.Offset())
 	}
 	if cmd == nil {
 		t.Fatal("G returned no tick command with motion enabled")
 	}
 
-	for tickCount := 0; m.inspectorOffset != wantMax; tickCount++ {
+	for tickCount := 0; m.inspect.Offset() != wantMax; tickCount++ {
 		if tickCount > 100 {
-			t.Fatalf("easing stalled at %d, want %d", m.inspectorOffset, wantMax)
+			t.Fatalf("easing stalled at %d, want %d", m.inspect.Offset(), wantMax)
 		}
 		m, cmd = send(t, m, tickMsg{})
-		if m.inspectorOffset != wantMax && cmd == nil {
-			t.Fatalf("easing stopped early at %d, want %d", m.inspectorOffset, wantMax)
+		if m.inspect.Offset() != wantMax && cmd == nil {
+			t.Fatalf("easing stopped early at %d, want %d", m.inspect.Offset(), wantMax)
 		}
 	}
 	if cmd := m.startTicks(); cmd != nil {
@@ -410,12 +410,12 @@ func TestScrollJumpsWithoutMotion(t *testing.T) {
 	m, _ := sizedLoaded(t, baseOptions(), 80, 14)
 	m, _ = send(t, m, keyPress('j'))
 	m, _ = send(t, m, detailMsg{taskID: 2, detail: fixtureDetail()[2]})
-	wantMax := m.maxInspectorOffset()
+	wantMax := m.inspect.MaxOffset()
 	m, _ = send(t, m, specialKey(tea.KeyTab))
 
 	m, cmd := send(t, m, keyPress('G'))
-	if m.inspectorOffset != wantMax {
-		t.Fatalf("inspectorOffset = %d, want %d", m.inspectorOffset, wantMax)
+	if m.inspect.Offset() != wantMax {
+		t.Fatalf("inspectorOffset = %d, want %d", m.inspect.Offset(), wantMax)
 	}
 	if cmd != nil {
 		t.Fatal("G returned a tick command without motion")
@@ -489,7 +489,7 @@ func TestRailWidthSteps(t *testing.T) {
 	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
 	unclaimed, _ := sizedLoaded(t, baseOptions(), 120, 30)
 	unclaimed.tasks = []task.Task{{ID: 1, ProjectID: 1, Title: "Unclaimed", Status: task.StatusUnassigned}}
-	unclaimed.rows = flattenTasks(unclaimed.tasks, unclaimed.collapsed)
+	unclaimed.tree.SetTasks(unclaimed.tasks)
 	if got := unclaimed.railWidth(); got != 0 {
 		t.Fatalf("railWidth() = %d, want 0 when no record carries a claim", got)
 	}
@@ -523,8 +523,9 @@ func TestRailKeepsYoungClaimsVisible(t *testing.T) {
 		ClaimedAt: &baseTime, CreatedAt: baseTime, UpdatedAt: baseTime,
 	}}
 	loader := &fakeLoader{project: fixtureProject(), tasks: tasks}
-	m := New(context.Background(), Backend{Loader: loader}, baseOptions())
-	m.now = func() time.Time { return baseTime }
+	options := baseOptions()
+	options.Now = func() time.Time { return baseTime }
+	m := New(context.Background(), Backend{Loader: loader}, options)
 	m, _ = send(t, m, tea.WindowSizeMsg{Width: 120, Height: 24})
 	m, _ = send(t, m, loadedMsg{project: fixtureProject(), tasks: tasks})
 

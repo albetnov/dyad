@@ -1,4 +1,4 @@
-package tui
+package tree
 
 import (
 	"cmp"
@@ -8,17 +8,10 @@ import (
 	"github.com/albetnov/dyad/internal/task"
 )
 
-// row is one visible line in the task tree.
-type row struct {
-	Task        task.Task
-	Depth       int
-	HasChildren bool
-}
-
-// flattenTasks returns the visible rows of the task tree in depth-first order.
-// Roots are tasks without a parent, and tasks whose parent is absent from
-// tasks are treated as roots so no task is ever dropped.
-func flattenTasks(tasks []task.Task, collapsed map[core.TaskID]bool) []row {
+// flatten returns the visible rows of the task tree in depth-first order. Roots
+// are tasks without a parent, and tasks whose parent is absent from tasks are
+// treated as roots so no task is ever dropped.
+func flatten(tasks []task.Task, collapsed map[core.TaskID]bool) []Row {
 	known := make(map[core.TaskID]bool, len(tasks))
 	for _, t := range tasks {
 		known[t.ID] = true
@@ -40,11 +33,11 @@ func flattenTasks(tasks []task.Task, collapsed map[core.TaskID]bool) []row {
 		slices.SortFunc(children[id], byID)
 	}
 
-	rows := make([]row, 0, len(tasks))
+	rows := make([]Row, 0, len(tasks))
 	var walk func(t task.Task, depth int)
 	walk = func(t task.Task, depth int) {
 		kids := children[t.ID]
-		rows = append(rows, row{Task: t, Depth: depth, HasChildren: len(kids) > 0})
+		rows = append(rows, Row{Task: t, Depth: depth, HasChildren: len(kids) > 0})
 		if collapsed[t.ID] {
 			return
 		}
@@ -61,7 +54,7 @@ func flattenTasks(tasks []task.Task, collapsed map[core.TaskID]bool) []row {
 // selectRow returns the index of the row with the given task ID. When the task
 // is absent it falls back to fallback, clamped into range. It returns -1 for an
 // empty row slice.
-func selectRow(rows []row, id core.TaskID, fallback int) int {
+func selectRow(rows []Row, id core.TaskID, fallback int) int {
 	if len(rows) == 0 {
 		return -1
 	}

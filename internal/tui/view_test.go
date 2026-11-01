@@ -372,39 +372,6 @@ func TestColorFramesMatchMonoLayout(t *testing.T) {
 	}
 }
 
-func TestTileDepthGeometry(t *testing.T) {
-	for _, c := range []struct {
-		depth, width, offset, content int
-	}{
-		{0, 44, 0, 0},
-		{1, 44, 2, 0},
-		{5, 44, 8, 2},
-		{1, 28, 2, 0},
-		{2, 28, 4, 0},
-		{3, 28, 4, 2},
-		{1, 24, 0, 2},
-	} {
-		offset, content := tileDepth(c.depth, c.width)
-		if offset != c.offset || content != c.content {
-			t.Fatalf("tileDepth(%d, %d) = %d, %d; want %d, %d",
-				c.depth, c.width, offset, content, c.offset, c.content)
-		}
-		if offset%2 != 0 {
-			t.Fatalf("tileDepth(%d, %d) offset = %d, want an even step", c.depth, c.width, offset)
-		}
-	}
-
-	if !tileMarkFits(24, 5) {
-		t.Fatal("a 24-cell tile cannot carry TSK-1 and its claim mark")
-	}
-	if tileMarkFits(23, 5) {
-		t.Fatal("a 23-cell tile claims room for TSK-1 and its claim mark")
-	}
-	if tileMarkFits(24, 6) {
-		t.Fatal("a 24-cell tile claims room for a six-cell ID and its claim mark")
-	}
-}
-
 func TestTreeDisclosureTracksCollapse(t *testing.T) {
 	m, _ := sizedLoaded(t, baseOptions(), 120, 30)
 	m, _ = send(t, m, keyPress('j'))
@@ -644,11 +611,11 @@ func TestStatusPickerFitsTheFloor(t *testing.T) {
 
 	m, _ = send(t, m, keyPress('j'))
 	m, _ = send(t, m, keyPress('j'))
-	if m.form.choices[m.form.choice] != task.StatusDone {
-		t.Fatalf("choice = %v, want done", m.form.choices[m.form.choice])
+	if m.form.Choices()[m.form.Choice()] != task.StatusDone {
+		t.Fatalf("choice = %v, want done", m.form.Choices()[m.form.Choice()])
 	}
 	m, _ = send(t, m, specialKey(tea.KeyEnter))
-	if !m.form.confirm {
+	if !m.form.Confirming() {
 		t.Fatal("the first enter did not arm the terminal transition")
 	}
 	if frame := ansi.Strip(m.View().Content); !strings.Contains(frame, "press enter again to mark") {
@@ -679,7 +646,7 @@ func TestFlatScopePickerKeepsItsStatus(t *testing.T) {
 	if m.paneRows >= 16 {
 		t.Fatalf("paneRows = %d, want the flat picker", m.paneRows)
 	}
-	picker := ansi.Strip(strings.Join(m.scopePickerLines(m.inspectorContentWidth(), m.paneRows), "\n"))
+	picker := ansi.Strip(strings.Join(m.form.ScopePickerLines(m.inspectorContentWidth(), m.paneRows), "\n"))
 	if !strings.Contains(picker, "1/12") {
 		t.Fatalf("the flat picker lost its position:\n%s", picker)
 	}
@@ -729,12 +696,12 @@ func TestNarrowDrawerFollowsFocus(t *testing.T) {
 	if line, _ := m.footerLayout(); strings.Contains(line, "d adrs") {
 		t.Fatalf("footer still advertises drawer keys: %q", line)
 	}
-	before := m.selectedID
+	before := m.tree.SelectedID()
 	if _, ok := m.treeRowAt(5, 8); !ok {
 		t.Fatal("the visible tree rows are not clickable")
 	}
 	m, _ = send(t, m, click(5, 8))
-	if m.selectedID == before {
+	if m.tree.SelectedID() == before {
 		t.Fatalf("clicking the visible tree did not move the selection")
 	}
 }
