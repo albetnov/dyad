@@ -3,17 +3,20 @@ package tui
 import (
 	"context"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/albetnov/dyad/internal/attachment"
 	"github.com/albetnov/dyad/internal/bundle"
 	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/decision"
 	"github.com/albetnov/dyad/internal/project"
 	"github.com/albetnov/dyad/internal/question"
+	"github.com/albetnov/dyad/internal/search"
 	"github.com/albetnov/dyad/internal/task"
 	"github.com/albetnov/dyad/internal/tui/editor"
 )
@@ -30,13 +33,16 @@ func fixedNow() time.Time {
 type fakeLoader struct {
 	mu sync.Mutex
 
-	project   project.Project
-	tasks     []task.Task
-	details   map[core.TaskID]bundle.Bundle
-	decisions []decision.Decision
-	questions []question.Question
-	loadErr   error
-	detailErr error
+	project       project.Project
+	tasks         []task.Task
+	details       map[core.TaskID]bundle.Bundle
+	decisions     []decision.Decision
+	questions     []question.Question
+	searchResults []search.Result
+	searchErr     error
+	searches      []string
+	loadErr       error
+	detailErr     error
 
 	added         []task.AddInput
 	infoUpdates   []task.UpdateInfoInput
@@ -79,6 +85,29 @@ func (f *fakeLoader) Questions(context.Context) ([]question.Question, error) {
 	defer f.mu.Unlock()
 
 	return f.questions, nil
+}
+
+func (f *fakeLoader) Search(_ context.Context, query string, limit int) ([]search.Result, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.searches = append(f.searches, query)
+	if f.searchErr != nil {
+		return nil, f.searchErr
+	}
+	needle := strings.ToLower(strings.TrimSpace(query))
+	results := make([]search.Result, 0, len(f.searchResults))
+	for _, result := range f.searchResults {
+		haystack := strings.ToLower(result.ID + " " + result.Title + " " + result.Snippet + " " + result.ProjectName)
+		if needle != "" && !strings.Contains(haystack, needle) {
+			continue
+		}
+		results = append(results, result)
+		if limit > 0 && len(results) >= limit {
+			break
+		}
+	}
+	return results, nil
 }
 
 func (f *fakeLoader) AddTask(_ context.Context, input task.AddInput) (task.Task, error) {
@@ -276,26 +305,92 @@ func fixtureQuestions() []question.Question {
 	}
 }
 
+func fixtureAttachments() []attachment.Attachment {
+	return []attachment.Attachment{
+		{
+			ID:        1,
+			ProjectID: 1,
+			TaskID:    2,
+			Filename:  "oauth.md",
+			Path:      "/home/dev/.config/dyad/attachments/proj_1/ab12-oauth.md",
+			MediaType: "text/markdown",
+			Size:      2048,
+			Caption:   "OAuth flow and refresh-token notes",
+			CreatedAt: baseTime,
+		},
+		{
+			ID:        2,
+			ProjectID: 1,
+			TaskID:    2,
+			Filename:  "dashboard.png",
+			Path:      "/home/dev/.config/dyad/attachments/proj_1/cd34-dashboard.png",
+			MediaType: "image/png",
+			Size:      48213,
+			Caption:   "Dashboard mock",
+			CreatedAt: baseTime,
+		},
+	}
+}
+
+func fixtureSearchResults() []search.Result {
+	return []search.Result{
+		{
+			Kind:        search.KindTask,
+			ID:          "TSK-2",
+			ProjectID:   1,
+			ProjectName: "maneku",
+			Title:       "OAuth middleware",
+			Snippet:     "[OAuth] middleware rotates refresh tokens in the gateway.",
+		},
+		{
+			Kind:        search.KindAttachment,
+			ID:          "ATT-1",
+			ProjectID:   1,
+			ProjectName: "maneku",
+			Title:       "oauth.md",
+			Snippet:     "# [OAuth] discovery\nRefresh tokens rotate.",
+		},
+		{
+			Kind:        search.KindTask,
+			ID:          "TSK-12",
+			ProjectID:   2,
+			ProjectName: "atlas",
+			Title:       "OAuth callback",
+			Snippet:     "[OAuth] callback handler lives in the atlas gateway.",
+		},
+		{
+			Kind:        search.KindDecision,
+			ID:          "DEC-3",
+			ProjectID:   1,
+			ProjectName: "maneku",
+			Title:       "Defer refresh token rotation",
+			Snippet:     "Refresh tokens [rotate] in v1.1.",
+		},
+	}
+}
+
 func fixtureDetail() map[core.TaskID]bundle.Bundle {
 	tasks := fixtureTasks()
 	decisions := fixtureDecisions()
 	questions := fixtureQuestions()
 	return map[core.TaskID]bundle.Bundle{
 		2: {
-			Task:      tasks[1],
-			Decisions: []decision.Decision{decisions[0], decisions[2]},
-			Questions: questions,
+			Task:        tasks[1],
+			Decisions:   []decision.Decision{decisions[0], decisions[2]},
+			Questions:   questions,
+			Attachments: fixtureAttachments(),
 		},
 	}
 }
 
 func newFakeLoader() *fakeLoader {
 	return &fakeLoader{
-		project:   fixtureProject(),
-		tasks:     fixtureTasks(),
-		details:   fixtureDetail(),
-		decisions: fixtureDecisions(),
-		questions: fixtureQuestions(),
+		project:       fixtureProject(),
+		tasks:         fixtureTasks(),
+		details:       fixtureDetail(),
+		decisions:     fixtureDecisions(),
+		questions:     fixtureQuestions(),
+		searchResults: fixtureSearchResults(),
 	}
 }
 

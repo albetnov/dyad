@@ -130,6 +130,13 @@ func (m Model) footerRendered() string {
 // narrow widths.
 func (m Model) footerHints() []hint {
 	switch {
+	case m.finder.IsOpen():
+		return []hint{
+			{keys: "type", desc: "find"},
+			{keys: "↑/↓", desc: "move"},
+			{keys: "enter", desc: "open task"},
+			{keys: "esc", desc: "close"},
+		}
 	case m.tree.Editing():
 		return []hint{
 			{keys: "enter", desc: "apply"},
@@ -209,6 +216,7 @@ func (m Model) footerHints() []hint {
 			{keys: "q", desc: "quit", action: actionQuit},
 			{keys: "tab", desc: paneLabel, action: actionPane},
 			{keys: "j/k", desc: "scroll"},
+			{keys: "f", desc: "files"},
 			{keys: "r", desc: "refresh", action: actionRefresh},
 		}
 	}
@@ -219,6 +227,8 @@ func (m Model) footerHints() []hint {
 		{keys: "e", desc: "edit"},
 		{keys: "s", desc: "status"},
 		{keys: "c", desc: "claim"},
+		{keys: "f", desc: "files"},
+		{keys: "ctrl+f", desc: "find"},
 		{keys: "/", desc: "search"},
 		{keys: "d", desc: "adrs"},
 		{keys: "Q", desc: "asks"},
@@ -279,6 +289,7 @@ func (m *Model) openNewForm() tea.Cmd {
 	if !m.loaded || !m.project.ID.Valid() {
 		return nil
 	}
+	m.finder.Close()
 	m.inspect.SetActionError("")
 	m.closeDrawer()
 	m.form.OpenNew()
@@ -293,6 +304,7 @@ func (m *Model) openEditForm() tea.Cmd {
 	if !ok {
 		return nil
 	}
+	m.finder.Close()
 	m.inspect.SetActionError("")
 	m.closeDrawer()
 	m.form.OpenEdit(selected)
@@ -309,6 +321,7 @@ func (m *Model) openStatusForm() tea.Cmd {
 	if !ok {
 		return nil
 	}
+	m.finder.Close()
 	if err := m.form.OpenStatus(selected); err != nil {
 		m.inspect.SetActionError(err.Error())
 		return nil
@@ -332,6 +345,7 @@ func (m *Model) claimCmd() tea.Cmd {
 		return nil
 	}
 	m.inspect.SetActionError("")
+	m.finder.Close()
 	m.closeDrawer()
 	mutator, ctx, agent := m.editor, m.ctx, m.options.Agent
 	created := selected.ID

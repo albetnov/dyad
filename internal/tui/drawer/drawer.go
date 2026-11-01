@@ -6,6 +6,8 @@ import (
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/albetnov/dyad/internal/attachment"
+	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/decision"
 	"github.com/albetnov/dyad/internal/question"
 	"github.com/albetnov/dyad/internal/tui/keys"
@@ -22,6 +24,8 @@ const (
 	KindDecisions
 	// KindQuestions lists the project's open questions.
 	KindQuestions
+	// KindAttachments lists the selected task's stored files.
+	KindAttachments
 )
 
 // Model is the drawer component: it owns the open kind, the record snapshot it
@@ -30,9 +34,11 @@ type Model struct {
 	styles theme.Styles
 	keys   keys.Map
 
-	kind      Kind
-	decisions []decision.Decision
-	questions []question.Question
+	kind           Kind
+	decisions      []decision.Decision
+	questions      []question.Question
+	attachments    []attachment.Attachment
+	attachmentTask core.TaskID
 
 	index  int
 	offset int
@@ -82,6 +88,10 @@ func (m *Model) Toggle(kind Kind) bool {
 	m.detail = 0
 	m.err = nil
 	m.loading = false
+	if kind != KindAttachments {
+		m.attachments = nil
+		m.attachmentTask = 0
+	}
 	return true
 }
 
@@ -117,6 +127,35 @@ func (m *Model) SetRecords(decisions []decision.Decision, questions []question.Q
 	m.ensureVisible()
 }
 
+// SetAttachments replaces the file list for a selected task.
+func (m *Model) SetAttachments(taskID core.TaskID, attachments []attachment.Attachment) {
+	m.attachmentTask = taskID
+	m.attachments = attachments
+	m.loading = false
+	m.err = nil
+	m.loaded = true
+	m.detail = 0
+	m.index = clamp(m.index, 0, max(0, m.Len()-1))
+	m.ensureVisible()
+}
+
+// SetAttachmentsLoading marks a task's files as waiting for its bundle.
+func (m *Model) SetAttachmentsLoading(taskID core.TaskID) {
+	m.attachmentTask = taskID
+	m.attachments = nil
+	m.loading = true
+	m.loaded = false
+	m.err = nil
+	m.index = 0
+	m.offset = 0
+	m.detail = 0
+}
+
+// AttachmentTask is the task whose files the drawer lists, or zero.
+func (m *Model) AttachmentTask() core.TaskID {
+	return m.attachmentTask
+}
+
 // SetLoading marks the list as waiting for the catalog.
 func (m *Model) SetLoading() {
 	m.loading = true
@@ -141,6 +180,8 @@ func (m *Model) Len() int {
 		return len(m.decisions)
 	case KindQuestions:
 		return len(m.questions)
+	case KindAttachments:
+		return len(m.attachments)
 	default:
 		return 0
 	}

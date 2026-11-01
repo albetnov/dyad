@@ -24,7 +24,7 @@ Traditional project management tools (Jira, Linear, Trello) were built for human
 
 ### 🖥️ 1. Terminal Flight Deck (TUI)
 
-Vim-keybinding navigable interface (`h`/`j`/`k`/`l`) to review the task tree and inspect a task's status, claim metadata, path scopes, acceptance criteria, accepted decisions, and open questions directly in your terminal. Create and edit tasks in a form, transition and claim them from the inspector, open decision and question drawers, and filter the tree as you type.
+Vim-keybinding navigable interface (`h`/`j`/`k`/`l`) to review the task tree and inspect a task's status, claim metadata, path scopes, acceptance criteria, attachments, accepted decisions, and open questions directly in your terminal. Create and edit tasks in a form, transition and claim them from the inspector, open decision, question, and attachment drawers, filter the tree as you type, and find context across every registered project with `Ctrl+F`.
 
 ### 🛡️ 2. Immutable Decision Logs (ADRs)
 
@@ -38,7 +38,11 @@ Park ambiguity safely without breaking flow. Attach **Open Questions** to specif
 
 When an agent delivers 60% of a task due to missing scope or technical constraints, it updates the task's `completion_ratio` and links the authorizing ADR—giving you a clean audit trail instead of silent code omission.
 
-### 📦 5. Passive Release Management & Context Portability
+### 📎 5. Attachments & Cross-Project Search
+
+Copy specs, schemas, and mockups into the central attachment store. Text specs and supplied captions are indexed with SQLite FTS5, so one query finds matching tasks, decisions, questions, and files across every registered repository.
+
+### 📦 6. Passive Release Management & Context Portability
 
 Track development phases and tag tasks against releases (`v1.0.0-beta`) alongside `git_commit` hashes and `git_remote_url` references. Use `dyad export` and `dyad import` to bundle context snapshots into `.dyadpack` archives for seamless sharing.
 
@@ -165,6 +169,26 @@ Open questions can be anchored to a task, path scopes, or both. Resolving a ques
 
 Add `--json` to any task command for machine-readable output. Bulk commands return per-item results and allow partial success; delete processes IDs in input order.
 
+Attach files to a task and search the whole ledger:
+
+```bash
+# Copy a spec into ~/.config/dyad/attachments/ and index its text
+dyad attachment add TSK-1 ./docs/oauth.md
+
+# Index a caption for a visual asset instead
+dyad attachment add TSK-1 ./mockups/dashboard.png --caption "Dashboard mock"
+
+dyad attachment list
+dyad attachment show ATT-1
+
+# Global FTS5 search across every registered project
+dyad search refresh tokens
+dyad search oauth --kind decision --project PROJ-1
+dyad search mock --kind attachment --json
+```
+
+Attachments are never written into the repository. Stored paths live under XDG config, and `dyad://attachment/ATT-n` is the stable URI used in execution bundles.
+
 ### 4. Launch the TUI
 
 ```bash
@@ -187,7 +211,9 @@ The TUI needs a terminal of at least 60x12; below that it shows a "terminal too 
 | `s` | Choose an allowed status transition and an optional summary |
 | `c` | Claim the selected task as the configured self-reported identity |
 | `d` / `Q` | Toggle the decisions or questions drawer |
-| `/` | Filter the tree by task ID or title; `Enter` applies, `Esc` clears |
+| `/` | Filter the current tree by task ID or title; `Enter` applies, `Esc` clears |
+| `Ctrl+F` | Open the cross-project `FIND` card: search tasks, ADRs, questions, and attachments across all registered projects |
+| `f` | Open the `ATTACHMENTS` drawer for the selected task |
 | `r` | Reload the project |
 | `q` / `Ctrl+C` | Quit |
 
@@ -197,6 +223,10 @@ The TUI needs a terminal of at least 60x12; below that it shows a "terminal too 
 | `DYAD_COLOR=always` | Forces color even when `NO_COLOR` is exported; `DYAD_COLOR=never` disables it explicitly |
 | `DYAD_NO_MOUSE=1` | Disables mouse capture |
 | `DYAD_NO_MOTION=1` | Disables the refresh spinner and eased scrolling |
+
+The `FIND` card ranks FTS5 matches across every registered project. Results show the project, record family, ID, title, and the matched snippet; `Enter` opens a task in the current project, while results from other projects stay read-only. `/` remains the project-local tree filter, and `dyad search` exposes the same index to scripts and agents.
+
+The `ATTACHMENTS` drawer lists the selected task's files with their family, ID, filename, media type, size, caption, URI, and stored path. Uploads remain deliberate CLI/MCP actions (`dyad attachment add TSK-n PATH`), and an empty drawer prints that command for the selected task.
 
 Pipe `dyad tui` through a non-terminal and it exits with an error instead of drawing a broken frame.
 
@@ -234,7 +264,7 @@ Navigate to **MCP Settings** and add a new stdio server:
 | MCP Tool | Description & Agent Protocol |
 | --- | --- |
 | `list_tasks` | Lists tasks in the resolved project, optionally filtered by status. |
-| `get_task_execution_bundle` | Returns a prompt-ready task bundle with metadata, context, claim data, parent, direct children, matching accepted ADRs, and open questions. |
+| `get_task_execution_bundle` | Returns a prompt-ready task bundle with metadata, context, claim data, parent, direct children, matching accepted ADRs, open questions, and attachments with their URIs. |
 | `create_task` | Creates an unassigned task with optional parent, path scopes, and acceptance criteria. |
 | `create_tasks` | Creates multiple tasks with optional per-item context and returns one result per item. |
 | `claim_task` | Records self-reported claimant metadata for an `agent_id`. Duplicate claims are allowed and do not block updates. |
@@ -252,6 +282,9 @@ Navigate to **MCP Settings** and add a new stdio server:
 | `list_questions` | Lists questions in the resolved project, optionally filtered by status. |
 | `get_question` | Returns one question record by ID. |
 | `resolve_open_question` | Resolves a question into an accepted ADR and links both records. |
+| `search` | Searches tasks, decisions, questions, and attachments across all registered projects with FTS5; optional `kind`, `project_id`, and `limit`. |
+| `attach_file` | Copies a local file into the central attachment store, links it to a task, and indexes text content or the supplied caption. |
+| `list_attachments` | Lists attachments in the resolved project, optionally limited to one task. |
 
 Bulk tools allow partial success. Inspect each result's `error` field rather than relying on a single tool-level failure.
 

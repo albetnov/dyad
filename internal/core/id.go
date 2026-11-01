@@ -94,6 +94,28 @@ func ParseQuestionID(value string) (QuestionID, error) {
 	return QuestionID(n), nil
 }
 
+// AttachmentID is the typed identifier for a stored attachment.
+type AttachmentID int64
+
+// String returns the human-readable attachment identifier.
+func (id AttachmentID) String() string {
+	return fmt.Sprintf("ATT-%d", int64(id))
+}
+
+// Valid reports whether the identifier is positive.
+func (id AttachmentID) Valid() bool {
+	return id > 0
+}
+
+// ParseAttachmentID parses "ATT-12" or "12".
+func ParseAttachmentID(value string) (AttachmentID, error) {
+	n, err := parsePrefixedID(value, "ATT")
+	if err != nil {
+		return 0, fmt.Errorf("parse attachment id: %w", err)
+	}
+	return AttachmentID(n), nil
+}
+
 func parsePrefixedID(value, prefix string) (int64, error) {
 	value = strings.TrimSpace(value)
 	if value == "" {

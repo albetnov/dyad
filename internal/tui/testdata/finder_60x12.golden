@@ -1,0 +1,12 @@
+[1;7m [m[1;7mDyad[m[1;7m  [m[7mmaneku[m[1;7m  [m[7;2mupdated 2m ago[m[1;7m  [m[1;7m 1 in flight [m[1;7m  [m[1;7m 2 held [m[1;7m  [m[7;2mmono[m
+╔═ [1mFIND[m ═══════════════════════════════════════ 3 results ═╗
+║ [1m> [moauth[7m [m                                                 ║
+║[1;7m▌[m[1;7m TASK [m[1;7;2m  maneku[m[1;7;2m  TSK-2[m[1;7m  OAuth middleware[m[1;7m                 [m ║
+║ [1;7m FILE [m[2m  maneku[m[2m  ATT-1[m  oauth.md                          ║
+║ [1;7m TASK [m[2m  atlas[m[2m  TSK-12[m  OAuth callback                    ║
+║ [2m────────────────────────────────────────────────────────[m ║
+║ [2mPROJECT [m  maneku  PROJ-1                                 ║
+║ [2mMATCH   [m  [OAuth] middleware rotates refresh tokens in   ║
+║           the gateway.                                   ║
+╚══════════════════════════════════════════════════════════╝
+ [1mtype[m [2mfind[m  [1m↑/↓[m [2mmove[m  [1menter[m [2mopen task[m  [1mesc[m [2mclose[m            

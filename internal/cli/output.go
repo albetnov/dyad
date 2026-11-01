@@ -8,11 +8,13 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/albetnov/dyad/internal/attachment"
 	"github.com/albetnov/dyad/internal/bundle"
 	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/decision"
 	"github.com/albetnov/dyad/internal/project"
 	"github.com/albetnov/dyad/internal/question"
+	"github.com/albetnov/dyad/internal/search"
 	"github.com/albetnov/dyad/internal/task"
 )
 
@@ -108,12 +110,13 @@ type bulkTaskOutcome struct {
 }
 
 type executionBundleOutput struct {
-	Task      taskOutput       `json:"task"`
-	Parent    *taskOutput      `json:"parent,omitempty"`
-	Children  []taskOutput     `json:"children"`
-	Decisions []decisionOutput `json:"decisions"`
-	Questions []questionOutput `json:"questions"`
-	Markdown  string           `json:"markdown"`
+	Task        taskOutput         `json:"task"`
+	Parent      *taskOutput        `json:"parent,omitempty"`
+	Children    []taskOutput       `json:"children"`
+	Decisions   []decisionOutput   `json:"decisions"`
+	Questions   []questionOutput   `json:"questions"`
+	Attachments []attachmentOutput `json:"attachments"`
+	Markdown    string             `json:"markdown"`
 }
 
 func writeProject(w io.Writer, p project.Project, asJSON bool) error {
@@ -463,12 +466,18 @@ func writeBundle(w io.Writer, b bundle.Bundle, asJSON bool) error {
 		questions = append(questions, questionToOutput(q))
 	}
 
+	attachments := make([]attachmentOutput, 0, len(b.Attachments))
+	for _, item := range b.Attachments {
+		attachments = append(attachments, attachmentToOutput(item))
+	}
+
 	output := executionBundleOutput{
-		Task:      taskToOutput(b.Task),
-		Children:  children,
-		Decisions: decisions,
-		Questions: questions,
-		Markdown:  b.Markdown(),
+		Task:        taskToOutput(b.Task),
+		Children:    children,
+		Decisions:   decisions,
+		Questions:   questions,
+		Attachments: attachments,
+		Markdown:    b.Markdown(),
 	}
 	if b.Parent != nil {
 		parent := taskToOutput(*b.Parent)
@@ -552,6 +561,127 @@ func claimant(t task.Task) string {
 		return "unknown"
 	}
 	return "unclaimed"
+}
+
+type attachmentOutput struct {
+	ID        string `json:"id"`
+	ProjectID string `json:"project_id"`
+	TaskID    string `json:"task_id"`
+	Filename  string `json:"filename"`
+	Path      string `json:"path"`
+	URI       string `json:"uri"`
+	MediaType string `json:"media_type"`
+	Size      int64  `json:"size"`
+	Caption   string `json:"caption,omitempty"`
+	CreatedAt string `json:"created_at"`
+}
+
+type searchResultOutput struct {
+	Kind        string `json:"kind"`
+	ID          string `json:"id"`
+	ProjectID   string `json:"project_id"`
+	ProjectName string `json:"project_name"`
+	Title       string `json:"title"`
+	Snippet     string `json:"snippet,omitempty"`
+}
+
+func writeAttachment(w io.Writer, a attachment.Attachment, asJSON bool) error {
+	if asJSON {
+		return writeJSON(w, attachmentToOutput(a))
+	}
+
+	if _, err := fmt.Fprintf(w, "%s  %s  %s  %s  %d bytes\n", a.ID, a.TaskID, a.Filename, a.MediaType, a.Size); err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintf(w, "Path: %s\n", a.Path); err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintf(w, "URI: %s\n", a.URI()); err != nil {
+		return err
+	}
+	if a.Caption != "" {
+		if _, err := fmt.Fprintf(w, "Caption: %s\n", a.Caption); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func writeAttachments(w io.Writer, attachments []attachment.Attachment, asJSON bool) error {
+	if asJSON {
+		outputs := make([]attachmentOutput, 0, len(attachments))
+		for _, item := range attachments {
+			outputs = append(outputs, attachmentToOutput(item))
+		}
+		return writeJSON(w, outputs)
+	}
+
+	if len(attachments) == 0 {
+		_, err := fmt.Fprintln(w, "No attachments.")
+		return err
+	}
+
+	writer := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	if _, err := fmt.Fprintln(writer, "ID\tTASK\tMEDIA TYPE\tSIZE\tFILENAME"); err != nil {
+		return err
+	}
+	for _, item := range attachments {
+		if _, err := fmt.Fprintf(writer, "%s\t%s\t%s\t%d\t%s\n",
+			item.ID, item.TaskID, item.MediaType, item.Size, item.Filename); err != nil {
+			return err
+		}
+	}
+	return writer.Flush()
+}
+
+func attachmentToOutput(a attachment.Attachment) attachmentOutput {
+	return attachmentOutput{
+		ID:        a.ID.String(),
+		ProjectID: a.ProjectID.String(),
+		TaskID:    a.TaskID.String(),
+		Filename:  a.Filename,
+		Path:      a.Path,
+		URI:       a.URI(),
+		MediaType: a.MediaType,
+		Size:      a.Size,
+		Caption:   a.Caption,
+		CreatedAt: a.CreatedAt.UTC().Format(time.RFC3339Nano),
+	}
+}
+
+func writeSearchResults(w io.Writer, results []search.Result, asJSON bool) error {
+	if asJSON {
+		outputs := make([]searchResultOutput, 0, len(results))
+		for _, result := range results {
+			outputs = append(outputs, searchResultOutput{
+				Kind:        string(result.Kind),
+				ID:          result.ID,
+				ProjectID:   result.ProjectID.String(),
+				ProjectName: result.ProjectName,
+				Title:       result.Title,
+				Snippet:     result.Snippet,
+			})
+		}
+		return writeJSON(w, outputs)
+	}
+
+	if len(results) == 0 {
+		_, err := fmt.Fprintln(w, "No matches.")
+		return err
+	}
+
+	for _, result := range results {
+		if _, err := fmt.Fprintf(w, "%s  %s  %s  %s\n",
+			result.ProjectName, result.Kind, result.ID, result.Title); err != nil {
+			return err
+		}
+		if result.Snippet != "" {
+			if _, err := fmt.Fprintf(w, "  %s\n", result.Snippet); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func writeJSON(w io.Writer, value any) error {

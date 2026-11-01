@@ -2,15 +2,33 @@
 
 Dyad is a local-first, TUI-first project tracker and operational ledger for humans and AI coding agents.
 
-Product behavior is defined by `agent_native_project_tracker_specification.md`. `README.md` is the public overview. This file is the engineering contract for the repository. Follow it unless a task explicitly overrides it. If the code and this document disagree, fix both in the same change.
+Product behavior is defined by the Dyad ledger: the authoritative technical specification is the attachment on task TSK-38. Read it with `dyad attachment list TSK-38 --json` (or MCP `list_attachments`) and open the stored path; `dyad search "technical specification"` finds it when the task ID is unknown. `README.md` is the public overview. This file is the engineering contract for the repository. Follow it unless a task explicitly overrides it. If the code and this document disagree, fix both in the same change.
 
 ## Self-tracking
 
-This repository is tracked by Dyad itself: the project is registered in the central XDG database and non-trivial work is recorded as Dyad tasks. Prefer the tool over ad-hoc notes.
+This repository is tracked by Dyad itself: the project is registered in the central XDG database and every non-trivial change is a Dyad task. The ledger is the source of truth for work and context. Markdown files are not a substitute for task, decision, or question records.
 
-- Use the MCP server (`dyad mcp`) when your client supports it; it exposes the task tools directly.
-- Otherwise run the binary from source: `go run ./cmd/dyad task list`, `go run ./cmd/dyad task add ...`, and so on.
-- Claim a task before starting it, and update its status as you work. Claim metadata is advisory and never an authorization gate.
+Use the MCP server (`dyad mcp`) when your client supports it; otherwise run `go run ./cmd/dyad ...`. The two surfaces expose the same feature services.
+
+### The agent loop
+
+1. **Orient with search first.** Run `search` (MCP) or `dyad search` before designing anything. Prior accepted decisions and open questions in other tasks and projects are binding context, not suggestions.
+2. **Claim the task.** `claim_task`, or `dyad task claim TSK-n`. Claim metadata is advisory and never an authorization gate.
+3. **Load the bundle.** `get_task_execution_bundle`, or `dyad task bundle TSK-n`. It carries the task, parent, children, path scopes, acceptance criteria, matching accepted ADRs, open questions, and attachments. Do not start from the title alone.
+4. **Resolve ambiguity before coding.** A missing requirement, competing design, or unclear contract becomes `raise_open_question` (or `dyad question add`). Anchor it to the task or path scopes and set priority. Move the task to `blocked` when the answer gates the work.
+5. **Record design choices as ADRs.** Any choice between real alternatives, any tradeoff with consequences, and any scope deferral becomes `raise_decision_request`, then accepted or rejected with `update_decision_status`. Prose in a spec, README, or task summary is not a decision record. Write the context, options considered, chosen decision, consequences, and path scopes so the bundle matches it to related work. Mark a deferral accepted rather than leaving it implied.
+6. **Attach the evidence.** Use `attach_file` (or `dyad attachment add`) for specs, schemas, transcripts, and mockups. Text files are indexed automatically; images are searchable only by the caption you supply, so always caption visual assets.
+7. **Work, then report.** Update status with a summary as work moves. Partial delivery requires `completion_ratio` between 0.1 and 0.9 plus an accepted `partial_reason_decision_id`; terminal statuses clear partial tracking.
+8. **Close only when complete.** Satisfy and mark every acceptance criterion. The final summary names the decisions recorded, the verification run, and any deferred scope with its ADR ID. Do not mark a task done while reachable work remains.
+9. **Leave reusable context.** If the change creates a new constraint, supersede or reject stale decisions instead of silently contradicting them. Record follow-up work as tasks, not comments.
+
+### Ledger hygiene
+
+- Every entry under "Deferred", "Open decisions", or "Known limitations" in `PRODUCT.md`, the specification, or `README.md` MUST correspond to an accepted ADR (deliberate scope decision) or an open question (unknown). A deferral that leaves a real design unknown needs both: the accepted ADR for the current scope and an open question for the unresolved choice.
+- Use `list_decisions`, `get_decision`, `list_questions`, and `get_question` to review prior records. Use `search` when the project or task is unknown.
+- Put path scopes on tasks, decisions, and questions that depend on the filesystem. Scope matching is how bundles find relevant context; unscoped decisions apply project-wide.
+- Keep claim metadata and summaries honest. They are self-reported audit data; never treat them as authorization.
+- Never write the database, attachments, or exported ledger state into the repository.
 
 ## 1. Non-negotiables
 
@@ -48,6 +66,10 @@ internal/
   core/          # small shared kernel: IDs, Clock, sentinel errors
   project/       # feature: model, service, repository port
   task/          # feature: model, status machine, service, repository port
+  decision/      # feature: ADR model, lifecycle, service, repository port
+  question/      # feature: open question model, resolution, service, repository port
+  attachment/    # feature: central file storage, metadata, and text indexing
+  search/        # feature: FTS cross-project queries
   store/
     sqlite/      # adapter: GORM row models, AutoMigrate, repository implementations
   cli/           # adapter: Cobra commands, plain/JSON output
@@ -58,11 +80,8 @@ internal/
 Future features follow the same shape:
 
 ```text
-internal/decision/     # architectural decision records
-internal/question/     # contextual open questions
-internal/release/      # milestones and release metadata
-internal/attachment/   # attachment metadata and indexing
-internal/search/       # FTS and cross-project search
+internal/release/      # milestones and release metadata (upcoming)
+internal/export/       # snapshot export and import (upcoming)
 ```
 
 Each feature owns:
@@ -88,7 +107,9 @@ cmd/dyad
          ├── internal/tui
          ├── internal/project ──> internal/core
          ├── internal/task ─────> internal/core
-         └── internal/store/sqlite ──> internal/project, internal/task, internal/core
+         ├── internal/attachment ──> internal/task, internal/core
+         ├── internal/search ───> internal/core
+         └── internal/store/sqlite ──> internal/project, internal/task, internal/decision, internal/question, internal/attachment, internal/search, internal/core
 ```
 
 - `internal/core` imports only the standard library.
@@ -161,7 +182,8 @@ own subpackage:
 - `tree/` — task rows, selection, collapse, search filter, idle rail;
 - `inspector/` — selected record detail and eased scrolling;
 - `editor/` — task forms and the parent/scope pickers;
-- `drawer/` — decision and question drawers;
+- `drawer/` — decision, question, and attachment drawers;
+- `finder/` — cross-project FIND card, query, ranked results, and match detail;
 - `keys/`, `theme/`, `render/` — shared bindings, tokens, rendering.
 
 Components receive explicit messages, return `tea.Cmd`, and never import the
@@ -221,5 +243,6 @@ Use table-driven tests, `t.Helper`, `t.Cleanup`, and `t.TempDir`. Avoid sleeps a
 - Preserve the untracked-files rule at the top of this document.
 - Keep changes focused. Do not mix refactors, formatting, and behavior changes without a reason.
 - Update this guide when an architecture rule changes.
-- Update the specification when product behavior changes.
+- Update the specification when product behavior changes: attach the revised file to TSK-38 and record the change in an ADR. Never recreate a repository Markdown copy.
 - Track non-trivial work as Dyad tasks instead of ad-hoc notes; see [Self-tracking](#self-tracking).
+- Record every design choice and deferral as an ADR in the same change that writes the prose. A doc-only deferral is incomplete.

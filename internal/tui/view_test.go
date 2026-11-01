@@ -48,6 +48,66 @@ func prepareParentPicker(t *testing.T, m Model) Model {
 	return m
 }
 
+// prepareFinder opens the cross-project finder on a query and waits for its
+// result.
+func prepareFinder(t *testing.T, m Model) Model {
+	t.Helper()
+	m, _ = send(t, m, ctrlKey('f'))
+	for _, r := range "oauth" {
+		var cmd tea.Cmd
+		m, cmd = send(t, m, keyPress(r))
+		if cmd != nil {
+			m, _ = send(t, m, runCmd(t, cmd))
+		}
+	}
+	return m
+}
+
+// prepareAttachments opens the file drawer for the selected task.
+func prepareAttachments(t *testing.T, m Model) Model {
+	t.Helper()
+	m, _ = send(t, m, keyPress('f'))
+	return m
+}
+
+// prepareAttachmentsEmpty selects a task with no files and opens its drawer.
+func prepareAttachmentsEmpty(t *testing.T, m Model) Model {
+	t.Helper()
+	m, cmd := send(t, m, keyPress('j'))
+	if cmd != nil {
+		m, _ = send(t, m, runCmd(t, cmd))
+	}
+	m, _ = send(t, m, keyPress('f'))
+	return m
+}
+
+// prepareFinderQuery types a query and waits for its result.
+func prepareFinderQuery(t *testing.T, m Model, query string) Model {
+	t.Helper()
+	m, _ = send(t, m, ctrlKey('f'))
+	for _, r := range query {
+		var cmd tea.Cmd
+		m, cmd = send(t, m, keyPress(r))
+		if cmd != nil {
+			m, _ = send(t, m, runCmd(t, cmd))
+		}
+	}
+	return m
+}
+
+// prepareFinderEmpty opens the finder before a query is typed.
+func prepareFinderEmpty(t *testing.T, m Model) Model {
+	t.Helper()
+	m, _ = send(t, m, ctrlKey('f'))
+	return m
+}
+
+// prepareFinderNoMatches searches for a term the fixture does not hold.
+func prepareFinderNoMatches(t *testing.T, m Model) Model {
+	t.Helper()
+	return prepareFinderQuery(t, m, "zzz")
+}
+
 // prepareDecisions opens the decisions drawer.
 func prepareDecisions(t *testing.T, m Model) Model {
 	t.Helper()
@@ -169,6 +229,16 @@ func frameCases() []frameCase {
 			},
 		},
 		{name: "drawer_decisions_120x30", width: 120, height: 30, prepare: prepareDecisions},
+		{name: "finder_120x30", width: 120, height: 30, prepare: prepareFinder},
+		{name: "finder_empty_80x24", width: 80, height: 24, prepare: prepareFinderEmpty},
+		{name: "finder_no_matches_80x24", width: 80, height: 24, prepare: prepareFinderNoMatches},
+		{name: "finder_80x24", width: 80, height: 24, prepare: prepareFinder},
+		{name: "finder_60x24", width: 60, height: 24, prepare: prepareFinder},
+		{name: "finder_60x12", width: 60, height: 12, prepare: prepareFinder},
+		{name: "attachments_120x30", width: 120, height: 30, prepare: prepareAttachments},
+		{name: "attachments_80x24", width: 80, height: 24, prepare: prepareAttachments},
+		{name: "attachments_60x12", width: 60, height: 12, prepare: prepareAttachments},
+		{name: "attachments_empty_80x24", width: 80, height: 24, prepare: prepareAttachmentsEmpty},
 		{
 			name: "drawer_questions_80x24", width: 80, height: 24,
 			prepare: func(t *testing.T, m Model) Model {
@@ -211,6 +281,8 @@ func frameCases() []frameCase {
 		},
 		{name: "color_form_parents_80x24", width: 80, height: 24, color: true, prepare: prepareParentPicker},
 		{name: "color_drawer_decisions_120x30", width: 120, height: 30, color: true, prepare: prepareDecisions},
+		{name: "color_finder_120x30", width: 120, height: 30, color: true, prepare: prepareFinder},
+		{name: "color_attachments_80x24", width: 80, height: 24, color: true, prepare: prepareAttachments},
 		{name: "color_light_wide_120x30", width: 120, height: 30, color: true, light: true},
 		{
 			name: "search_80x24", width: 80, height: 24,
@@ -295,8 +367,14 @@ func TestFrameWidths(t *testing.T) {
 func TestFooterHints(t *testing.T) {
 	wide, _ := sizedLoaded(t, baseOptions(), 80, 24)
 	line, _ := wide.footerLayout()
-	if want := " q quit  tab pane  a new  e edit  s status  c claim  / search  d adrs  Q asks"; line != want {
+	if want := " q quit  tab pane  a new  e edit  s status  c claim  f files  ctrl+f find"; line != want {
 		t.Fatalf("wide tree footer = %q, want %q", line, want)
+	}
+
+	widest, _ := sizedLoaded(t, baseOptions(), 120, 30)
+	line, _ = widest.footerLayout()
+	if !strings.Contains(line, "ctrl+f find") || !strings.Contains(line, "f files") {
+		t.Fatalf("wide tree footer lacks find/files: %q", line)
 	}
 
 	narrow, _ := sizedLoaded(t, baseOptions(), 60, 24)
@@ -307,7 +385,7 @@ func TestFooterHints(t *testing.T) {
 
 	narrow, _ = send(t, narrow, specialKey(tea.KeyTab))
 	line, _ = narrow.footerLayout()
-	if want := " q quit  tab tasks  j/k scroll  r refresh"; line != want {
+	if want := " q quit  tab tasks  j/k scroll  f files  r refresh"; line != want {
 		t.Fatalf("narrow inspector footer = %q, want %q", line, want)
 	}
 
@@ -368,6 +446,13 @@ func TestFooterHints(t *testing.T) {
 	line, _ = search.footerLayout()
 	if want := " enter apply  esc clear"; line != want {
 		t.Fatalf("search footer = %q, want %q", line, want)
+	}
+
+	find, _ := sizedLoaded(t, baseOptions(), 80, 24)
+	find, _ = send(t, find, ctrlKey('f'))
+	line, _ = find.footerLayout()
+	if want := " type find  ↑/↓ move  enter open task  esc close"; line != want {
+		t.Fatalf("finder footer = %q, want %q", line, want)
 	}
 }
 

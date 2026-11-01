@@ -29,16 +29,18 @@ type UninstallFunc func(context.Context, UninstallOptions) error
 
 // Deps carries the adapters and streams used by the command tree.
 type Deps struct {
-	Register  RegisterFunc
-	Tasks     TaskDeps
-	Decisions DecisionDeps
-	Questions QuestionDeps
-	MCP       MCPFunc
-	TUI       TUIFunc
-	Uninstall UninstallFunc
-	In        io.Reader
-	Out       io.Writer
-	Err       io.Writer
+	Register    RegisterFunc
+	Tasks       TaskDeps
+	Decisions   DecisionDeps
+	Questions   QuestionDeps
+	Attachments AttachmentDeps
+	Search      SearchDeps
+	MCP         MCPFunc
+	TUI         TUIFunc
+	Uninstall   UninstallFunc
+	In          io.Reader
+	Out         io.Writer
+	Err         io.Writer
 }
 
 // NewRootCommand builds the Dyad command tree.
@@ -83,6 +85,8 @@ func NewRootCommand(deps Deps) *cobra.Command {
 	root.AddCommand(newTaskCommand(deps))
 	root.AddCommand(newDecisionCommand(deps))
 	root.AddCommand(newQuestionCommand(deps))
+	root.AddCommand(newAttachmentCommand(deps))
+	root.AddCommand(newSearchCommand(deps))
 	root.AddCommand(newMCPCommand(deps))
 	root.AddCommand(newTUICommand(deps))
 

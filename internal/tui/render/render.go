@@ -13,6 +13,7 @@ import (
 
 	"github.com/albetnov/dyad/internal/decision"
 	"github.com/albetnov/dyad/internal/question"
+	"github.com/albetnov/dyad/internal/search"
 	"github.com/albetnov/dyad/internal/task"
 	"github.com/albetnov/dyad/internal/tui/theme"
 )
@@ -108,6 +109,52 @@ func PriorityChip(styles theme.Styles, priority question.Priority) Span {
 		style = styles.ChipHeld
 	}
 	return Chip(strings.ToUpper(priority.String()), style)
+}
+
+// SearchChip stamps the record family a finder result belongs to. The family
+// is a category, not a state, so every kind uses the quiet chip.
+func SearchChip(styles theme.Styles, kind search.Kind) Span {
+	label := "FILE"
+	switch kind {
+	case search.KindTask:
+		label = "TASK"
+	case search.KindDecision:
+		label = "ADR"
+	case search.KindQuestion:
+		label = "ASK"
+	}
+	return Chip(label, styles.ChipMuted)
+}
+
+// AttachmentChip stamps an attachment's family from its media type. The exact
+// media type remains available in the drawer's detail.
+func AttachmentChip(styles theme.Styles, mediaType string) Span {
+	label := "FILE"
+	switch {
+	case mediaType == "application/json", mediaType == "application/yaml",
+		mediaType == "application/toml", mediaType == "application/xml":
+		label = "DATA"
+	case strings.HasPrefix(mediaType, "text/"):
+		label = "TEXT"
+	case strings.HasPrefix(mediaType, "image/"):
+		label = "IMAGE"
+	}
+	return Chip(label, styles.ChipMuted)
+}
+
+// FormatBytes renders a file size in the shortest whole unit that stays
+// honest: bytes, KiB, MiB, or GiB.
+func FormatBytes(size int64) string {
+	switch {
+	case size < 1024:
+		return fmt.Sprintf("%d B", size)
+	case size < 1024*1024:
+		return fmt.Sprintf("%d KiB", size/1024)
+	case size < 1024*1024*1024:
+		return fmt.Sprintf("%d MiB", size/(1024*1024))
+	default:
+		return fmt.Sprintf("%d GiB", size/(1024*1024*1024))
+	}
 }
 
 // CardSpec describes one card frame: its name set into the top edge, an
@@ -236,7 +283,7 @@ func Wrap(text string, width int) []string {
 		line := ""
 		for _, word := range words {
 			if lipgloss.Width(word) > width {
-				word = ansi.Truncate(word, width, "")
+				word = ansi.Truncate(word, width, "...")
 			}
 			switch {
 			case line == "":

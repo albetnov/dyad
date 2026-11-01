@@ -6,6 +6,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
+	"github.com/albetnov/dyad/internal/attachment"
 	"github.com/albetnov/dyad/internal/decision"
 	"github.com/albetnov/dyad/internal/question"
 	"github.com/albetnov/dyad/internal/tui/render"
@@ -30,7 +31,7 @@ func (m *Model) lines(width, rows int) []string {
 		if m.loading || m.err != nil {
 			return m.padLines(lines, rows)
 		}
-		return m.padLines(append(lines, m.styles.Muted.Render("No records yet.")), rows)
+		return m.padLines(append(lines, m.emptyLines()...), rows)
 	}
 
 	start, listRows := m.window()
@@ -67,6 +68,8 @@ func (m *Model) Title() string {
 		return "DECISIONS"
 	case KindQuestions:
 		return "QUESTIONS"
+	case KindAttachments:
+		return "ATTACHMENTS"
 	default:
 		return "RECORD"
 	}
@@ -138,9 +141,41 @@ func (m *Model) listLines(width int) []string {
 			lines = append(lines, m.row(width, i == m.index, spans...))
 		}
 		return lines
+	case KindAttachments:
+		lines := make([]string, 0, len(m.attachments))
+		for i, item := range m.attachments {
+			spans := []render.Span{
+				render.AttachmentChip(m.styles, item.MediaType),
+				{Text: "  " + item.ID.String(), Style: m.styles.Muted},
+				{Text: "  " + item.Filename},
+			}
+			lines = append(lines, m.row(width, i == m.index, spans...))
+		}
+		return lines
 	default:
 		return nil
 	}
+}
+
+// emptyLines teaches the surface when a list holds nothing yet.
+func (m *Model) emptyLines() []string {
+	if m.kind != KindAttachments {
+		return []string{m.styles.Muted.Render("No records yet.")}
+	}
+	if !m.attachmentTask.Valid() {
+		return []string{m.styles.Muted.Render("No files attached.")}
+	}
+	lines := []string{
+		m.styles.Ink.Render("No files attached to " + m.attachmentTask.String() + "."),
+		"",
+	}
+	for _, line := range render.Wrap(
+		"dyad attachment add "+m.attachmentTask.String()+" PATH",
+		m.width,
+	) {
+		lines = append(lines, m.styles.Muted.Render(line))
+	}
+	return lines
 }
 
 // row is one record line: the selected record carries the fill in the focused
@@ -168,6 +203,11 @@ func (m *Model) detailLines(width int) []string {
 			return nil
 		}
 		return m.questionDetail(m.questions[m.index], width)
+	case KindAttachments:
+		if m.index < 0 || m.index >= len(m.attachments) {
+			return nil
+		}
+		return m.attachmentDetail(m.attachments[m.index], width)
 	default:
 		return nil
 	}
@@ -193,6 +233,16 @@ func (m *Model) questionDetail(q question.Question, width int) []string {
 	}
 	lines = append(lines, m.detailText("CONTEXT", q.Context, width)...)
 	lines = append(lines, m.detailText("SCOPES", strings.Join(q.PathScopes, "  "), width)...)
+	return lines
+}
+
+func (m *Model) attachmentDetail(a attachment.Attachment, width int) []string {
+	lines := []string{m.styles.Ink.Render(a.ID.String() + "  " + a.Filename), ""}
+	lines = append(lines, m.detailText("TYPE", a.MediaType, width)...)
+	lines = append(lines, m.detailText("SIZE", render.FormatBytes(a.Size), width)...)
+	lines = append(lines, m.detailText("CAPTION", a.Caption, width)...)
+	lines = append(lines, m.detailText("URI", a.URI(), width)...)
+	lines = append(lines, m.detailText("PATH", a.Path, width)...)
 	return lines
 }
 

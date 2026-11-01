@@ -13,6 +13,7 @@ import (
 	"github.com/albetnov/dyad/internal/decision"
 	"github.com/albetnov/dyad/internal/project"
 	"github.com/albetnov/dyad/internal/question"
+	"github.com/albetnov/dyad/internal/search"
 	"github.com/albetnov/dyad/internal/task"
 )
 
@@ -35,6 +36,7 @@ type Editor interface {
 type Catalog interface {
 	Decisions(ctx context.Context) ([]decision.Decision, error)
 	Questions(ctx context.Context) ([]question.Question, error)
+	Search(ctx context.Context, query string, limit int) ([]search.Result, error)
 }
 
 // Backend groups the ports the shell consumes. Editor and Catalog may be nil

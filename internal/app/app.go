@@ -12,6 +12,7 @@ import (
 	"github.com/mattn/go-isatty"
 	mcpgo "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/albetnov/dyad/internal/attachment"
 	"github.com/albetnov/dyad/internal/bundle"
 	"github.com/albetnov/dyad/internal/cli"
 	"github.com/albetnov/dyad/internal/config"
@@ -20,6 +21,7 @@ import (
 	dyadmcp "github.com/albetnov/dyad/internal/mcp"
 	"github.com/albetnov/dyad/internal/project"
 	"github.com/albetnov/dyad/internal/question"
+	"github.com/albetnov/dyad/internal/search"
 	"github.com/albetnov/dyad/internal/store/sqlite"
 	"github.com/albetnov/dyad/internal/task"
 	"github.com/albetnov/dyad/internal/tui"
@@ -85,6 +87,14 @@ func (a *App) Run(ctx context.Context, args []string) error {
 			List:    a.listQuestions,
 			Get:     a.getQuestion,
 			Resolve: a.resolveQuestion,
+		},
+		Attachments: cli.AttachmentDeps{
+			Add:  a.attachFile,
+			List: a.listAttachments,
+			Get:  a.getAttachment,
+		},
+		Search: cli.SearchDeps{
+			Search: a.searchRecords,
 		},
 		MCP:       a.runMCP,
 		TUI:       a.runTUI,
@@ -181,7 +191,7 @@ func (a *App) taskBundle(ctx context.Context, id core.TaskID) (bundle.Bundle, er
 	}
 	defer db.Close()
 
-	return bundle.Build(ctx, id, a.taskService(db), a.decisionService(db), a.questionService(db))
+	return bundle.Build(ctx, id, a.taskService(db), a.decisionService(db), a.questionService(db), a.attachmentService(db))
 }
 
 func (a *App) createDecision(ctx context.Context, input decision.CreateInput) (decision.Decision, error) {
@@ -314,6 +324,58 @@ func (a *App) resolveQuestion(ctx context.Context, input question.ResolveInput) 
 	return a.questionService(db).Resolve(ctx, input)
 }
 
+func (a *App) attachFile(ctx context.Context, input attachment.AddInput) (attachment.Attachment, error) {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return attachment.Attachment{}, err
+	}
+	defer db.Close()
+
+	currentProject, err := a.resolveProject(ctx, db)
+	if err != nil {
+		return attachment.Attachment{}, err
+	}
+	input.ProjectID = currentProject.ID
+
+	return a.attachmentService(db).Add(ctx, input)
+}
+
+func (a *App) listAttachments(ctx context.Context, input attachment.ListInput) ([]attachment.Attachment, error) {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+
+	currentProject, err := a.resolveProject(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	input.ProjectID = currentProject.ID
+
+	return a.attachmentService(db).List(ctx, input)
+}
+
+func (a *App) getAttachment(ctx context.Context, id core.AttachmentID) (attachment.Attachment, error) {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return attachment.Attachment{}, err
+	}
+	defer db.Close()
+
+	return a.attachmentService(db).Get(ctx, id)
+}
+
+func (a *App) searchRecords(ctx context.Context, input search.Input) ([]search.Result, error) {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+
+	return a.searchService(db).Search(ctx, input)
+}
+
 func (a *App) taskService(db *sqlite.DB) *task.Service {
 	return task.NewService(sqlite.NewTaskRepository(db.Gorm), a.decisionService(db), a.clock)
 }
@@ -324,6 +386,14 @@ func (a *App) decisionService(db *sqlite.DB) *decision.Service {
 
 func (a *App) questionService(db *sqlite.DB) *question.Service {
 	return question.NewService(sqlite.NewQuestionRepository(db.Gorm), a.taskService(db), a.decisionService(db), a.clock)
+}
+
+func (a *App) attachmentService(db *sqlite.DB) *attachment.Service {
+	return attachment.NewService(sqlite.NewAttachmentRepository(db.Gorm), a.taskService(db), a.clock, a.paths.AttachmentsDir)
+}
+
+func (a *App) searchService(db *sqlite.DB) *search.Service {
+	return search.NewService(sqlite.NewSearchRepository(db.Gorm))
 }
 
 func (a *App) uninstall(ctx context.Context, options cli.UninstallOptions) error {
@@ -373,7 +443,15 @@ func (a *App) runMCPTransport(ctx context.Context, transport mcpgo.Transport) er
 		Level: slog.LevelInfo,
 	}))
 
-	server := dyadmcp.New(currentProject.ID, taskService, decisionService, questionService, logger)
+	server := dyadmcp.New(
+		currentProject.ID,
+		taskService,
+		decisionService,
+		questionService,
+		a.attachmentService(db),
+		a.searchService(db),
+		logger,
+	)
 	return server.Run(ctx, transport)
 }
 
@@ -395,10 +473,12 @@ func (a *App) runTUI(ctx context.Context) error {
 	}
 
 	loader := tuiLoader{
-		current:   current,
-		tasks:     a.taskService(db),
-		decisions: a.decisionService(db),
-		questions: a.questionService(db),
+		current:     current,
+		tasks:       a.taskService(db),
+		decisions:   a.decisionService(db),
+		questions:   a.questionService(db),
+		attachments: a.attachmentService(db),
+		searching:   a.searchService(db),
 	}
 	color := tuiColorEnabled(os.Getenv)
 	if previous, ok := os.LookupEnv("NO_COLOR"); ok && color {
@@ -432,10 +512,12 @@ func tuiColorEnabled(getenv func(string) string) bool {
 // tuiLoader adapts Dyad's feature services to the dashboard's data and
 // mutation needs over a single database connection.
 type tuiLoader struct {
-	current   project.Project
-	tasks     *task.Service
-	decisions *decision.Service
-	questions *question.Service
+	current     project.Project
+	tasks       *task.Service
+	decisions   *decision.Service
+	questions   *question.Service
+	attachments *attachment.Service
+	searching   *search.Service
 }
 
 // Load returns the current project and all of its tasks.
@@ -449,7 +531,7 @@ func (l tuiLoader) Load(ctx context.Context) (project.Project, []task.Task, erro
 
 // Detail returns the execution bundle already rendered by bundle.Build.
 func (l tuiLoader) Detail(ctx context.Context, taskID core.TaskID) (bundle.Bundle, error) {
-	return bundle.Build(ctx, taskID, l.tasks, l.decisions, l.questions)
+	return bundle.Build(ctx, taskID, l.tasks, l.decisions, l.questions, l.attachments)
 }
 
 // Decisions lists every decision in the current project for the ADR drawer.
@@ -460,6 +542,11 @@ func (l tuiLoader) Decisions(ctx context.Context) ([]decision.Decision, error) {
 // Questions lists every question in the current project for its drawer.
 func (l tuiLoader) Questions(ctx context.Context) ([]question.Question, error) {
 	return l.questions.List(ctx, question.ListInput{ProjectID: l.current.ID})
+}
+
+// Search runs the cross-project full-text query behind the finder.
+func (l tuiLoader) Search(ctx context.Context, query string, limit int) ([]search.Result, error) {
+	return l.searching.Search(ctx, search.Input{Text: query, Limit: limit})
 }
 
 // AddTask creates a task from the TUI form.

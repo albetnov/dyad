@@ -9,6 +9,7 @@ type Map struct {
 	Fold, Unfold, Toggle                    key.Binding
 	New, Edit, Status, Claim                key.Binding
 	Decisions, Questions, Search            key.Binding
+	Find, Files                             key.Binding
 }
 
 func Default() Map {
@@ -33,5 +34,7 @@ func Default() Map {
 		Decisions: key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "adrs")),
 		Questions: key.NewBinding(key.WithKeys("Q"), key.WithHelp("Q", "asks")),
 		Search:    key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "search")),
+		Find:      key.NewBinding(key.WithKeys("ctrl+f"), key.WithHelp("ctrl+f", "find")),
+		Files:     key.NewBinding(key.WithKeys("f"), key.WithHelp("f", "files")),
 	}
 }

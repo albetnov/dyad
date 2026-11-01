@@ -763,6 +763,117 @@ func TestUninstallRetainsConfigWhenDeclined(t *testing.T) {
 	}
 }
 
+type attachmentJSON struct {
+	ID        string `json:"id"`
+	TaskID    string `json:"task_id"`
+	URI       string `json:"uri"`
+	Filename  string `json:"filename"`
+	Caption   string `json:"caption"`
+	MediaType string `json:"media_type"`
+}
+
+type searchResultJSON struct {
+	Kind        string `json:"kind"`
+	ID          string `json:"id"`
+	ProjectID   string `json:"project_id"`
+	ProjectName string `json:"project_name"`
+	Title       string `json:"title"`
+}
+
+type bundleJSON struct {
+	Attachments []attachmentJSON `json:"attachments"`
+	Markdown    string           `json:"markdown"`
+}
+
+func TestRunAttachmentAndSearchEndToEnd(t *testing.T) {
+	configRoot := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", configRoot)
+
+	firstRoot := t.TempDir()
+	secondRoot := t.TempDir()
+	for _, root := range []string{firstRoot, secondRoot} {
+		if err := os.Mkdir(filepath.Join(root, ".git"), 0o755); err != nil {
+			t.Fatalf("create .git directory: %v", err)
+		}
+	}
+
+	var out, errOut bytes.Buffer
+	application, err := New(&out, &errOut)
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	run := func(args ...string) string {
+		t.Helper()
+		out.Reset()
+		if err := application.Run(context.Background(), args); err != nil {
+			t.Fatalf("Run(%v) error = %v, stderr = %q", args, err, errOut.String())
+		}
+		return out.String()
+	}
+
+	t.Chdir(firstRoot)
+	run("register", "--json")
+	run("task", "add", "OAuth gateway", "--description", "Rotate refresh tokens", "--json")
+
+	spec := filepath.Join(t.TempDir(), "spec.md")
+	if err := os.WriteFile(spec, []byte("# OAuth discovery\nRefresh tokens rotate."), 0o600); err != nil {
+		t.Fatalf("write attachment: %v", err)
+	}
+	attachmentOut := run("attachment", "add", "TSK-1", spec, "--caption", "Auth specification", "--json")
+	var attached attachmentJSON
+	if err := json.Unmarshal([]byte(attachmentOut), &attached); err != nil {
+		t.Fatalf("decode attachment JSON %q: %v", attachmentOut, err)
+	}
+	if attached.ID != "ATT-1" || attached.URI != "dyad://attachment/ATT-1" || attached.TaskID != "TSK-1" {
+		t.Fatalf("attachment = %+v", attached)
+	}
+	if _, err := os.Stat(attached.URI); err == nil {
+		t.Fatal("URI should be an identifier, not a file path")
+	}
+
+	var listed []attachmentJSON
+	if err := json.Unmarshal([]byte(run("attachment", "list", "--json")), &listed); err != nil {
+		t.Fatalf("decode attachment list: %v", err)
+	}
+	if len(listed) != 1 || listed[0].ID != "ATT-1" {
+		t.Fatalf("attachment list = %+v", listed)
+	}
+
+	var bundled bundleJSON
+	if err := json.Unmarshal([]byte(run("task", "bundle", "TSK-1", "--json")), &bundled); err != nil {
+		t.Fatalf("decode bundle JSON: %v", err)
+	}
+	if len(bundled.Attachments) != 1 || !strings.Contains(bundled.Markdown, "dyad://attachment/ATT-1") {
+		t.Fatalf("bundle = %+v", bundled)
+	}
+
+	var found []searchResultJSON
+	if err := json.Unmarshal([]byte(run("search", "discovery", "--json")), &found); err != nil {
+		t.Fatalf("decode search JSON: %v", err)
+	}
+	if len(found) != 1 || found[0].Kind != "attachment" || found[0].ID != "ATT-1" || found[0].ProjectName == "" {
+		t.Fatalf("search = %+v", found)
+	}
+
+	t.Chdir(secondRoot)
+	run("register", "--json")
+	run("task", "add", "OAuth billing", "--json")
+
+	var across []searchResultJSON
+	if err := json.Unmarshal([]byte(run("search", "oauth", "--json")), &across); err != nil {
+		t.Fatalf("decode cross-project search JSON: %v", err)
+	}
+	projects := map[string]bool{}
+	for _, result := range across {
+		if result.Kind == "task" {
+			projects[result.ProjectID] = true
+		}
+	}
+	if !projects["PROJ-1"] || !projects["PROJ-2"] {
+		t.Fatalf("cross-project results = %+v", across)
+	}
+}
+
 func TestHelpDoesNotCreateDatabase(t *testing.T) {
 	configRoot := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configRoot)

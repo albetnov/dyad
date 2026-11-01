@@ -8,10 +8,12 @@ import (
 
 	mcpgo "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/albetnov/dyad/internal/attachment"
 	"github.com/albetnov/dyad/internal/bundle"
 	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/decision"
 	"github.com/albetnov/dyad/internal/question"
+	"github.com/albetnov/dyad/internal/search"
 	"github.com/albetnov/dyad/internal/task"
 )
 
@@ -28,12 +30,60 @@ type getTaskExecutionBundleInput struct {
 }
 
 type executionBundleView struct {
-	Task      taskView       `json:"task" jsonschema:"the requested task with structured context"`
-	Parent    *taskView      `json:"parent,omitempty" jsonschema:"parent task, when present"`
-	Children  []taskView     `json:"children" jsonschema:"direct child tasks ordered by task ID"`
-	Decisions []decisionView `json:"decisions" jsonschema:"accepted decisions matching the task path scopes, ordered by decision ID"`
-	Questions []questionView `json:"questions" jsonschema:"open questions matching the task or path scopes, ordered by question ID"`
-	Markdown  string         `json:"markdown" jsonschema:"prompt-ready Markdown rendering of the bundle"`
+	Task        taskView         `json:"task" jsonschema:"the requested task with structured context"`
+	Parent      *taskView        `json:"parent,omitempty" jsonschema:"parent task, when present"`
+	Children    []taskView       `json:"children" jsonschema:"direct child tasks ordered by task ID"`
+	Decisions   []decisionView   `json:"decisions" jsonschema:"accepted decisions matching the task path scopes, ordered by decision ID"`
+	Questions   []questionView   `json:"questions" jsonschema:"open questions matching the task or path scopes, ordered by question ID"`
+	Attachments []attachmentView `json:"attachments" jsonschema:"files attached to the task, ordered by attachment ID"`
+	Markdown    string           `json:"markdown" jsonschema:"prompt-ready Markdown rendering of the bundle"`
+}
+
+type searchInput struct {
+	Query     string `json:"query" jsonschema:"full-text search query"`
+	Kind      string `json:"kind,omitempty" jsonschema:"optional record kind: task, decision, question, attachment"`
+	ProjectID string `json:"project_id,omitempty" jsonschema:"optional project identifier; omitted searches all registered projects"`
+	Limit     int    `json:"limit,omitempty" jsonschema:"maximum results between 1 and 100; defaults to 20"`
+}
+
+type searchOutput struct {
+	Results []searchResultView `json:"results" jsonschema:"matches ranked by relevance"`
+}
+
+type searchResultView struct {
+	Kind        string `json:"kind" jsonschema:"record kind"`
+	ID          string `json:"id" jsonschema:"record identifier"`
+	ProjectID   string `json:"project_id" jsonschema:"project identifier"`
+	ProjectName string `json:"project_name" jsonschema:"registered project name"`
+	Title       string `json:"title" jsonschema:"record title"`
+	Snippet     string `json:"snippet,omitempty" jsonschema:"matched text with bracket markers"`
+}
+
+type attachFileInput struct {
+	TaskID  string `json:"task_id" jsonschema:"task identifier such as TSK-1"`
+	Path    string `json:"path" jsonschema:"local file path to copy into the attachment store"`
+	Caption string `json:"caption,omitempty" jsonschema:"text summary indexed for visual assets"`
+}
+
+type listAttachmentsInput struct {
+	TaskID string `json:"task_id,omitempty" jsonschema:"optional task identifier such as TSK-1"`
+}
+
+type listAttachmentsOutput struct {
+	Attachments []attachmentView `json:"attachments" jsonschema:"attachments in the current project"`
+}
+
+type attachmentView struct {
+	ID        string `json:"id" jsonschema:"attachment identifier"`
+	ProjectID string `json:"project_id" jsonschema:"project identifier"`
+	TaskID    string `json:"task_id" jsonschema:"linked task identifier"`
+	Filename  string `json:"filename" jsonschema:"original file name"`
+	Path      string `json:"path" jsonschema:"absolute path inside the central attachment store"`
+	URI       string `json:"uri" jsonschema:"stable dyad:// attachment reference"`
+	MediaType string `json:"media_type" jsonschema:"detected media type"`
+	Size      int64  `json:"size" jsonschema:"file size in bytes"`
+	Caption   string `json:"caption,omitempty" jsonschema:"text summary indexed for visual assets"`
+	CreatedAt string `json:"created_at" jsonschema:"upload timestamp"`
 }
 
 type raiseDecisionRequestInput struct {
@@ -463,7 +513,7 @@ func (s *Server) getTaskExecutionBundle(ctx context.Context, _ *mcpgo.CallToolRe
 		return nil, executionBundleView{}, toolError(err)
 	}
 
-	b, err := bundle.Build(ctx, taskID, s.tasks, s.decisions, s.questions)
+	b, err := bundle.Build(ctx, taskID, s.tasks, s.decisions, s.questions, s.attachments)
 	if err != nil {
 		return nil, executionBundleView{}, toolError(err)
 	}
@@ -727,6 +777,94 @@ func (s *Server) resolveOpenQuestion(ctx context.Context, _ *mcpgo.CallToolReque
 	}, nil
 }
 
+func (s *Server) searchRecords(ctx context.Context, _ *mcpgo.CallToolRequest, input searchInput) (*mcpgo.CallToolResult, searchOutput, error) {
+	request := search.Input{
+		Text:  input.Query,
+		Kind:  input.Kind,
+		Limit: input.Limit,
+	}
+	if strings.TrimSpace(input.ProjectID) != "" {
+		projectID, err := core.ParseProjectID(input.ProjectID)
+		if err != nil {
+			return nil, searchOutput{}, toolError(err)
+		}
+		request.ProjectID = &projectID
+	}
+
+	results, err := s.search.Search(ctx, request)
+	if err != nil {
+		return nil, searchOutput{}, toolError(err)
+	}
+
+	views := make([]searchResultView, 0, len(results))
+	for _, result := range results {
+		views = append(views, searchResultView{
+			Kind:        string(result.Kind),
+			ID:          result.ID,
+			ProjectID:   result.ProjectID.String(),
+			ProjectName: result.ProjectName,
+			Title:       result.Title,
+			Snippet:     result.Snippet,
+		})
+	}
+	return nil, searchOutput{Results: views}, nil
+}
+
+func (s *Server) attachFile(ctx context.Context, _ *mcpgo.CallToolRequest, input attachFileInput) (*mcpgo.CallToolResult, attachmentView, error) {
+	taskID, err := core.ParseTaskID(input.TaskID)
+	if err != nil {
+		return nil, attachmentView{}, toolError(err)
+	}
+
+	created, err := s.attachments.Add(ctx, attachment.AddInput{
+		ProjectID:  s.projectID,
+		TaskID:     taskID,
+		SourcePath: input.Path,
+		Caption:    input.Caption,
+	})
+	if err != nil {
+		return nil, attachmentView{}, toolError(err)
+	}
+	return nil, newAttachmentView(created), nil
+}
+
+func (s *Server) listAttachments(ctx context.Context, _ *mcpgo.CallToolRequest, input listAttachmentsInput) (*mcpgo.CallToolResult, listAttachmentsOutput, error) {
+	request := attachment.ListInput{ProjectID: s.projectID}
+	if strings.TrimSpace(input.TaskID) != "" {
+		taskID, err := core.ParseTaskID(input.TaskID)
+		if err != nil {
+			return nil, listAttachmentsOutput{}, toolError(err)
+		}
+		request.TaskID = &taskID
+	}
+
+	attachments, err := s.attachments.List(ctx, request)
+	if err != nil {
+		return nil, listAttachmentsOutput{}, toolError(err)
+	}
+
+	views := make([]attachmentView, 0, len(attachments))
+	for _, item := range attachments {
+		views = append(views, newAttachmentView(item))
+	}
+	return nil, listAttachmentsOutput{Attachments: views}, nil
+}
+
+func newAttachmentView(a attachment.Attachment) attachmentView {
+	return attachmentView{
+		ID:        a.ID.String(),
+		ProjectID: a.ProjectID.String(),
+		TaskID:    a.TaskID.String(),
+		Filename:  a.Filename,
+		Path:      a.Path,
+		URI:       a.URI(),
+		MediaType: a.MediaType,
+		Size:      a.Size,
+		Caption:   a.Caption,
+		CreatedAt: a.CreatedAt.UTC().Format(time.RFC3339Nano),
+	}
+}
+
 func newQuestionView(q question.Question) questionView {
 	view := questionView{
 		ID:         q.ID.String(),
@@ -796,12 +934,18 @@ func newExecutionBundleView(b bundle.Bundle) executionBundleView {
 		questions = append(questions, newQuestionView(q))
 	}
 
+	attachments := make([]attachmentView, 0, len(b.Attachments))
+	for _, item := range b.Attachments {
+		attachments = append(attachments, newAttachmentView(item))
+	}
+
 	view := executionBundleView{
-		Task:      newTaskView(b.Task),
-		Children:  children,
-		Decisions: decisions,
-		Questions: questions,
-		Markdown:  b.Markdown(),
+		Task:        newTaskView(b.Task),
+		Children:    children,
+		Decisions:   decisions,
+		Questions:   questions,
+		Attachments: attachments,
+		Markdown:    b.Markdown(),
 	}
 	if b.Parent != nil {
 		parent := newTaskView(*b.Parent)

@@ -97,6 +97,16 @@ func (m *Model) document() []string {
 		}
 		lines = append(lines, "")
 	}
+	if items := m.detail.Attachments; len(items) > 0 {
+		lines = append(lines, render.SectionLabel(m.styles, "ATTACHMENTS"))
+		for _, item := range items {
+			lines = append(lines, fmt.Sprintf("  %s  %s  %s", item.ID, item.Filename, item.MediaType))
+			if item.Caption != "" {
+				lines = append(lines, "     "+m.styles.Muted.Render(item.Caption))
+			}
+		}
+		lines = append(lines, "")
+	}
 	if questions := m.detail.Questions; len(questions) > 0 {
 		idWidth := render.QuestionIDWidth(questions)
 		lines = append(lines, render.SectionLabel(m.styles, "OPEN QUESTIONS"))

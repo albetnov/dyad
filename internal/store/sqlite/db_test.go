@@ -67,6 +67,12 @@ func TestOpenMigrate(t *testing.T) {
 	if !db.Gorm.Migrator().HasTable(&questionPathScopeRow{}) {
 		t.Fatal("question_path_scopes table was not created")
 	}
+	if !db.Gorm.Migrator().HasTable(&attachmentRow{}) {
+		t.Fatal("attachments table was not created")
+	}
+	if !db.Gorm.Migrator().HasIndex(&attachmentRow{}, "idx_attachments_project_task") {
+		t.Fatal("attachments project/task index was not created")
+	}
 	if !db.Gorm.Migrator().HasColumn(&projectRow{}, "RootPath") {
 		t.Fatal("projects.root_path column was not created")
 	}
@@ -93,6 +99,22 @@ func TestOpenMigrate(t *testing.T) {
 	}
 	if !db.Gorm.Migrator().HasIndex(&questionPathScopeRow{}, "idx_question_path_scopes_question_position") {
 		t.Fatal("question path scope index was not created")
+	}
+
+	var searchTable string
+	if err := db.Gorm.Raw("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'search_index'").Scan(&searchTable).Error; err != nil {
+		t.Fatalf("read search_index table: %v", err)
+	}
+	if searchTable != "search_index" {
+		t.Fatal("search_index FTS5 table was not created")
+	}
+
+	var triggerCount int64
+	if err := db.Gorm.Raw("SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'search_%'").Scan(&triggerCount).Error; err != nil {
+		t.Fatalf("count search triggers: %v", err)
+	}
+	if triggerCount != 12 {
+		t.Fatalf("search triggers = %d, want 12", triggerCount)
 	}
 
 	var journalMode string

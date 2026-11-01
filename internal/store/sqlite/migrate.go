@@ -22,8 +22,12 @@ func Migrate(ctx context.Context, db *gorm.DB) error {
 		&decisionPathScopeRow{},
 		&questionRow{},
 		&questionPathScopeRow{},
+		&attachmentRow{},
 	); err != nil {
 		return fmt.Errorf("auto migrate: %w", err)
+	}
+	if err := migrateSearch(ctx, db); err != nil {
+		return err
 	}
 	return nil
 }

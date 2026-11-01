@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -11,9 +12,12 @@ import (
 	mcpgo "github.com/modelcontextprotocol/go-sdk/mcp"
 	"gorm.io/gorm/logger"
 
+	"github.com/albetnov/dyad/internal/attachment"
 	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/decision"
+	"github.com/albetnov/dyad/internal/project"
 	"github.com/albetnov/dyad/internal/question"
+	"github.com/albetnov/dyad/internal/search"
 	"github.com/albetnov/dyad/internal/store/sqlite"
 	"github.com/albetnov/dyad/internal/task"
 )
@@ -41,10 +45,24 @@ func newTestServer(t *testing.T) (*Server, *task.Service) {
 		}
 	})
 
+	projectRepo := sqlite.NewProjectRepository(db.Gorm)
+	for _, root := range []string{"/tmp/dyad-test-one", "/tmp/dyad-test-two"} {
+		if _, err := projectRepo.Upsert(context.Background(), project.Project{Name: filepath.Base(root), RootPath: root}); err != nil {
+			t.Fatalf("register test project: %v", err)
+		}
+	}
+
 	decisionService := decision.NewService(sqlite.NewDecisionRepository(db.Gorm), testClock())
 	service := task.NewService(sqlite.NewTaskRepository(db.Gorm), decisionService, testClock())
 	questionService := question.NewService(sqlite.NewQuestionRepository(db.Gorm), service, decisionService, testClock())
-	return New(core.ProjectID(1), service, decisionService, questionService, nil), service
+	attachmentService := attachment.NewService(
+		sqlite.NewAttachmentRepository(db.Gorm),
+		service,
+		testClock(),
+		filepath.Join(t.TempDir(), "attachments"),
+	)
+	searchService := search.NewService(sqlite.NewSearchRepository(db.Gorm))
+	return New(core.ProjectID(1), service, decisionService, questionService, attachmentService, searchService, nil), service
 }
 
 func connectTestClient(t *testing.T, server *Server) *mcpgo.ClientSession {
@@ -132,6 +150,7 @@ func TestServerListsTools(t *testing.T) {
 		"raise_decision_request", "list_decisions", "get_decision",
 		"update_decision_status", "supersede_decision",
 		"raise_open_question", "list_questions", "get_question", "resolve_open_question",
+		"search", "attach_file", "list_attachments",
 	} {
 		if !names[name] {
 			t.Fatalf("tool %q not registered; got %+v", name, names)
@@ -1007,5 +1026,69 @@ func TestInvalidStatusReturnsToolError(t *testing.T) {
 	}
 	if !strings.Contains(toolText(t, result), "invalid input") {
 		t.Fatalf("tool error = %q, want invalid input", toolText(t, result))
+	}
+}
+
+func TestSearchAndAttachmentTools(t *testing.T) {
+	server, service := newTestServer(t)
+	created, err := service.Add(context.Background(), task.AddInput{
+		ProjectID:   1,
+		Title:       "Auth work",
+		Description: "Rotate refresh tokens",
+	})
+	if err != nil {
+		t.Fatalf("Add() error = %v", err)
+	}
+
+	source := filepath.Join(t.TempDir(), "spec.md")
+	if err := os.WriteFile(source, []byte("# OAuth discovery\nRefresh tokens rotate."), 0o600); err != nil {
+		t.Fatalf("write attachment source: %v", err)
+	}
+
+	session := connectTestClient(t, server)
+
+	attached := callTool[attachmentView](t, session, "attach_file", map[string]any{
+		"task_id": created.ID.String(),
+		"path":    source,
+		"caption": "Auth specification",
+	})
+	if attached.ID == "" || attached.TaskID != created.ID.String() || attached.URI == "" {
+		t.Fatalf("attach_file = %+v", attached)
+	}
+
+	listed := callTool[listAttachmentsOutput](t, session, "list_attachments", map[string]any{
+		"task_id": created.ID.String(),
+	})
+	if len(listed.Attachments) != 1 || listed.Attachments[0].ID != attached.ID {
+		t.Fatalf("list_attachments = %+v", listed)
+	}
+
+	bundleView := callTool[executionBundleView](t, session, "get_task_execution_bundle", map[string]any{
+		"task_id": created.ID.String(),
+	})
+	if len(bundleView.Attachments) != 1 || bundleView.Attachments[0].URI != attached.URI {
+		t.Fatalf("bundle attachments = %+v", bundleView.Attachments)
+	}
+	if !strings.Contains(bundleView.Markdown, "## Attachments") || !strings.Contains(bundleView.Markdown, attached.URI) {
+		t.Fatalf("bundle markdown = %q", bundleView.Markdown)
+	}
+
+	found := callTool[searchOutput](t, session, "search", map[string]any{
+		"query": "discovery",
+	})
+	if len(found.Results) != 1 || found.Results[0].Kind != string(search.KindAttachment) {
+		t.Fatalf("search = %+v", found)
+	}
+	if found.Results[0].ProjectName == "" || found.Results[0].ID != attached.ID {
+		t.Fatalf("search result = %+v", found.Results[0])
+	}
+
+	tasksOnly := callTool[searchOutput](t, session, "search", map[string]any{
+		"query": "rotate",
+		"kind":  string(search.KindTask),
+		"limit": 5,
+	})
+	if len(tasksOnly.Results) != 1 || tasksOnly.Results[0].ID != created.ID.String() {
+		t.Fatalf("search tasks = %+v", tasksOnly)
 	}
 }

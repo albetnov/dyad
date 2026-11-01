@@ -10,9 +10,11 @@ import (
 
 	mcpgo "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/albetnov/dyad/internal/attachment"
 	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/decision"
 	"github.com/albetnov/dyad/internal/question"
+	"github.com/albetnov/dyad/internal/search"
 	"github.com/albetnov/dyad/internal/task"
 )
 
@@ -24,26 +26,32 @@ for batches with per-item results. Use get_task_execution_bundle for prompt-read
 task context including parent, children, matching accepted decisions, and open questions. Use raise_decision_request,
 list_decisions, get_decision, update_decision_status, and supersede_decision
 for architectural decision records. Use raise_open_question, list_questions,
-get_question, and resolve_open_question for contextual open questions.`
+get_question, and resolve_open_question for contextual open questions.
+Use search for cross-project full-text search. Use attach_file and
+list_attachments to store files with tasks and include their URIs in bundles.`
 
 // Server is Dyad's MCP adapter.
 type Server struct {
-	projectID core.ProjectID
-	tasks     *task.Service
-	decisions *decision.Service
-	questions *question.Service
-	sessionID string
-	sdk       *mcpgo.Server
+	projectID   core.ProjectID
+	tasks       *task.Service
+	decisions   *decision.Service
+	questions   *question.Service
+	attachments *attachment.Service
+	search      *search.Service
+	sessionID   string
+	sdk         *mcpgo.Server
 }
 
 // New constructs the MCP server and registers its tools.
-func New(projectID core.ProjectID, tasks *task.Service, decisions *decision.Service, questions *question.Service, logger *slog.Logger) *Server {
+func New(projectID core.ProjectID, tasks *task.Service, decisions *decision.Service, questions *question.Service, attachments *attachment.Service, searching *search.Service, logger *slog.Logger) *Server {
 	s := &Server{
-		projectID: projectID,
-		tasks:     tasks,
-		decisions: decisions,
-		questions: questions,
-		sessionID: newSessionID(),
+		projectID:   projectID,
+		tasks:       tasks,
+		decisions:   decisions,
+		questions:   questions,
+		attachments: attachments,
+		search:      searching,
+		sessionID:   newSessionID(),
 	}
 
 	s.sdk = mcpgo.NewServer(
@@ -151,6 +159,21 @@ func New(projectID core.ProjectID, tasks *task.Service, decisions *decision.Serv
 		Name:        "resolve_open_question",
 		Description: "Resolve an open question into an accepted architectural decision and link both records.",
 	}, s.resolveOpenQuestion)
+
+	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+		Name:        "search",
+		Description: "Search tasks, decisions, questions, and attachments across all registered projects with SQLite FTS5.",
+	}, s.searchRecords)
+
+	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+		Name:        "attach_file",
+		Description: "Copy a file into Dyad's central attachment store, link it to a task, and index its text or caption.",
+	}, s.attachFile)
+
+	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+		Name:        "list_attachments",
+		Description: "List attachments in the current project, optionally limited to one task.",
+	}, s.listAttachments)
 
 	return s
 }

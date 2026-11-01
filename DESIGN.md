@@ -95,7 +95,7 @@ components:
 
 Dyad's terminal shell is a clerk's desk of case files. Every panel is a card with its name set into the top edge; the file in hand is double-ruled and the rest are single-ruled. State is a stamp — a filled chip that always reads as words — never a mood. One meter measures how long each open claim has gone quiet. The ground stays the terminal's own: the desk is built from cards, insets, chips, and the meter, not from a painted canvas.
 
-The shell is also the ledger's editing surface. Creating and editing a task opens a centred modal card of framed fields; transitioning and claiming act on the case-file card in place, and every write has an explicit save. The modal is the one interrupted surface: the deck steps back while it is open, the card scrolls under keyboard focus, and it closes on save or cancel. Parent and scope fields are searchable select boxes with a chevron, criteria and description are textareas, decisions and questions open as drawers in the case-file card, and search drops a query strip into the tree.
+The shell is also the ledger's editing surface. Creating and editing a task opens a centred modal card of framed fields; transitioning and claiming act on the case-file card in place, and every write has an explicit save. The modal is the one interrupted surface: the deck steps back while it is open, the card scrolls under keyboard focus, and it closes on save or cancel. Parent and scope fields are searchable select boxes with a chevron, criteria and description are textareas, decisions, questions, and attached files open as drawers in the case-file card, `/` filters the current tree, and `Ctrl+F` opens a cross-project FIND card in the inspector.
 
 **Key Characteristics:**
 - Cards, not panes: a 1-cell frame, a 1-cell padding column, and a name in the top edge. The task list repeats that grammar at row scale.
@@ -104,6 +104,7 @@ The shell is also the ledger's editing surface. Creating and editing a task open
 - One painted band: the header bar is the only full-width ground. Card bodies and unselected tiles stay transparent; only the selected tile is filled.
 - State is a stamp: status, decision state, priority, and counts are filled chips with words in them.
 - One meter, real time: only open claims draw a bar, the bar is time since that claim last moved, and its exact delay sits beside it on the claim row.
+- Two search scales: `/` filters the current tree; `Ctrl+F` finds tasks, decisions, questions, and files across every registered project. Both use an inset query row, a filled selection, and the same tab.
 - Density is ruled and exact: fixed label column, tabular IDs and durations, one blank row between sections and tiles.
 
 ## Colors
@@ -166,8 +167,9 @@ A fixed frame: one header bar, the card deck, one footer hint line. The deck is 
 - **Task modal:** `a` and `e` centre a double-ruled card over the live deck, which fades behind it. Its width is `width-4` below 80 columns and `width-12` above, clamped to `50..84`, so the form keeps its room on narrow terminals and the deck keeps at least five cells on each side when there is room. Its height is what its fields need, settled to leave deck rows above and below where the terminal allows; the header and footer never move. The card's right edge reports `position/total` while its body scrolls. Each field is a framed box named in its top edge: `TITLE` carries a `REQUIRED` right label, `PARENT` and `SCOPES` carry the right-aligned `▾` that turns `▴` while open, and `CRITERIA` and `DESC` are textareas. The focused box is double-ruled with an inset value well and one amber caret; the others are rounded and truncate with `...`. Tall modals keep one blank row between boxes and three textarea rows; short ones drop the gap so every box stays whole.
 - **Status picker:** fields as `LABEL` + 2 spaces + value. The focused value is a well that spans the rest of the card's content width, with a one-cell amber caret. `DESC` replaces `DESCRIPTION` so every label keeps the column.
 - **Field dropdowns:** a nested card inside the modal, full content width, named `SCOPES` or `PARENT` in its own top edge, with the filter row and at most five option rows; the right label reports `position/total`, or the scope catalog's `loading` / `! catalog`. The modal scrolls to the dropdown, so the sheet may use the content height at the 60x12 floor instead of flattening; below four content rows it falls back to an inset filter row and indented option rows.
-- **Drawer:** record rows, one hairline, then the selected record's detail; the list and detail scroll independently and the detail wraps inside the label column.
-- **Search strip:** the tree card's first content row, on the inset ground: `/` in amber, the query, and the caret.
+- **Drawer:** record rows, one hairline, then the selected record's detail; the list and detail scroll independently and the detail wraps inside the label column. Decisions, questions, and attachments share the shape.
+- **FIND card:** the inspector's query strip, a ranked result list, one hairline, and the selected result's match detail. The list takes half the remaining content rows; the detail takes the rest and scrolls independently. The card edge reports the live result count, `searching`, or `!`.
+- **Search strip:** the tree card's first content row, on the inset ground: `/` in amber, the query, and the caret. It filters the current project; `Ctrl+F` is the cross-project FIND card.
 - **Rhythm:** no rules at frame edges; the card edge is the only full-width geometry. Hairlines appear once inside the case file and once inside a drawer.
 
 ## Elevation & Depth
@@ -226,14 +228,17 @@ The inspector. A stamp row — the status chip, then `PARTIAL n%` in amber when 
 ### Status picker
 `s` opens `STATUS TSK-n`: `CURRENT` with the status stamp, `MOVE TO` with only the transitions the domain allows, then the `SUMMARY` field. The chosen transition is a filled row carrying the tab while the list owns the keyboard, and underlined while the summary does. A terminal transition (`done`, `cancelled`) arms on the first `Enter` and states the warning in coral; the second `Enter` applies it. Below ten content rows the picker drops its spacer rows, so the warning and the summary still fit at the 60x12 floor.
 
-### Record drawer
-`d` opens `DECISIONS`; `Q` opens `QUESTIONS`. Rows are `ID`, a stamp (`ACCEPTED`, `PROPOSED`, `HIGH`, …), and the title; the selected row is filled and carries the tab in the focused card, underlined otherwise. One hairline separates the list from the detail half (`STATUS`, `CONTEXT`, `DECISION`, `OPTIONS`, `CONSEQS`, `SCOPES` for decisions; `PRIORITY`, `STATUS`, `TASK`, `CONTEXT`, `SCOPES` for questions). `j` / `k` move, `g` / `G` jump to the ends, `PgUp` / `PgDn` scroll the detail.
+### Record and attachment drawers
+`d` opens `DECISIONS`; `Q` opens `QUESTIONS`; `f` opens `ATTACHMENTS` for the selected task. Rows are `ID`, a stamp, and the title or filename; the selected row is filled and carries the tab in the focused card, underlined otherwise. One hairline separates the list from the detail half (`STATUS`, `CONTEXT`, `DECISION`, `OPTIONS`, `CONSEQS`, `SCOPES` for decisions; `PRIORITY`, `STATUS`, `TASK`, `CONTEXT`, `SCOPES` for questions; `TYPE`, `SIZE`, `CAPTION`, `URI`, `PATH` for attachments). `j` / `k` move, `g` / `G` jump to the ends, `PgUp` / `PgDn` scroll the detail. An empty attachment list names the selected task and prints the exact `dyad attachment add TSK-n PATH` command instead of a generic empty line.
+
+### Find card
+`Ctrl+F` opens `FIND` in the inspector across every registered project. The first content row is an inset query strip with `>` in amber, the query, and the caret. Results are ranked by FTS and read `KIND`, project name, record ID, then title; `TASK`, `ADR`, `ASK`, and `FILE` are quiet chips, because the family is a category, not a state. The selected row is filled and carries the tab. One hairline separates the list from `PROJECT`, `MATCH`, `TITLE`, and `KIND`; `MATCH` comes first so the bracketed snippet survives at the 60x12 floor. `↑` / `↓` move, `PgUp` / `PgDn` scroll the detail, `Enter` opens a task from the current project, and `Esc` closes. A task from another project states that project and stays put; other record families are inspectable but read-only here. While the query is empty the card teaches what it covers; while it waits it reads `searching` in the edge; a failure replaces the list with a coral `! message`.
 
 ### Search strip
 `/` gives the tree card a first content row on the inset ground: `/` in amber, the query, and the caret. Matching task IDs and titles stay with their ancestors, and collapsed rows expand while the filter is active. `Enter` applies, `Esc` clears, and text keys go to the query instead of the shell.
 
 ### Footer
-Plain ground, no band. Hints are `keys` in amber bold and descriptions muted, joined by two spaces after one leading space, dropped from the end to fit. The tree shows `q quit`, `tab`, `a new`, `e edit`, `s status`, `c claim`, `/ search`, `d adrs`, `Q asks`, `r refresh`; the inspector shows `j/k scroll`; the task modal shows `tab field`, `shift+tab back`, `enter save` (or `enter newline`, `ctrl+s save` in a textarea, with `ctrl+t check` added to the criteria checklist), `esc cancel`, and `space pick` while `PARENT` or `SCOPES` is focused; either dropdown shows `type find`, `↑/↓ move`, `enter choose`, `esc close`; the status picker shows `j/k status`; drawers show `pgup/dn detail`; search shows `enter apply`, `esc clear`. At narrow widths the pane hint becomes `tab inspector` / `tab tasks`.
+Plain ground, no band. Hints are `keys` in amber bold and descriptions muted, joined by two spaces after one leading space, dropped from the end to fit. The tree shows `q quit`, `tab`, `a new`, `e edit`, `s status`, `c claim`, `f files`, `ctrl+f find`, `/ search`, `d adrs`, `Q asks`, `r refresh`; the inspector shows `j/k scroll`, `f files`; the task modal shows `tab field`, `shift+tab back`, `enter save` (or `enter newline`, `ctrl+s save` in a textarea, with `ctrl+t check` added to the criteria checklist), `esc cancel`, and `space pick` while `PARENT` or `SCOPES` is focused; either dropdown shows `type find`, `↑/↓ move`, `enter choose`, `esc close`; the status picker shows `j/k status`; drawers show `pgup/dn detail`; search shows `enter apply`, `esc clear`; the FIND card shows `type find`, `↑/↓ move`, `enter open`, `esc close`. At narrow widths the pane hint becomes `tab inspector` / `tab tasks`.
 
 ### Too-small frame
 Below 60x12 the deck is replaced by three centred lines: `terminal too small: need 60x12`, the current size, and `resize the window, or press q to quit`. No card fragments survive.
@@ -251,6 +256,8 @@ Below 60x12 the deck is replaced by three centred lines: `terminal too small: ne
 - **Do** keep the desk visible while a drawer browses; the task modal floats over it, fades the deck behind, and opens and closes as one deliberate act.
 - **Do** cap option lists at five rows, show the position when they scroll, and keep them searchable; scope options are unique path scopes, while parent options are task rows that exclude the edited task and its descendants.
 - **Do** keep every write explicit: a form with `Enter` (or `Ctrl+S` from a textarea) to save, `Esc` to cancel, and the error left in place.
+- **Do** keep the FIND card read-only except for opening a current-project task; name the owning project when a result belongs elsewhere.
+- **Do** teach the recovery in an empty state: name the task and print the exact attachment command.
 
 ### Don't:
 - **Don't** paint the terminal background or assume a dark one; the bar and the insets are the only grounds.
@@ -258,3 +265,4 @@ Below 60x12 the deck is replaced by three centred lines: `terminal too small: ne
 - **Don't** put a heading row inside a card that already has a name in its edge.
 - **Don't** encode state in colour alone; `NO_COLOR` must keep every distinction through text, weight, reverse video, underline, and the double frame.
 - **Don't** number sections or add eyebrows; uppercase labels carry the structure.
+- **Don't** switch projects implicitly from a find result or treat a cross-project record as editable here.

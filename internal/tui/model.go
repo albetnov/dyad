@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"charm.land/bubbles/v2/key"
@@ -15,9 +16,11 @@ import (
 	"github.com/albetnov/dyad/internal/decision"
 	"github.com/albetnov/dyad/internal/project"
 	"github.com/albetnov/dyad/internal/question"
+	"github.com/albetnov/dyad/internal/search"
 	"github.com/albetnov/dyad/internal/task"
 	"github.com/albetnov/dyad/internal/tui/drawer"
 	"github.com/albetnov/dyad/internal/tui/editor"
+	"github.com/albetnov/dyad/internal/tui/finder"
 	"github.com/albetnov/dyad/internal/tui/inspector"
 	"github.com/albetnov/dyad/internal/tui/keys"
 	"github.com/albetnov/dyad/internal/tui/render"
@@ -65,10 +68,21 @@ type recordsMsg struct {
 // errRecordDrawersUnavailable is reported when the shell has no catalog port.
 var errRecordDrawersUnavailable = errors.New("record drawers are unavailable")
 
+// errGlobalSearchUnavailable is reported when the shell has no search port.
+var errGlobalSearchUnavailable = errors.New("cross-project search is unavailable")
+
 // claimMsg reports the result of a claim executed in a tea.Cmd.
 type claimMsg struct {
 	task task.Task
 	err  error
+}
+
+// findMsg carries the result of one cross-project query. The generation
+// discards answers that arrived after a newer query.
+type findMsg struct {
+	generation int
+	results    []search.Result
+	err        error
 }
 
 // spinnerFrames is the Braille spinner shown while a refresh is in flight.
@@ -97,6 +111,8 @@ type Model struct {
 
 	form editor.Model
 
+	finder finder.Model
+
 	drawer         drawer.Model
 	decisions      []decision.Decision
 	questions      []question.Question
@@ -109,6 +125,8 @@ type Model struct {
 	focus   Focus
 	loaded  bool
 	loadErr error
+
+	findGeneration int
 
 	refreshing   bool
 	spinnerFrame int
@@ -142,6 +160,7 @@ func New(ctx context.Context, backend Backend, options Options) Model {
 		tree:       tree.New(styles, binds, now),
 		inspect:    inspector.New(styles, binds, options.Motion, now),
 		form:       editor.New(ctx, backend.Editor, options.Agent, styles, binds),
+		finder:     finder.New(styles, binds),
 		drawer:     drawer.New(styles, binds),
 		refreshing: true,
 	}
@@ -181,11 +200,21 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.taskID != m.tree.SelectedID() {
 			return m, nil
 		}
+		if m.drawer.Open() && m.drawer.Kind() == drawer.KindAttachments {
+			if msg.err != nil {
+				m.drawer.SetError(msg.err)
+			} else {
+				m.drawer.SetAttachments(msg.taskID, msg.detail.Attachments)
+			}
+		}
 		m.inspect.SetDetail(msg.detail, msg.err)
 		return m, nil
 	case recordsMsg:
 		m.applyRecords(msg)
 		return m, nil
+	case findMsg:
+		cmd := m.applyFind(msg)
+		return m, cmd
 	case editor.SavedMsg:
 		cmd := m.applySaved(msg)
 		return m, cmd
@@ -283,6 +312,9 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if msg.Code == 'c' && msg.Mod.Contains(tea.ModCtrl) {
 		return m, tea.Quit
 	}
+	if m.finder.IsOpen() {
+		return m.handleFinderKey(msg)
+	}
 	if m.tree.Editing() {
 		return m, m.searchKey(msg)
 	}
@@ -334,6 +366,10 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case key.Matches(msg, m.keys.Search):
 		m.startSearch()
 		return m, nil
+	case key.Matches(msg, m.keys.Find):
+		return m, m.startFinder()
+	case key.Matches(msg, m.keys.Files):
+		return m, m.openAttachmentDrawer()
 	}
 
 	if m.drawer.Open() && m.focus == FocusInspector {
@@ -408,6 +444,11 @@ func (m *Model) applyClaim(msg claimMsg) tea.Cmd {
 // handlePaste inserts pasted text into the active text owner.
 func (m *Model) handlePaste(msg tea.PasteMsg) tea.Cmd {
 	switch {
+	case m.finder.IsOpen():
+		if m.finder.Insert(msg.Content) {
+			return m.findCmd(m.finder.Query())
+		}
+		return nil
 	case m.tree.Editing():
 		return m.searchKey(msg)
 	case !m.form.Open():
@@ -418,6 +459,7 @@ func (m *Model) handlePaste(msg tea.PasteMsg) tea.Cmd {
 
 // openDrawer toggles a record drawer and asks the catalog for a fresh list.
 func (m *Model) openDrawer(kind drawer.Kind) tea.Cmd {
+	m.finder.Close()
 	if !m.drawer.Toggle(kind) {
 		m.focus = FocusTree
 		m.relayout()
@@ -484,6 +526,7 @@ func (m *Model) applyRecords(msg recordsMsg) {
 // startSearch gives the keyboard to the tree's search line. The previous query
 // is kept so / can refine an applied filter.
 func (m *Model) startSearch() {
+	m.finder.Close()
 	m.closeDrawer()
 	m.inspect.SetActionError("")
 	m.tree.StartSearch()
@@ -506,6 +549,139 @@ func (m *Model) searchKey(msg tea.Msg) tea.Cmd {
 	return m.afterTree(before, false)
 }
 
+// startFinder gives the inspector to the cross-project FIND card without
+// disturbing the project-local tree filter.
+func (m *Model) startFinder() tea.Cmd {
+	m.closeDrawer()
+	m.tree.StopSearch()
+	m.inspect.SetActionError("")
+	m.finder.Open()
+	m.focus = FocusInspector
+	m.relayout()
+	if m.catalog == nil {
+		m.finder.SetError(errGlobalSearchUnavailable)
+	}
+	return nil
+}
+
+// handleFinderKey owns the keyboard while the FIND card is open. Printable
+// text edits the query; arrows move the result selection; Enter opens a task.
+func (m Model) handleFinderKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	switch msg.Code {
+	case tea.KeyEscape:
+		m.finder.Close()
+		m.focus = FocusTree
+		m.relayout()
+		return m, nil
+	case tea.KeyEnter:
+		return m, m.openFinderResult()
+	}
+	changed, cmd := m.finder.Update(msg)
+	if changed {
+		return m, m.findCmd(m.finder.Query())
+	}
+	return m, cmd
+}
+
+// findCmd runs one cross-project query. The generation lets the root discard a
+// slower answer that belongs to an older query.
+func (m *Model) findCmd(query string) tea.Cmd {
+	m.findGeneration++
+	generation := m.findGeneration
+	if strings.TrimSpace(query) == "" {
+		m.finder.Reset()
+		return nil
+	}
+	if m.catalog == nil {
+		m.finder.SetError(errGlobalSearchUnavailable)
+		return nil
+	}
+	m.finder.SetLoading()
+	catalog, ctx := m.catalog, m.ctx
+	return func() tea.Msg {
+		results, err := catalog.Search(ctx, query, 20)
+		return findMsg{generation: generation, results: results, err: err}
+	}
+}
+
+// applyFind stores a query answer unless a newer query already superseded it.
+func (m *Model) applyFind(msg findMsg) tea.Cmd {
+	if msg.generation != m.findGeneration || !m.finder.IsOpen() {
+		return nil
+	}
+	if msg.err != nil {
+		m.finder.SetError(msg.err)
+		return nil
+	}
+	m.finder.SetResults(msg.results)
+	return nil
+}
+
+// openFinderResult jumps to a task in the current project. Results from other
+// projects and non-task records stay inspectable but read-only.
+func (m *Model) openFinderResult() tea.Cmd {
+	result, ok := m.finder.Selected()
+	if !ok {
+		return nil
+	}
+	if result.Kind != search.KindTask {
+		m.finder.SetNotice("This record is read-only here. Open it from its drawer or the CLI.")
+		return nil
+	}
+
+	id, err := core.ParseTaskID(result.ID)
+	if err != nil {
+		m.finder.SetNotice(err.Error())
+		return nil
+	}
+	if result.ProjectID != m.project.ID {
+		name := result.ProjectName
+		if name == "" {
+			name = result.ProjectID.String()
+		}
+		m.finder.SetNotice(result.ID + " belongs to " + name + "; this shell is scoped to " + m.project.Name + ".")
+		return nil
+	}
+
+	m.finder.Close()
+	m.tree.ResetSearch()
+	m.tree.ExpandAncestors(id)
+	if !m.tree.SelectID(id) {
+		m.inspect.SetActionError("task " + id.String() + " is not in this project")
+		return nil
+	}
+	m.focus = FocusTree
+	m.relayout()
+	m.trackSelection(true)
+	return m.detailCmd()
+}
+
+// openAttachmentDrawer lists the selected task's files in the inspector.
+func (m *Model) openAttachmentDrawer() tea.Cmd {
+	selected, ok := m.tree.Selected()
+	if !ok {
+		return nil
+	}
+	m.finder.Close()
+	if !m.drawer.Toggle(drawer.KindAttachments) {
+		m.focus = FocusTree
+		m.relayout()
+		return nil
+	}
+	m.focus = FocusInspector
+	m.tree.StopSearch()
+	m.inspect.SetActionError("")
+	detail := m.inspect.Detail()
+	if detail.Task.ID == selected.ID {
+		m.drawer.SetAttachments(selected.ID, detail.Attachments)
+		m.relayout()
+		return nil
+	}
+	m.drawer.SetAttachmentsLoading(selected.ID)
+	m.relayout()
+	return m.detailCmd()
+}
+
 // afterTree syncs the inspector with the tree and asks for the new detail.
 func (m *Model) afterTree(before core.TaskID, reset bool) tea.Cmd {
 	m.trackSelection(reset)
@@ -520,6 +696,14 @@ func (m *Model) afterTree(before core.TaskID, reset bool) tea.Cmd {
 // to the detail reply.
 func (m *Model) trackSelection(reset bool) {
 	selected, ok := m.tree.Selected()
+	if m.drawer.Open() && m.drawer.Kind() == drawer.KindAttachments {
+		switch {
+		case !ok:
+			m.drawer.SetAttachmentsLoading(0)
+		case m.drawer.AttachmentTask() != selected.ID:
+			m.drawer.SetAttachmentsLoading(selected.ID)
+		}
+	}
 	if reset {
 		m.inspect.Select(selected, ok)
 		return
@@ -591,6 +775,11 @@ func (m *Model) applyAction(a action) tea.Cmd {
 	case actionRefresh:
 		m.refreshing = true
 		commands := []tea.Cmd{m.loadCmd(), m.startTicks()}
+		if m.finder.IsOpen() {
+			if cmd := m.findCmd(m.finder.Query()); cmd != nil {
+				commands = append(commands, cmd)
+			}
+		}
 		if m.drawer.Open() && m.catalog != nil {
 			m.recordsLoading = true
 			m.syncCatalog()

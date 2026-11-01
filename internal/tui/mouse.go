@@ -20,7 +20,7 @@ func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	if m.form.Open() || m.tree.Editing() {
+	if m.form.Open() || m.tree.Editing() || m.finder.IsOpen() {
 		return m, nil
 	}
 
@@ -52,6 +52,19 @@ func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 // handleMouseWheel moves the tree selection or scrolls the inspector.
 func (m Model) handleMouseWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 	if !m.options.Mouse || m.tooSmall() || m.form.Open() || m.tree.Editing() {
+		return m, nil
+	}
+
+	if m.finder.IsOpen() {
+		if !m.inspectorContains(msg.X, msg.Y) {
+			return m, nil
+		}
+		switch msg.Button {
+		case tea.MouseWheelDown:
+			m.finder.Move(1)
+		case tea.MouseWheelUp:
+			m.finder.Move(-1)
+		}
 		return m, nil
 	}
 

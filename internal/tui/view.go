@@ -118,6 +118,11 @@ func (m Model) inspectorCard() (render.CardSpec, []string) {
 		spec.Title = m.form.Title()
 		spec.Marker = m.form.Marker()
 		return spec, m.form.Content()
+	case m.finder.IsOpen():
+		spec.Title = m.finder.Title()
+		spec.Right = m.finder.RightLabel()
+		spec.Marker = m.finder.Marker()
+		return spec, m.finder.Content()
 	case m.drawer.Open():
 		spec.Title = m.drawer.Title()
 		spec.Marker = m.drawer.Marker()

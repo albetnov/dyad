@@ -21,4 +21,4 @@
 ║   ╰────────────────────────────╯ ║ │   DEC-3  Defer refresh token rotation             │
 ║                                  ║ │                                                   │
 ╚══════════════════════════════════╝ ╰───────────────────────────────────────────────────╯
- [1mq[m [2mquit[m  [1mtab[m [2mpane[m  [1ma[m [2mnew[m  [1me[m [2medit[m  [1ms[m [2mstatus[m  [1mc[m [2mclaim[m  [1m/[m [2msearch[m  [1md[m [2madrs[m  [1mQ[m [2masks[m  [1mr[m [2mrefresh[m  
+ [1mq[m [2mquit[m  [1mtab[m [2mpane[m  [1ma[m [2mnew[m  [1me[m [2medit[m  [1ms[m [2mstatus[m  [1mc[m [2mclaim[m  [1mf[m [2mfiles[m  [1mctrl+f[m [2mfind[m  [1m/[m [2msearch[m       

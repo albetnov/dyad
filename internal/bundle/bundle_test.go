@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/albetnov/dyad/internal/attachment"
 	"github.com/albetnov/dyad/internal/bundle"
 	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/decision"
@@ -52,6 +53,17 @@ func (f *fakeQuestionMatcher) Matching(_ context.Context, projectID core.Project
 	return f.questions, f.err
 }
 
+type fakeAttachmentLister struct {
+	attachments []attachment.Attachment
+	err         error
+	got         attachment.ListInput
+}
+
+func (f *fakeAttachmentLister) List(_ context.Context, input attachment.ListInput) ([]attachment.Attachment, error) {
+	f.got = input
+	return f.attachments, f.err
+}
+
 func baseTask() task.ExecutionBundle {
 	return task.ExecutionBundle{
 		Task: task.Task{
@@ -87,7 +99,25 @@ func TestBuildEnrichesAndSorts(t *testing.T) {
 		},
 	}}
 
-	got, err := bundle.Build(context.Background(), core.TaskID(7), tasks, decisions, questions)
+	attachments := &fakeAttachmentLister{attachments: []attachment.Attachment{
+		{
+			ID:        core.AttachmentID(2),
+			ProjectID: core.ProjectID(1),
+			TaskID:    core.TaskID(7),
+			Filename:  "schema.json",
+			MediaType: "application/json",
+		},
+		{
+			ID:        core.AttachmentID(1),
+			ProjectID: core.ProjectID(1),
+			TaskID:    core.TaskID(7),
+			Filename:  "mock.png",
+			MediaType: "image/png",
+			Caption:   "A mock of the dashboard.",
+		},
+	}}
+
+	got, err := bundle.Build(context.Background(), core.TaskID(7), tasks, decisions, questions, attachments)
 	if err != nil {
 		t.Fatalf("Build() error = %v", err)
 	}
@@ -100,6 +130,9 @@ func TestBuildEnrichesAndSorts(t *testing.T) {
 	}
 	if questions.projectID != 1 || questions.taskID != 7 || len(questions.scopes) != 1 || questions.scopes[0] != "src/**" {
 		t.Fatalf("question matcher args = (%v, %v, %v)", questions.projectID, questions.taskID, questions.scopes)
+	}
+	if attachments.got.ProjectID != 1 || attachments.got.TaskID == nil || *attachments.got.TaskID != 7 {
+		t.Fatalf("attachment lister args = %+v", attachments.got)
 	}
 
 	if got.Task.ID != 7 || got.Parent != nil || len(got.Children) != 0 {
@@ -120,6 +153,14 @@ func TestBuildEnrichesAndSorts(t *testing.T) {
 	}
 	if len(gotQuestionIDs) != 2 || gotQuestionIDs[0] != 1 || gotQuestionIDs[1] != 2 {
 		t.Fatalf("question IDs = %v, want [1 2]", gotQuestionIDs)
+	}
+
+	gotAttachmentIDs := make([]core.AttachmentID, 0, len(got.Attachments))
+	for _, item := range got.Attachments {
+		gotAttachmentIDs = append(gotAttachmentIDs, item.ID)
+	}
+	if len(gotAttachmentIDs) != 2 || gotAttachmentIDs[0] != 1 || gotAttachmentIDs[1] != 2 {
+		t.Fatalf("attachment IDs = %v, want [1 2]", gotAttachmentIDs)
 	}
 
 	want := `# TSK-7 — Task
@@ -162,7 +203,20 @@ _None._
 - Task: TSK-7
 - Context: Audit metadata ages.
 
-### Q-2 — Project-wide? (medium)`
+### Q-2 — Project-wide? (medium)
+
+## Attachments
+
+### ATT-1 — mock.png
+
+- URI: dyad://attachment/ATT-1
+- Media type: image/png
+- Caption: A mock of the dashboard.
+
+### ATT-2 — schema.json
+
+- URI: dyad://attachment/ATT-2
+- Media type: application/json`
 
 	if markdown := got.Markdown(); markdown != want {
 		t.Fatalf("Markdown() mismatch\n--- got ---\n%s\n--- want ---\n%s", markdown, want)
@@ -174,17 +228,18 @@ func TestBuildEmptySections(t *testing.T) {
 		&fakeTaskBundler{bundle: baseTask()},
 		&fakeDecisionMatcher{},
 		&fakeQuestionMatcher{},
+		&fakeAttachmentLister{},
 	)
 	if err != nil {
 		t.Fatalf("Build() error = %v", err)
 	}
 
-	if len(got.Decisions) != 0 || len(got.Questions) != 0 {
-		t.Fatalf("decisions = %v, questions = %v", got.Decisions, got.Questions)
+	if len(got.Decisions) != 0 || len(got.Questions) != 0 || len(got.Attachments) != 0 {
+		t.Fatalf("decisions = %v, questions = %v, attachments = %v", got.Decisions, got.Questions, got.Attachments)
 	}
 
 	markdown := got.Markdown()
-	for _, want := range []string{"## Linked decisions\n\n_None._", "## Open questions\n\n_None._"} {
+	for _, want := range []string{"## Linked decisions\n\n_None._", "## Open questions\n\n_None._", "## Attachments\n\n_None._"} {
 		if !strings.Contains(markdown, want) {
 			t.Fatalf("Markdown() = %q, missing %q", markdown, want)
 		}
@@ -193,39 +248,51 @@ func TestBuildEmptySections(t *testing.T) {
 
 func TestBuildErrors(t *testing.T) {
 	tests := []struct {
-		name      string
-		tasks     *fakeTaskBundler
-		decisions *fakeDecisionMatcher
-		questions *fakeQuestionMatcher
-		wantErr   error
-		wantText  string
+		name        string
+		tasks       *fakeTaskBundler
+		decisions   *fakeDecisionMatcher
+		questions   *fakeQuestionMatcher
+		attachments *fakeAttachmentLister
+		wantErr     error
+		wantText    string
 	}{
 		{
-			name:      "task error",
-			tasks:     &fakeTaskBundler{err: core.ErrNotFound},
-			decisions: &fakeDecisionMatcher{},
-			questions: &fakeQuestionMatcher{},
-			wantErr:   core.ErrNotFound,
+			name:        "task error",
+			tasks:       &fakeTaskBundler{err: core.ErrNotFound},
+			decisions:   &fakeDecisionMatcher{},
+			questions:   &fakeQuestionMatcher{},
+			attachments: &fakeAttachmentLister{},
+			wantErr:     core.ErrNotFound,
 		},
 		{
-			name:      "decision error",
-			tasks:     &fakeTaskBundler{bundle: baseTask()},
-			decisions: &fakeDecisionMatcher{err: errors.New("decision boom")},
-			questions: &fakeQuestionMatcher{},
-			wantText:  "match decisions: decision boom",
+			name:        "decision error",
+			tasks:       &fakeTaskBundler{bundle: baseTask()},
+			decisions:   &fakeDecisionMatcher{err: errors.New("decision boom")},
+			questions:   &fakeQuestionMatcher{},
+			attachments: &fakeAttachmentLister{},
+			wantText:    "match decisions: decision boom",
 		},
 		{
-			name:      "question error",
-			tasks:     &fakeTaskBundler{bundle: baseTask()},
-			decisions: &fakeDecisionMatcher{},
-			questions: &fakeQuestionMatcher{err: errors.New("question boom")},
-			wantText:  "match questions: question boom",
+			name:        "question error",
+			tasks:       &fakeTaskBundler{bundle: baseTask()},
+			decisions:   &fakeDecisionMatcher{},
+			questions:   &fakeQuestionMatcher{err: errors.New("question boom")},
+			attachments: &fakeAttachmentLister{},
+			wantText:    "match questions: question boom",
+		},
+		{
+			name:        "attachment error",
+			tasks:       &fakeTaskBundler{bundle: baseTask()},
+			decisions:   &fakeDecisionMatcher{},
+			questions:   &fakeQuestionMatcher{},
+			attachments: &fakeAttachmentLister{err: errors.New("attachment boom")},
+			wantText:    "list attachments: attachment boom",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := bundle.Build(context.Background(), core.TaskID(7), tt.tasks, tt.decisions, tt.questions)
+			_, err := bundle.Build(context.Background(), core.TaskID(7), tt.tasks, tt.decisions, tt.questions, tt.attachments)
 			if err == nil {
 				t.Fatal("Build() error = nil, want error")
 			}

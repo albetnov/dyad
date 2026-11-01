@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/albetnov/dyad/internal/attachment"
 	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/decision"
 	"github.com/albetnov/dyad/internal/question"
@@ -29,18 +30,24 @@ type QuestionMatcher interface {
 	Matching(ctx context.Context, projectID core.ProjectID, taskID core.TaskID, taskPathScopes []string) ([]question.Question, error)
 }
 
+// AttachmentLister returns the task's stored attachments.
+type AttachmentLister interface {
+	List(ctx context.Context, input attachment.ListInput) ([]attachment.Attachment, error)
+}
+
 // Bundle is the prompt-ready context for a task plus linked records.
 type Bundle struct {
-	Task      task.Task
-	Parent    *task.Task
-	Children  []task.Task
-	Decisions []decision.Decision
-	Questions []question.Question
+	Task        task.Task
+	Parent      *task.Task
+	Children    []task.Task
+	Decisions   []decision.Decision
+	Questions   []question.Question
+	Attachments []attachment.Attachment
 }
 
 // Build loads the task bundle and enriches it with matching decisions and
 // questions.
-func Build(ctx context.Context, id core.TaskID, tasks TaskBundler, decisions DecisionMatcher, questions QuestionMatcher) (Bundle, error) {
+func Build(ctx context.Context, id core.TaskID, tasks TaskBundler, decisions DecisionMatcher, questions QuestionMatcher, attachments AttachmentLister) (Bundle, error) {
 	base, err := tasks.Bundle(ctx, id)
 	if err != nil {
 		return Bundle{}, err
@@ -56,15 +63,25 @@ func Build(ctx context.Context, id core.TaskID, tasks TaskBundler, decisions Dec
 		return Bundle{}, fmt.Errorf("match questions: %w", err)
 	}
 
+	matchedAttachments, err := attachments.List(ctx, attachment.ListInput{
+		ProjectID: base.Task.ProjectID,
+		TaskID:    &base.Task.ID,
+	})
+	if err != nil {
+		return Bundle{}, fmt.Errorf("list attachments: %w", err)
+	}
+
 	slices.SortFunc(matchedDecisions, func(a, b decision.Decision) int { return cmp.Compare(a.ID, b.ID) })
 	slices.SortFunc(matchedQuestions, func(a, b question.Question) int { return cmp.Compare(a.ID, b.ID) })
+	slices.SortFunc(matchedAttachments, func(a, b attachment.Attachment) int { return cmp.Compare(a.ID, b.ID) })
 
 	return Bundle{
-		Task:      base.Task,
-		Parent:    base.Parent,
-		Children:  base.Children,
-		Decisions: matchedDecisions,
-		Questions: matchedQuestions,
+		Task:        base.Task,
+		Parent:      base.Parent,
+		Children:    base.Children,
+		Decisions:   matchedDecisions,
+		Questions:   matchedQuestions,
+		Attachments: matchedAttachments,
 	}, nil
 }
 
@@ -100,14 +117,35 @@ func (b Bundle) Markdown() string {
 	} else {
 		for _, q := range b.Questions {
 			fmt.Fprintf(&builder, "### %s — %s (%s)\n\n", q.ID, q.Question, q.Priority)
+			wroteDetail := false
 			if q.TaskID != nil {
 				fmt.Fprintf(&builder, "- Task: %s\n", q.TaskID)
+				wroteDetail = true
 			}
 			if len(q.PathScopes) > 0 {
 				fmt.Fprintf(&builder, "- Path scopes: %s\n", strings.Join(q.PathScopes, ", "))
+				wroteDetail = true
 			}
 			if q.Context != "" {
 				fmt.Fprintf(&builder, "- Context: %s\n", q.Context)
+				wroteDetail = true
+			}
+			if wroteDetail {
+				builder.WriteString("\n")
+			}
+		}
+	}
+
+	builder.WriteString("## Attachments\n\n")
+	if len(b.Attachments) == 0 {
+		builder.WriteString("_None._\n\n")
+	} else {
+		for _, item := range b.Attachments {
+			fmt.Fprintf(&builder, "### %s — %s\n\n", item.ID, item.Filename)
+			fmt.Fprintf(&builder, "- URI: %s\n", item.URI())
+			fmt.Fprintf(&builder, "- Media type: %s\n", item.MediaType)
+			if item.Caption != "" {
+				fmt.Fprintf(&builder, "- Caption: %s\n", item.Caption)
 			}
 			builder.WriteString("\n")
 		}
