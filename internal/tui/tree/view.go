@@ -280,15 +280,23 @@ func (m *Model) tileClaim(index, width, indentWidth int, base, edge lipgloss.Sty
 		gap = 1
 	}
 	leftWidth := max(0, inner-blockWidth-gap)
+	stale := ""
+	if r.Task.StaleClaim(m.nowTime()) {
+		stale = "STALE CLAIM \u00b7 "
+	}
 	text := claimIdentity(r.Task)
-	if available := leftWidth - len(indent) - len(mark); available < 3 {
+	if available := leftWidth - len(indent) - len(mark) - len(stale); available < 3 {
 		text = ""
+		if leftWidth-len(indent)-len(mark) < len(stale)+3 {
+			stale = ""
+		}
 	} else {
 		text = ansi.Truncate(text, available, "...")
 	}
 	left := render.Spans(leftWidth, base,
 		render.Span{Text: indent},
 		render.Span{Text: mark, Style: m.styles.TileMuted},
+		render.Span{Text: stale, Style: m.styles.Held},
 		render.Span{Text: text, Style: m.styles.TileMuted},
 	)
 	return m.tileFrame(width, base, edge, left+base.Render(strings.Repeat(" ", gap))+block)
@@ -326,8 +334,7 @@ func (m *Model) tileFrame(width int, base, edge lipgloss.Style, body string) str
 
 // hasClaim reports whether a task carries self-reported claim metadata.
 func hasClaim(t task.Task) bool {
-	return t.ClaimedBy != nil || t.ClaimedAt != nil ||
-		t.ClaimedByHarness != nil || t.ClaimedByModel != nil
+	return t.HasClaim()
 }
 
 // claimIdentity names the claimant without the mark, which the tile's top edge

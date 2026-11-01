@@ -85,6 +85,12 @@ type claimMsg struct {
 	err  error
 }
 
+// unclaimMsg reports the result of a forced unclaim executed in a tea.Cmd.
+type unclaimMsg struct {
+	task task.Task
+	err  error
+}
+
 // findMsg carries the result of one cross-project query. The generation
 // discards answers that arrived after a newer query.
 type findMsg struct {
@@ -232,6 +238,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case claimMsg:
 		cmd := m.applyClaim(msg)
 		return m, cmd
+	case unclaimMsg:
+		cmd := m.applyUnclaim(msg)
+		return m, cmd
 	case tea.PasteMsg:
 		cmd := m.handlePaste(msg)
 		return m, cmd
@@ -371,6 +380,8 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, m.openStatusForm()
 	case key.Matches(msg, m.keys.Claim):
 		return m, m.claimCmd()
+	case key.Matches(msg, m.keys.Unclaim):
+		return m, m.unclaimCmd()
 	case key.Matches(msg, m.keys.Decisions):
 		return m, m.openDrawer(drawer.KindDecisions)
 	case key.Matches(msg, m.keys.Questions):
@@ -449,6 +460,18 @@ func (m *Model) applySaved(msg editor.SavedMsg) tea.Cmd {
 
 // applyClaim folds a claim back into the shell and reloads the ledger.
 func (m *Model) applyClaim(msg claimMsg) tea.Cmd {
+	if msg.err != nil {
+		m.inspect.SetActionError(msg.err.Error())
+		return nil
+	}
+	m.inspect.SetActionError("")
+	m.refreshing = true
+	return tea.Batch(m.loadCmd(), m.startTicks())
+}
+
+// applyUnclaim folds a forced unclaim back into the shell and reloads the
+// ledger.
+func (m *Model) applyUnclaim(msg unclaimMsg) tea.Cmd {
 	if msg.err != nil {
 		m.inspect.SetActionError(msg.err.Error())
 		return nil

@@ -24,7 +24,7 @@ Traditional project management tools (Jira, Linear, Trello) were built for human
 
 ### 🖥️ 1. Terminal Flight Deck (TUI)
 
-Vim-keybinding navigable interface (`h`/`j`/`k`/`l`) to review the task tree and inspect a task's status, claim metadata, path scopes, acceptance criteria, attachments, accepted decisions, and open questions directly in your terminal. Create and edit tasks in a form, transition and claim them from the inspector, open decision, question, attachment, and release drawers, filter the tree as you type, find context across every registered project with `Ctrl+F`, and cut planned milestones from the `RELEASES` drawer.
+Vim-keybinding navigable interface (`h`/`j`/`k`/`l`) to review the task tree and inspect a task's status, claim metadata, path scopes, acceptance criteria, attachments, accepted decisions, and open questions directly in your terminal. Create and edit tasks in a form, transition and claim them from the inspector, force a crashed agent's claim back to unassigned with `U`, open decision, question, attachment, and release drawers, filter the tree as you type, find context across every registered project with `Ctrl+F`, and cut planned milestones from the `RELEASES` drawer. Claims with no movement for more than 24 hours carry a `STALE CLAIM` badge.
 
 ### 🛡️ 2. Immutable Decision Logs (ADRs)
 
@@ -176,7 +176,7 @@ dyad release cut REL-1 --force
 
 ```
 
-Path scopes are relative to the project root and may include globs. Acceptance criteria are ordered and can be marked satisfied through MCP.
+Path scopes are relative to the project root. `*` and `?` match within one path segment, and `**` matches recursively across directories; `**/` also matches zero directories, so `src/**/*.go` covers `src/main.go`. A claim with no task movement for more than 24 hours is shown as `STALE CLAIM`; `U` in the TUI is the explicit reclamation action. Acceptance criteria are ordered and can be marked satisfied through MCP.
 
 Decision content is immutable after creation. Lifecycle commands change only status and supersession links; a proposed decision can be accepted or rejected, and an accepted decision can be superseded by another accepted decision.
 
@@ -227,6 +227,7 @@ The TUI needs a terminal of at least 60x12; below that it shows a "terminal too 
 | `e` | Edit the selected task's metadata |
 | `s` | Choose an allowed status transition and an optional summary |
 | `c` | Claim the selected task as the configured self-reported identity |
+| `U` | Force the selected non-terminal task back to `unassigned` and clear its claim |
 | `d` / `Q` | Toggle the decisions or questions drawer |
 | `R` | Toggle the `RELEASES` drawer; `Enter` cuts the selected planned release, arming a forced cut when critical questions block it |
 | `/` | Filter the current tree by task ID or title; `Enter` applies, `Esc` clears |

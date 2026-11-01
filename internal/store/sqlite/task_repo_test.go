@@ -314,6 +314,56 @@ func TestTaskRepositoryClaim(t *testing.T) {
 	}
 }
 
+func TestTaskRepositoryUnclaim(t *testing.T) {
+	db := openTestDB(t)
+	repo := NewTaskRepository(db.Gorm)
+	ctx := context.Background()
+	created := createTestTask(t, repo, task.Task{ProjectID: 1, Title: "Reclaim me"})
+	claimedAt := testNow.Add(time.Minute)
+	if _, err := repo.Claim(ctx, created.ID, task.AgentInfo{
+		Label:     "agent-a",
+		Harness:   "h",
+		Model:     "m",
+		SessionID: "s",
+	}, claimedAt); err != nil {
+		t.Fatalf("Claim() error = %v", err)
+	}
+
+	clearedAt := claimedAt.Add(time.Minute)
+	cleared, err := repo.Unclaim(ctx, created.ID, clearedAt)
+	if err != nil {
+		t.Fatalf("Unclaim() error = %v", err)
+	}
+	if cleared.Status != task.StatusUnassigned {
+		t.Fatalf("Status = %q, want unassigned", cleared.Status)
+	}
+	if cleared.ClaimedBy != nil || cleared.ClaimedByHarness != nil ||
+		cleared.ClaimedByModel != nil || cleared.ClaimedBySession != nil || cleared.ClaimedAt != nil {
+		t.Fatalf("claim metadata was not cleared: %+v", cleared)
+	}
+	if !cleared.UpdatedAt.Equal(clearedAt) {
+		t.Fatalf("UpdatedAt = %v, want %v", cleared.UpdatedAt, clearedAt)
+	}
+
+	if _, err := repo.Unclaim(ctx, core.TaskID(99), clearedAt); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("missing Unclaim() error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestTaskRepositoryUnclaimTerminal(t *testing.T) {
+	db := openTestDB(t)
+	repo := NewTaskRepository(db.Gorm)
+	created := createTestTask(t, repo, task.Task{
+		ProjectID: 1,
+		Title:     "Done",
+		Status:    task.StatusDone,
+	})
+
+	if _, err := repo.Unclaim(context.Background(), created.ID, testNow); !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("Unclaim(done) error = %v, want ErrConflict", err)
+	}
+}
+
 func TestTaskRepositoryClaimTerminal(t *testing.T) {
 	db := openTestDB(t)
 	repo := NewTaskRepository(db.Gorm)

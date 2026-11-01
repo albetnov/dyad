@@ -51,6 +51,7 @@ type fakeLoader struct {
 	infoUpdates   []task.UpdateInfoInput
 	statusUpdates []task.UpdateStatusInput
 	claims        []task.ClaimInput
+	unclaims      []core.TaskID
 }
 
 func (f *fakeLoader) Load(context.Context) (project.Project, []task.Task, error) {
@@ -246,6 +247,30 @@ func (f *fakeLoader) ClaimTask(_ context.Context, input task.ClaimInput) (task.T
 		if existing.Status == task.StatusUnassigned {
 			existing.Status = task.StatusInProgress
 		}
+		f.tasks[i] = existing
+		return existing, nil
+	}
+	return task.Task{}, core.ErrNotFound
+}
+
+func (f *fakeLoader) UnclaimTask(_ context.Context, id core.TaskID) (task.Task, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.unclaims = append(f.unclaims, id)
+	for i, existing := range f.tasks {
+		if existing.ID != id {
+			continue
+		}
+		if task.IsTerminal(existing.Status) {
+			return task.Task{}, core.ErrConflict
+		}
+		existing.Status = task.StatusUnassigned
+		existing.ClaimedBy = nil
+		existing.ClaimedByHarness = nil
+		existing.ClaimedByModel = nil
+		existing.ClaimedBySession = nil
+		existing.ClaimedAt = nil
 		f.tasks[i] = existing
 		return existing, nil
 	}
@@ -524,6 +549,13 @@ func applySaved(t *testing.T, m Model, msg editor.SavedMsg) Model {
 
 // applyClaim sends a claim result and replays the refresh load.
 func applyClaim(t *testing.T, m Model, msg claimMsg) Model {
+	t.Helper()
+	next, cmd := send(t, m, msg)
+	return replayLoads(t, next, cmd)
+}
+
+// applyUnclaim sends an unclaim result and replays the refresh load.
+func applyUnclaim(t *testing.T, m Model, msg unclaimMsg) Model {
 	t.Helper()
 	next, cmd := send(t, m, msg)
 	return replayLoads(t, next, cmd)

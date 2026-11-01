@@ -77,6 +77,25 @@ func (r *fakeRepository) Claim(_ context.Context, id core.TaskID, agent AgentInf
 	return task, nil
 }
 
+func (r *fakeRepository) Unclaim(_ context.Context, id core.TaskID, at time.Time) (Task, error) {
+	task, ok := r.tasks[id]
+	if !ok {
+		return Task{}, core.ErrNotFound
+	}
+	if IsTerminal(task.Status) {
+		return Task{}, core.ErrConflict
+	}
+	task.Status = StatusUnassigned
+	task.ClaimedBy = nil
+	task.ClaimedByHarness = nil
+	task.ClaimedByModel = nil
+	task.ClaimedBySession = nil
+	task.ClaimedAt = nil
+	task.UpdatedAt = at
+	r.tasks[id] = task
+	return task, nil
+}
+
 func (r *fakeRepository) UpdateStatus(_ context.Context, id core.TaskID, from Status, update StatusUpdate, at time.Time) (Task, error) {
 	task, ok := r.tasks[id]
 	if !ok {
@@ -538,6 +557,57 @@ func TestClaimBlockedTaskDoesNotBlock(t *testing.T) {
 	}
 	if claimed.ClaimedBy == nil || *claimed.ClaimedBy != "agent-b" {
 		t.Fatalf("ClaimedBy = %v, want agent-b", claimed.ClaimedBy)
+	}
+}
+
+func TestUnclaim(t *testing.T) {
+	service, _ := newTestService()
+	created := addTestTask(t, service, 1, "Crashed agent")
+	claimed, err := service.Claim(context.Background(), ClaimInput{
+		TaskID: created.ID,
+		Agent:  AgentInfo{Label: "agent-a", Harness: "h", Model: "m", SessionID: "s"},
+	})
+	if err != nil {
+		t.Fatalf("Claim() error = %v", err)
+	}
+	if claimed.Status != StatusInProgress {
+		t.Fatalf("claimed status = %q", claimed.Status)
+	}
+
+	cleared, err := service.Unclaim(context.Background(), created.ID)
+	if err != nil {
+		t.Fatalf("Unclaim() error = %v", err)
+	}
+	if cleared.Status != StatusUnassigned {
+		t.Fatalf("status = %q, want unassigned", cleared.Status)
+	}
+	if cleared.HasClaim() {
+		t.Fatalf("claim metadata was not cleared: %+v", cleared)
+	}
+}
+
+func TestUnclaimTerminalTask(t *testing.T) {
+	service, repo := newTestService()
+	created := addTestTask(t, service, 1, "Finished")
+	done := repo.tasks[created.ID]
+	done.Status = StatusDone
+	repo.tasks[created.ID] = done
+
+	if _, err := service.Unclaim(context.Background(), created.ID); !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("Unclaim(done) error = %v, want ErrConflict", err)
+	}
+}
+
+func TestUnclaimUnclaimedTaskIsIdempotent(t *testing.T) {
+	service, _ := newTestService()
+	created := addTestTask(t, service, 1, "Open")
+
+	cleared, err := service.Unclaim(context.Background(), created.ID)
+	if err != nil {
+		t.Fatalf("Unclaim() error = %v", err)
+	}
+	if !cleared.UpdatedAt.Equal(created.UpdatedAt) {
+		t.Fatalf("UpdatedAt moved from %v to %v", created.UpdatedAt, cleared.UpdatedAt)
 	}
 }
 

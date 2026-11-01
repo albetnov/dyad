@@ -114,6 +114,33 @@ func (r *TaskRepository) Claim(ctx context.Context, id core.TaskID, agent task.A
 	return r.Get(ctx, id)
 }
 
+// Unclaim clears self-reported ownership metadata and returns a non-terminal
+// task to unassigned.
+func (r *TaskRepository) Unclaim(ctx context.Context, id core.TaskID, at time.Time) (task.Task, error) {
+	result := r.db.WithContext(ctx).
+		Model(&taskRow{}).
+		Where("id = ? AND status NOT IN (?, ?)", int64(id), string(task.StatusDone), string(task.StatusCancelled)).
+		UpdateColumns(map[string]any{
+			"status":             string(task.StatusUnassigned),
+			"claimed_by":         nil,
+			"claimed_by_harness": nil,
+			"claimed_by_model":   nil,
+			"claimed_by_session": nil,
+			"claimed_at":         nil,
+			"updated_at":         at,
+		})
+	if result.Error != nil {
+		return task.Task{}, translateError(result.Error)
+	}
+	if result.RowsAffected == 0 {
+		if _, err := r.Get(ctx, id); err != nil {
+			return task.Task{}, err
+		}
+		return task.Task{}, fmt.Errorf("%w: task %s is finished", core.ErrConflict, id)
+	}
+	return r.Get(ctx, id)
+}
+
 // UpdateStatus atomically applies an expected-status transition.
 func (r *TaskRepository) UpdateStatus(ctx context.Context, id core.TaskID, from task.Status, update task.StatusUpdate, at time.Time) (task.Task, error) {
 	result := r.db.WithContext(ctx).

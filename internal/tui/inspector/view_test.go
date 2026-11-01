@@ -58,6 +58,31 @@ func TestDocumentRendersAttachments(t *testing.T) {
 	}
 }
 
+func TestDocumentMarksStaleClaim(t *testing.T) {
+	now := time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
+	m := New(theme.New(false, false), keys.Default(), false, func() time.Time { return now })
+	m.SetLoaded(true)
+
+	claimedAt := now.Add(-25 * time.Hour)
+	selected := task.Task{
+		ID:        core.TaskID(7),
+		ProjectID: core.ProjectID(1),
+		Title:     "Abandoned",
+		Status:    task.StatusInProgress,
+		ClaimedBy: new("agent-a"),
+		ClaimedAt: &claimedAt,
+		CreatedAt: claimedAt,
+		UpdatedAt: claimedAt,
+	}
+	m.Select(selected, true)
+	m.SetDetail(bundle.Bundle{Task: selected}, nil)
+	m.SetGeometry(80, 20)
+
+	if content := strings.Join(m.Content(), "\n"); !strings.Contains(content, "STALE CLAIM") {
+		t.Fatalf("Content() is missing the stale claim badge:\n%s", content)
+	}
+}
+
 func TestDocumentOmitsAttachmentsWhenEmpty(t *testing.T) {
 	m := New(theme.New(false, false), keys.Default(), false, nil)
 	m.SetLoaded(true)

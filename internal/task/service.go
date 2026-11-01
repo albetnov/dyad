@@ -198,6 +198,32 @@ func (s *Service) Claim(ctx context.Context, input ClaimInput) (Task, error) {
 	return claimed, nil
 }
 
+// Unclaim forcibly clears self-reported ownership metadata and returns a
+// non-terminal task to unassigned. It is idempotent for an unclaimed,
+// unassigned task and rejects finished work.
+func (s *Service) Unclaim(ctx context.Context, id core.TaskID) (Task, error) {
+	if !id.Valid() {
+		return Task{}, fmt.Errorf("%w: task id is required", core.ErrInvalidInput)
+	}
+
+	current, err := s.repo.Get(ctx, id)
+	if err != nil {
+		return Task{}, fmt.Errorf("load task: %w", err)
+	}
+	if IsTerminal(current.Status) {
+		return Task{}, fmt.Errorf("%w: task %s is %s", core.ErrConflict, current.ID, current.Status)
+	}
+	if current.Status == StatusUnassigned && !current.HasClaim() {
+		return current, nil
+	}
+
+	cleared, err := s.repo.Unclaim(ctx, id, s.clock.Now())
+	if err != nil {
+		return Task{}, fmt.Errorf("unclaim task: %w", err)
+	}
+	return cleared, nil
+}
+
 // UpdateStatus applies a validated status transition. Claim metadata never
 // authorizes or blocks an update.
 func (s *Service) UpdateStatus(ctx context.Context, input UpdateStatusInput) (Task, error) {

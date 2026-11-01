@@ -54,9 +54,12 @@ func (m *Model) document() []string {
 	}
 
 	lines = append(lines, m.chipRow(selected), "")
-	claimed := selected.ClaimedBy != nil
+	claimed := selected.HasClaim()
 	if claimed {
-		claim := *selected.ClaimedBy
+		claim := "unknown"
+		if selected.ClaimedBy != nil {
+			claim = *selected.ClaimedBy
+		}
 		if meta := render.JoinNonEmpty(" \u00b7 ", render.DerefString(selected.ClaimedByHarness), render.DerefString(selected.ClaimedByModel)); meta != "" {
 			claim += " \u00b7 " + meta
 		}
@@ -132,6 +135,9 @@ func (m *Model) document() []string {
 // chipRow stamps the record's state and its completion tracking.
 func (m *Model) chipRow(selected task.Task) string {
 	row := render.StatusChip(m.styles, selected.Status).Render()
+	if selected.StaleClaim(m.nowTime()) {
+		row += "  " + render.Chip("STALE CLAIM", m.styles.ChipHeld).Render()
+	}
 	if selected.CompletionRatio == nil {
 		return row
 	}

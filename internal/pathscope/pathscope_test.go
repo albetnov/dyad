@@ -39,6 +39,92 @@ func TestNormalizeRejectsInvalidScopes(t *testing.T) {
 	}
 }
 
+func TestNormalizeFile(t *testing.T) {
+	t.Parallel()
+
+	root := "/home/dev/project"
+	tests := []struct {
+		name  string
+		file  string
+		want  string
+		valid bool
+	}{
+		{name: "relative", file: "./src/auth/jwt_middleware.go", want: "src/auth/jwt_middleware.go", valid: true},
+		{name: "backslashes", file: `src\auth\jwt_middleware.go`, want: "src/auth/jwt_middleware.go", valid: true},
+		{name: "absolute inside root", file: root + "/src/auth/jwt_middleware.go", want: "src/auth/jwt_middleware.go", valid: true},
+		{name: "absolute with parent", file: root + "/src/auth/../jwt_middleware.go", want: "src/jwt_middleware.go", valid: true},
+		{name: "relative escape", file: "../secret.go", valid: false},
+		{name: "nested relative escape", file: "src/../../secret.go", valid: false},
+		{name: "absolute escape", file: "/home/dev/other/secret.go", valid: false},
+		{name: "project root", file: root, valid: false},
+		{name: "windows absolute", file: `C:\project\src\main.go`, valid: false},
+		{name: "empty", file: " ", valid: false},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := NormalizeFile(root, test.file)
+			if !test.valid {
+				if !errors.Is(err, core.ErrInvalidInput) {
+					t.Fatalf("NormalizeFile(%q) error = %v, want ErrInvalidInput", test.file, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("NormalizeFile(%q) error = %v", test.file, err)
+			}
+			if got != test.want {
+				t.Fatalf("NormalizeFile(%q) = %q, want %q", test.file, got, test.want)
+			}
+		})
+	}
+}
+
+func TestMatch(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		pattern string
+		file    string
+		want    bool
+	}{
+		{name: "single segment glob", pattern: "src/auth/*", file: "src/auth/jwt_middleware.go", want: true},
+		{name: "single segment glob stops at directory", pattern: "src/auth/*", file: "src/auth/nested/jwt.go", want: false},
+		{name: "recursive glob", pattern: "src/**", file: "src/auth/nested/jwt.go", want: true},
+		{name: "recursive extension", pattern: "src/**/*.go", file: "src/auth/nested/jwt.go", want: true},
+		{name: "recursive zero depth", pattern: "src/**/*.go", file: "src/jwt.go", want: true},
+		{name: "literal", pattern: "src/auth/jwt.go", file: "src/auth/jwt.go", want: true},
+		{name: "literal differs", pattern: "src/auth/jwt.go", file: "src/auth/other.go", want: false},
+		{name: "outside tree", pattern: "docs/*.md", file: "src/auth/jwt.go", want: false},
+		{name: "absolute file", pattern: "src/**", file: "/home/dev/project/src/auth/jwt.go", want: false},
+		{name: "parent traversal", pattern: "src/**", file: "../secret.go", want: false},
+		{name: "invalid pattern", pattern: "src/[", file: "src/auth/jwt.go", want: false},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			if got := Match(test.pattern, test.file); got != test.want {
+				t.Fatalf("Match(%q, %q) = %v, want %v", test.pattern, test.file, got, test.want)
+			}
+		})
+	}
+}
+
+func TestMatchesAny(t *testing.T) {
+	t.Parallel()
+
+	scopes := []string{"docs/*.md", "src/auth/**"}
+	if !MatchesAny(scopes, "src/auth/nested/jwt.go") {
+		t.Fatal("MatchesAny() = false, want true")
+	}
+	if MatchesAny(scopes, "src/billing/invoice.go") {
+		t.Fatal("MatchesAny() = true, want false")
+	}
+}
+
 func TestOverlaps(t *testing.T) {
 	t.Parallel()
 
@@ -56,6 +142,8 @@ func TestOverlaps(t *testing.T) {
 		{name: "star does not cross directories", left: []string{"*"}, right: []string{"src/auth"}, want: false},
 		{name: "literal against glob", left: []string{"tests/foo.go"}, right: []string{"tests/*.go"}, want: true},
 		{name: "literal against nested glob", left: []string{"tests/sub/foo.go"}, right: []string{"tests/*.go"}, want: false},
+		{name: "recursive glob deep file", left: []string{"src/a/b/file.go"}, right: []string{"src/**/*.go"}, want: true},
+		{name: "recursive glob zero depth", left: []string{"src/file.go"}, right: []string{"src/**/*.go"}, want: true},
 		{name: "empty left", left: nil, right: []string{"src/**"}, want: false},
 		{name: "empty right", left: []string{"src/**"}, right: nil, want: false},
 	}

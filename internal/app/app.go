@@ -793,6 +793,11 @@ func (l tuiLoader) ClaimTask(ctx context.Context, input task.ClaimInput) (task.T
 	return l.tasks.Claim(ctx, input)
 }
 
+// UnclaimTask clears the TUI's selected claim and reopens the task.
+func (l tuiLoader) UnclaimTask(ctx context.Context, id core.TaskID) (task.Task, error) {
+	return l.tasks.Unclaim(ctx, id)
+}
+
 func (a *App) openDB(ctx context.Context) (*sqlite.DB, error) {
 	if err := a.paths.Ensure(); err != nil {
 		return nil, err

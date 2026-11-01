@@ -49,6 +49,10 @@ type Repository interface {
 	// unassigned task to in_progress. It must not reject a duplicate claim.
 	Claim(ctx context.Context, id core.TaskID, agent AgentInfo, at time.Time) (Task, error)
 
+	// Unclaim clears self-reported ownership metadata and returns a
+	// non-terminal task to unassigned. It must reject finished tasks.
+	Unclaim(ctx context.Context, id core.TaskID, at time.Time) (Task, error)
+
 	// UpdateStatus atomically applies a transition from the expected status.
 	// It returns a conflict if the task's status changed since it was read.
 	UpdateStatus(ctx context.Context, id core.TaskID, from Status, update StatusUpdate, at time.Time) (Task, error)

@@ -435,7 +435,7 @@ func TestFooterHints(t *testing.T) {
 
 	narrow, _ = send(t, narrow, specialKey(tea.KeyTab))
 	line, _ = narrow.footerLayout()
-	if want := " q quit  tab tasks  j/k scroll  f files  r refresh"; line != want {
+	if want := " q quit  tab tasks  j/k scroll  f files  U unclaim"; line != want {
 		t.Fatalf("narrow inspector footer = %q, want %q", line, want)
 	}
 

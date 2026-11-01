@@ -53,9 +53,11 @@ func TestTeaLifecycleFlow(t *testing.T) {
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
 	wait("REVIEW")
 
-	// Claim as the configured self-reported identity.
+	// Claim as the configured self-reported identity, then force an unclaim.
 	tm.Type("c")
 	wait("teatest · test-harness")
+	tm.Type("U")
+	wait("OPEN")
 
 	// Browse both drawers.
 	tm.Type("d")
@@ -98,5 +100,8 @@ func TestTeaLifecycleFlow(t *testing.T) {
 	}
 	if len(loader.claims) != 1 || loader.claims[0].Agent.Label != "teatest" {
 		t.Fatalf("Claim calls = %+v", loader.claims)
+	}
+	if len(loader.unclaims) != 1 || loader.unclaims[0] != 2 {
+		t.Fatalf("Unclaim calls = %+v, want TSK-2", loader.unclaims)
 	}
 }

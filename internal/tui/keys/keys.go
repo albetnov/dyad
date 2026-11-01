@@ -7,7 +7,7 @@ type Map struct {
 	Quit, Refresh, Pane, Back               key.Binding
 	Up, Down, PageUp, PageDown, Top, Bottom key.Binding
 	Fold, Unfold, Toggle                    key.Binding
-	New, Edit, Status, Claim                key.Binding
+	New, Edit, Status, Claim, Unclaim       key.Binding
 	Decisions, Questions, Releases, Search  key.Binding
 	Find, Files                             key.Binding
 }
@@ -31,6 +31,7 @@ func Default() Map {
 		Edit:      key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "edit")),
 		Status:    key.NewBinding(key.WithKeys("s"), key.WithHelp("s", "status")),
 		Claim:     key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "claim")),
+		Unclaim:   key.NewBinding(key.WithKeys("U"), key.WithHelp("U", "unclaim")),
 		Decisions: key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "adrs")),
 		Questions: key.NewBinding(key.WithKeys("Q"), key.WithHelp("Q", "asks")),
 		Releases:  key.NewBinding(key.WithKeys("R"), key.WithHelp("R", "releases")),

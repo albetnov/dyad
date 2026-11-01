@@ -234,6 +234,7 @@ func (m Model) footerHints() []hint {
 			{keys: "tab", desc: paneLabel, action: actionPane},
 			{keys: "j/k", desc: "scroll"},
 			{keys: "f", desc: "files"},
+			{keys: "U", desc: "unclaim"},
 			{keys: "r", desc: "refresh", action: actionRefresh},
 		}
 	}
@@ -370,5 +371,27 @@ func (m *Model) claimCmd() tea.Cmd {
 	return func() tea.Msg {
 		claimed, err := mutator.ClaimTask(ctx, task.ClaimInput{TaskID: created, Agent: agent})
 		return claimMsg{task: claimed, err: err}
+	}
+}
+
+// unclaimCmd forcibly clears the selected task's self-reported claim and
+// returns it to unassigned. The service rejects finished work.
+func (m *Model) unclaimCmd() tea.Cmd {
+	selected, ok := m.tree.Selected()
+	if !ok || m.editor == nil {
+		if !ok {
+			return nil
+		}
+		m.inspect.SetActionError("unclaiming is unavailable")
+		return nil
+	}
+	m.inspect.SetActionError("")
+	m.finder.Close()
+	m.closeDrawer()
+	mutator, ctx := m.editor, m.ctx
+	created := selected.ID
+	return func() tea.Msg {
+		cleared, err := mutator.UnclaimTask(ctx, created)
+		return unclaimMsg{task: cleared, err: err}
 	}
 }

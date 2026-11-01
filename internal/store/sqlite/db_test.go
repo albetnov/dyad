@@ -179,6 +179,34 @@ func TestOpenEnforcesUniqueRootPath(t *testing.T) {
 	}
 }
 
+func TestOpenConfiguresConcurrencyPragmas(t *testing.T) {
+	db := openTestDB(t)
+
+	var journalMode string
+	if err := db.Gorm.Raw("PRAGMA journal_mode").Scan(&journalMode).Error; err != nil {
+		t.Fatalf("read journal_mode: %v", err)
+	}
+	if !strings.EqualFold(journalMode, "wal") {
+		t.Fatalf("journal_mode = %q, want wal", journalMode)
+	}
+
+	var busyTimeout int
+	if err := db.Gorm.Raw("PRAGMA busy_timeout").Scan(&busyTimeout).Error; err != nil {
+		t.Fatalf("read busy_timeout: %v", err)
+	}
+	if busyTimeout <= 0 {
+		t.Fatalf("busy_timeout = %d, want a positive timeout", busyTimeout)
+	}
+
+	var synchronous int
+	if err := db.Gorm.Raw("PRAGMA synchronous").Scan(&synchronous).Error; err != nil {
+		t.Fatalf("read synchronous: %v", err)
+	}
+	if synchronous != 1 {
+		t.Fatalf("synchronous = %d, want 1 (NORMAL)", synchronous)
+	}
+}
+
 func TestOpenCreatesParentDirectory(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "nested", "dyad.db")
 

@@ -1,6 +1,38 @@
 package tree
 
-import "testing"
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/albetnov/dyad/internal/core"
+	"github.com/albetnov/dyad/internal/task"
+	"github.com/albetnov/dyad/internal/tui/keys"
+	"github.com/albetnov/dyad/internal/tui/theme"
+)
+
+func TestStaleClaimMark(t *testing.T) {
+	now := time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
+	m := New(theme.New(false, false), keys.Default(), func() time.Time { return now })
+	m.SetLoadState(true, nil)
+	claimedAt := now.Add(-25 * time.Hour)
+	m.SetTasks([]task.Task{{
+		ID:        core.TaskID(1),
+		ProjectID: core.ProjectID(1),
+		Title:     "Abandoned",
+		Status:    task.StatusInProgress,
+		ClaimedBy: new("agent-a"),
+		ClaimedAt: &claimedAt,
+		CreatedAt: claimedAt,
+		UpdatedAt: claimedAt,
+	}})
+	m.SetGeometry(60, 12, 0)
+
+	content := strings.Join(m.Content(), "\n")
+	if !strings.Contains(content, "STALE CLAIM") {
+		t.Fatalf("tree is missing the stale claim mark:\n%s", content)
+	}
+}
 
 func TestTileDepthGeometry(t *testing.T) {
 	for _, c := range []struct {

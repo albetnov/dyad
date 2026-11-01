@@ -249,6 +249,57 @@ func TestClaimActionRecordsAgent(t *testing.T) {
 	}
 }
 
+func TestUnclaimActionClearsClaim(t *testing.T) {
+	m, loader := sizedLoaded(t, baseOptions(), 80, 24)
+	m, _ = send(t, m, keyPress('j'))
+	if m.tree.SelectedID() != 2 {
+		t.Fatalf("selected = %s, want TSK-2", m.tree.SelectedID())
+	}
+
+	m, cmd := send(t, m, keyPress('U'))
+	msg, ok := runCmd(t, cmd).(unclaimMsg)
+	if !ok {
+		t.Fatalf("unclaim returned %T, want unclaimMsg", msg)
+	}
+	if msg.err != nil {
+		t.Fatalf("unclaim error = %v", msg.err)
+	}
+	if len(loader.unclaims) != 1 || loader.unclaims[0] != 2 {
+		t.Fatalf("Unclaim calls = %+v, want TSK-2", loader.unclaims)
+	}
+
+	m = applyUnclaim(t, m, msg)
+	frame := ansi.Strip(m.View().Content)
+	if !strings.Contains(frame, "OPEN") {
+		t.Fatalf("inspector is missing the reopened status:\n%s", frame)
+	}
+	if strings.Contains(frame, "CLAIM     agent-a") {
+		t.Fatalf("inspector still shows the cleared claim:\n%s", frame)
+	}
+}
+
+func TestUnclaimActionSurfacesFailure(t *testing.T) {
+	m, loader := sizedLoaded(t, baseOptions(), 80, 24)
+	done := loader.tasks[0]
+	done.Status = task.StatusDone
+	loader.tasks[0] = done
+	m, _ = send(t, m, loadedMsgFor(t, loader))
+	if m.tree.SelectedID() != 1 {
+		t.Fatalf("selected = %s, want TSK-1", m.tree.SelectedID())
+	}
+
+	m, cmd := send(t, m, keyPress('U'))
+	msg := runCmd(t, cmd).(unclaimMsg)
+	if !errors.Is(msg.err, core.ErrConflict) {
+		t.Fatalf("unclaim error = %v, want ErrConflict", msg.err)
+	}
+	m = applyUnclaim(t, m, msg)
+	frame := ansi.Strip(m.View().Content)
+	if !strings.Contains(frame, core.ErrConflict.Error()) {
+		t.Fatalf("frame is missing the unclaim error:\n%s", frame)
+	}
+}
+
 func TestClaimActionSurfacesFailure(t *testing.T) {
 	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
 	m, cmd := send(t, m, keyPress('c'))
