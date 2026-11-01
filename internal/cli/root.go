@@ -40,6 +40,7 @@ type Deps struct {
 	Portability PortabilityDeps
 	MCP         MCPFunc
 	TUI         TUIFunc
+	Setup       SetupFunc
 	Uninstall   UninstallFunc
 	In          io.Reader
 	Out         io.Writer
@@ -99,6 +100,7 @@ func NewRootCommand(deps Deps) *cobra.Command {
 	root.AddCommand(newImportCommand(deps))
 	root.AddCommand(newMCPCommand(deps))
 	root.AddCommand(newTUICommand(deps))
+	root.AddCommand(newSetupCommand(deps))
 
 	return root
 }

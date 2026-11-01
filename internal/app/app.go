@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"unicode"
@@ -26,6 +27,7 @@ import (
 	"github.com/albetnov/dyad/internal/question"
 	"github.com/albetnov/dyad/internal/release"
 	"github.com/albetnov/dyad/internal/search"
+	"github.com/albetnov/dyad/internal/setup"
 	"github.com/albetnov/dyad/internal/store/sqlite"
 	"github.com/albetnov/dyad/internal/task"
 	"github.com/albetnov/dyad/internal/tui"
@@ -117,6 +119,7 @@ func (a *App) Run(ctx context.Context, args []string) error {
 		},
 		MCP:       a.runMCP,
 		TUI:       a.runTUI,
+		Setup:     a.runSetup,
 		Uninstall: a.uninstall,
 		In:        a.in,
 		Out:       a.out,
@@ -701,6 +704,10 @@ func (a *App) runTUI(ctx context.Context) error {
 		return fmt.Errorf("%w: dyad tui requires a terminal", core.ErrInvalidInput)
 	}
 
+	if err := a.ensureRegistered(ctx); err != nil {
+		return err
+	}
+
 	db, err := a.openDB(ctx)
 	if err != nil {
 		return err
@@ -741,6 +748,101 @@ func (a *App) runTUI(ctx context.Context) error {
 		Motion: os.Getenv("DYAD_NO_MOTION") == "",
 		Agent:  agent,
 	})
+}
+
+// runSetup registers the repository and configures agent CLIs.
+func (a *App) runSetup(ctx context.Context, options cli.SetupOptions) error {
+	file, err := config.Load(a.paths)
+	if err != nil {
+		return err
+	}
+	settings, err := toSetupConfig(file)
+	if err != nil {
+		return err
+	}
+	root, err := project.FindRoot("")
+	if err != nil {
+		return err
+	}
+
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+
+	service := setup.NewService(setup.Options{
+		ProjectRoot:   root,
+		Projects:      project.NewService(sqlite.NewProjectRepository(db.Gorm)),
+		Config:        settings,
+		ServerCommand: a.mcpServerCommand(),
+	})
+	return cli.RunSetup(ctx, cli.SetupDeps{
+		Service: service,
+		In:      a.in,
+		Out:     a.out,
+		Err:     a.errOut,
+	}, options)
+}
+
+// ensureRegistered runs the setup wizard when the working directory has no
+// registered project. A wizard failure is reported and does not stop the caller:
+// the dashboard launch surfaces the leftover resolution error itself.
+func (a *App) ensureRegistered(ctx context.Context) error {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return err
+	}
+	_, resolveErr := a.resolveProject(ctx, db)
+	closeErr := db.Close()
+	switch {
+	case resolveErr == nil:
+		return closeErr
+	case !errors.Is(resolveErr, core.ErrNotFound):
+		return resolveErr
+	}
+
+	if setupErr := a.runSetup(ctx, cli.SetupOptions{}); setupErr != nil {
+		fmt.Fprintf(a.errOut, "dyad: %v\n", setupErr)
+	}
+	return nil
+}
+
+// mcpServerCommand resolves the executable agent CLIs should launch.
+func (a *App) mcpServerCommand() string {
+	if path, err := exec.LookPath("dyad"); err == nil && path != "" {
+		return path
+	}
+	if path, err := a.executable(); err == nil && path != "" {
+		return path
+	}
+	return "dyad"
+}
+
+// toSetupConfig converts the user configuration file into wizard settings.
+func toSetupConfig(file config.File) (setup.Config, error) {
+	settings := setup.Config{
+		AgentsMD: true,
+		MCPScope: setup.ScopeUser,
+		Agents:   make(map[setup.AgentID]setup.AgentConfig, len(file.Setup.Agents)),
+	}
+	if file.Setup.AgentsMD != nil {
+		settings.AgentsMD = *file.Setup.AgentsMD
+	}
+	if value := strings.TrimSpace(file.Setup.MCPScope); value != "" {
+		scope, err := setup.ParseScope(value)
+		if err != nil {
+			return setup.Config{}, fmt.Errorf("config.toml: %w", err)
+		}
+		settings.MCPScope = scope
+	}
+	for id, agent := range file.Setup.Agents {
+		settings.Agents[setup.AgentID(id)] = setup.AgentConfig{
+			Enabled: agent.Enabled,
+			Command: agent.Command,
+		}
+	}
+	return settings, nil
 }
 
 // tuiColorEnabled resolves colour from the environment. NO_COLOR disables it;

@@ -1,0 +1,528 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"charm.land/huh/v2"
+	"github.com/mattn/go-isatty"
+	"github.com/spf13/cobra"
+
+	"github.com/albetnov/dyad/internal/core"
+	"github.com/albetnov/dyad/internal/project"
+	"github.com/albetnov/dyad/internal/setup"
+)
+
+// SetupOptions selects what the setup wizard does without prompting.
+type SetupOptions struct {
+	// Yes accepts the defaults without prompting.
+	Yes bool
+	// JSON prints a machine-readable report.
+	JSON bool
+	// NoMCP skips agent MCP configuration.
+	NoMCP bool
+	// NoAgentsMD skips the AGENTS.md section.
+	NoAgentsMD bool
+	// Scope forces an MCP scope instead of asking.
+	Scope string
+}
+
+// SetupFunc runs the setup wizard.
+type SetupFunc func(context.Context, SetupOptions) error
+
+// SetupDeps carries the setup service and streams.
+type SetupDeps struct {
+	Service *setup.Service
+	In      io.Reader
+	Out     io.Writer
+	Err     io.Writer
+}
+
+func newSetupCommand(deps Deps) *cobra.Command {
+	var options SetupOptions
+
+	cmd := &cobra.Command{
+		Use:   "setup",
+		Short: "Register this repository and wire Dyad into agent CLIs",
+		Long: "Register this repository and wire Dyad into agent CLIs.\n\n" +
+			"The wizard registers the repository, configures each detected agent CLI to " +
+			"launch Dyad's MCP server, and appends a Dyad section to AGENTS.md. Every step " +
+			"is idempotent and existing configuration is merged, never replaced.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if options.Scope != "" {
+				if _, err := setup.ParseScope(options.Scope); err != nil {
+					return err
+				}
+			}
+			if deps.Setup == nil {
+				return errors.New("setup command is not configured")
+			}
+			return deps.Setup(cmd.Context(), options)
+		},
+	}
+
+	cmd.Flags().BoolVarP(&options.Yes, "yes", "y", false, "accept defaults without prompting")
+	cmd.Flags().BoolVar(&options.JSON, "json", false, "print machine-readable JSON")
+	cmd.Flags().BoolVar(&options.NoMCP, "no-mcp", false, "skip agent MCP configuration")
+	cmd.Flags().BoolVar(&options.NoAgentsMD, "no-agents-md", false, "skip AGENTS.md configuration")
+	cmd.Flags().StringVar(&options.Scope, "scope", "", "MCP config scope: user or project")
+
+	return cmd
+}
+
+// RunSetup runs the wizard. Interactive steps require a terminal; with --yes the
+// configured defaults are applied without prompting.
+func RunSetup(ctx context.Context, deps SetupDeps, options SetupOptions) error {
+	if deps.In == nil {
+		deps.In = os.Stdin
+	}
+	if deps.Out == nil {
+		deps.Out = os.Stdout
+	}
+	if deps.Err == nil {
+		deps.Err = os.Stderr
+	}
+	if deps.Service == nil {
+		return fmt.Errorf("%w: setup service is not configured", core.ErrInvalidInput)
+	}
+	service := deps.Service
+
+	scope := service.Config().MCPScope
+	if options.Scope != "" {
+		forced, err := setup.ParseScope(options.Scope)
+		if err != nil {
+			return err
+		}
+		scope = forced
+	}
+
+	interactive := !options.Yes
+	if interactive && (!isTerminalStream(deps.In) || !isTerminalStream(deps.Err)) {
+		return fmt.Errorf("%w: dyad setup requires a terminal; rerun with --yes", core.ErrInvalidInput)
+	}
+
+	// Progress lines and prompts stay off stdout when the report is JSON.
+	human := deps.Out
+	if options.JSON {
+		human = deps.Err
+	}
+
+	report := setupOutput{
+		Scope:    string(scope),
+		Agents:   []setupAgentOutput{},
+		AgentsMD: setupInstructionsOutput{},
+		Notes:    []string{},
+	}
+
+	status, err := service.Status(ctx)
+	if err != nil {
+		return err
+	}
+	if status.Registered {
+		report.Project = newSetupProjectOutput(status.Project)
+		fmt.Fprintf(human, "• project %s already registered\n", status.Project.Name)
+	} else {
+		accept := true
+		if interactive {
+			accept, err = confirmForm(ctx, deps, "Register this repository with Dyad?", "Register", "Skip", true)
+			if stop, cancelErr := finishOnAbort(deps, err); stop || cancelErr != nil {
+				return cancelErr
+			}
+		}
+		if accept {
+			record, registerErr := service.Register(ctx)
+			if registerErr != nil {
+				return registerErr
+			}
+			report.Project = newSetupProjectOutput(record)
+			fmt.Fprintf(human, "✔ project %s registered: %s\n", record.Name, textTarget(record.RootPath))
+		} else {
+			fmt.Fprintln(human, "• project registration skipped")
+		}
+	}
+
+	if !options.NoMCP {
+		if interactive && options.Scope == "" {
+			selected := string(scope)
+			choices := []huh.Option[string]{
+				huh.NewOption("User (all projects)", string(setup.ScopeUser)),
+				huh.NewOption("Project (this repository only)", string(setup.ScopeProject)),
+			}
+			if err := selectForm(ctx, deps, "Write MCP configuration for:", choices, &selected); err != nil {
+				if stop, cancelErr := finishOnAbort(deps, err); stop || cancelErr != nil {
+					return cancelErr
+				}
+			}
+			parsed, parseErr := setup.ParseScope(selected)
+			if parseErr != nil {
+				return parseErr
+			}
+			scope = parsed
+		}
+		fmt.Fprintf(human, "scope: %s\n", scope)
+		report.Scope = string(scope)
+	}
+
+	var results []setup.Result
+	if options.NoMCP {
+		report.Notes = append(report.Notes, "agent MCP configuration disabled")
+	} else {
+		candidates := service.Candidates(scope)
+		offered := selectedCandidates(candidates)
+		ids := service.DefaultSelection(scope)
+
+		if interactive {
+			configure, confirmErr := confirmForm(ctx, deps, "Configure Dyad MCP servers for agent CLIs?", "Configure", "Skip", true)
+			if stop, cancelErr := finishOnAbort(deps, confirmErr); stop || cancelErr != nil {
+				return cancelErr
+			}
+			switch {
+			case !configure:
+				offered, ids = nil, nil
+				report.Notes = append(report.Notes, "agent MCP configuration skipped")
+			case anyUndetected(candidates):
+				showMissing, missingErr := confirmForm(ctx, deps, "Show agent CLIs that are not installed?", "Show", "Hide", false)
+				if stop, cancelErr := finishOnAbort(deps, missingErr); stop || cancelErr != nil {
+					return cancelErr
+				}
+				if showMissing {
+					offered = supportedCandidates(candidates)
+				}
+			}
+
+			if len(offered) > 0 {
+				var chosen []string
+				if err := multiSelectForm(ctx, deps, "Agents to configure", agentOptions(offered), &chosen); err != nil {
+					if stop, cancelErr := finishOnAbort(deps, err); stop || cancelErr != nil {
+						return cancelErr
+					}
+				}
+				ids = agentIDs(chosen)
+			} else {
+				ids = nil
+			}
+		}
+
+		if len(offered) == 0 {
+			report.Notes = append(report.Notes, "no supported agent CLIs detected")
+		}
+		if names := unsupportedNames(candidates); len(names) > 0 {
+			report.Notes = append(report.Notes, fmt.Sprintf("project scope: %s only support user-level MCP configuration", strings.Join(names, ", ")))
+		}
+		if len(ids) > 0 {
+			results = service.ConfigureMCP(ctx, scope, ids)
+		}
+		for _, result := range results {
+			fmt.Fprintln(human, resultLine(result))
+		}
+	}
+
+	instructionsStatus, err := service.InstructionsStatus(ctx)
+	if err != nil {
+		return err
+	}
+	instructions := setup.Result{Name: "AGENTS.md", Target: instructionsStatus.Path}
+	switch {
+	case options.NoAgentsMD || !service.Config().AgentsMD:
+		instructions.Action = setup.ActionSkipped
+		instructions.Note = "disabled"
+	case instructionsStatus.Present:
+		instructions.Action = setup.ActionAlready
+	default:
+		appendSection := true
+		if interactive {
+			appendSection, err = confirmForm(ctx, deps, "Append a Dyad section to AGENTS.md?", "Append", "Skip", true)
+			if stop, cancelErr := finishOnAbort(deps, err); stop || cancelErr != nil {
+				return cancelErr
+			}
+		}
+		if appendSection {
+			instructions, err = service.AddInstructions(ctx)
+			if err != nil {
+				return err
+			}
+		} else {
+			instructions.Action = setup.ActionSkipped
+			instructions.Note = "skipped"
+		}
+	}
+	fmt.Fprintln(human, resultLine(instructions))
+
+	for _, result := range results {
+		report.Agents = append(report.Agents, setupAgentOutput{
+			ID:     string(result.Agent),
+			Name:   result.Name,
+			Action: string(result.Action),
+			Target: result.Target,
+			Note:   result.Note,
+			Error:  errText(result.Err),
+		})
+	}
+	report.AgentsMD = setupInstructionsOutput{
+		Action: string(instructions.Action),
+		Path:   instructions.Target,
+		Error:  errText(instructions.Err),
+	}
+
+	for _, note := range report.Notes {
+		fmt.Fprintf(human, "• %s\n", note)
+	}
+
+	if options.JSON {
+		return writeJSON(deps.Out, report)
+	}
+
+	failures := make([]error, 0, len(results)+1)
+	for _, result := range results {
+		if result.Err != nil {
+			failures = append(failures, result.Err)
+		}
+	}
+	if instructions.Err != nil {
+		failures = append(failures, instructions.Err)
+	}
+	if len(failures) == 0 {
+		fmt.Fprintln(human, "Setup complete.")
+	}
+	return errors.Join(failures...)
+}
+
+// finishOnAbort reports a user abort after printing the cancellation notice.
+func finishOnAbort(deps SetupDeps, err error) (bool, error) {
+	if errors.Is(err, huh.ErrUserAborted) {
+		fmt.Fprintln(deps.Err, "Setup cancelled.")
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return false, nil
+}
+
+// isTerminalStream reports whether a stream is an interactive terminal.
+func isTerminalStream(stream any) bool {
+	file, ok := stream.(*os.File)
+	if !ok {
+		return false
+	}
+	fd := file.Fd()
+	return isatty.IsTerminal(fd) || isatty.IsCygwinTerminal(fd)
+}
+
+// newForm builds a single-step form wired to the wizard streams.
+func newForm(deps SetupDeps, fields ...huh.Field) *huh.Form {
+	return huh.NewForm(huh.NewGroup(fields...)).
+		WithInput(deps.In).
+		WithOutput(deps.Err).
+		WithShowHelp(true).
+		WithAccessible(os.Getenv("ACCESSIBLE") != "")
+}
+
+func confirmForm(ctx context.Context, deps SetupDeps, title, affirmative, negative string, defaultValue bool) (bool, error) {
+	value := defaultValue
+	field := huh.NewConfirm().
+		Title(title).
+		Affirmative(affirmative).
+		Negative(negative).
+		Value(&value)
+	if err := newForm(deps, field).RunWithContext(ctx); err != nil {
+		return false, err
+	}
+	return value, nil
+}
+
+func selectForm(ctx context.Context, deps SetupDeps, title string, options []huh.Option[string], value *string) error {
+	field := huh.NewSelect[string]().
+		Title(title).
+		Options(options...).
+		Value(value)
+	return newForm(deps, field).RunWithContext(ctx)
+}
+
+func multiSelectForm(ctx context.Context, deps SetupDeps, title string, options []huh.Option[string], values *[]string) error {
+	field := huh.NewMultiSelect[string]().
+		Title(title).
+		Options(options...).
+		// huh subtracts the title height from the field height, so without an
+		// explicit height the list collapses and hides every option.
+		Height(len(options) + 2).
+		Value(values)
+	return newForm(deps, field).RunWithContext(ctx)
+}
+
+// agentOptions renders the multi-select choices and their defaults.
+func agentOptions(candidates []setup.Candidate) []huh.Option[string] {
+	options := make([]huh.Option[string], 0, len(candidates))
+	for _, candidate := range candidates {
+		label := candidate.Name
+		if candidate.Detected {
+			label += " (installed)"
+		} else {
+			label += " (not found)"
+		}
+		options = append(options, huh.NewOption(label, string(candidate.ID)).Selected(candidate.Selected))
+	}
+	return options
+}
+
+// selectedCandidates keeps the agents offered by default.
+func selectedCandidates(candidates []setup.Candidate) []setup.Candidate {
+	selected := make([]setup.Candidate, 0, len(candidates))
+	for _, candidate := range candidates {
+		if candidate.Selected {
+			selected = append(selected, candidate)
+		}
+	}
+	return selected
+}
+
+// supportedCandidates keeps every agent the scope can configure.
+func supportedCandidates(candidates []setup.Candidate) []setup.Candidate {
+	offered := make([]setup.Candidate, 0, len(candidates))
+	for _, candidate := range candidates {
+		if candidate.Supported {
+			offered = append(offered, candidate)
+		}
+	}
+	return offered
+}
+
+// anyUndetected reports whether an agent the user can select is not installed.
+func anyUndetected(candidates []setup.Candidate) bool {
+	for _, candidate := range candidates {
+		if candidate.Supported && !candidate.Detected {
+			return true
+		}
+	}
+	return false
+}
+
+// unsupportedNames lists detected agents the project scope cannot configure.
+func unsupportedNames(candidates []setup.Candidate) []string {
+	names := make([]string, 0, len(candidates))
+	for _, candidate := range candidates {
+		if !candidate.Supported && candidate.Detected {
+			names = append(names, candidate.Name)
+		}
+	}
+	return names
+}
+
+// agentIDs converts selected values back into identifiers.
+func agentIDs(values []string) []setup.AgentID {
+	ids := make([]setup.AgentID, 0, len(values))
+	for _, value := range values {
+		ids = append(ids, setup.AgentID(value))
+	}
+	return ids
+}
+
+// resultLine renders one setup result for the terminal.
+func resultLine(result setup.Result) string {
+	instructions := result.Agent == ""
+
+	var symbol, verb string
+	switch result.Action {
+	case setup.ActionConfigured:
+		symbol, verb = "✔", "configured"
+		if instructions {
+			verb = "updated"
+		}
+	case setup.ActionAlready:
+		symbol, verb = "•", "already configured"
+		if instructions {
+			verb = "already has a Dyad section"
+		}
+	case setup.ActionSkipped:
+		symbol, verb = "•", "skipped"
+	case setup.ActionFailed:
+		symbol, verb = "✘", "failed"
+	default:
+		symbol, verb = "•", string(result.Action)
+	}
+
+	detail := textTarget(result.Target)
+	switch result.Action {
+	case setup.ActionSkipped:
+		if result.Note != "" {
+			detail = result.Note
+		}
+	case setup.ActionFailed:
+		if result.Err != nil {
+			detail = result.Err.Error()
+		}
+	}
+
+	line := fmt.Sprintf("%s %s %s", symbol, result.Name, verb)
+	if detail != "" {
+		line += ": " + detail
+	}
+	if result.Note != "" && result.Action != setup.ActionSkipped {
+		line += " (" + result.Note + ")"
+	}
+	return line
+}
+
+// textTarget shortens a home-relative path for terminal output.
+func textTarget(path string) string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return path
+	}
+	prefix := home + string(filepath.Separator)
+	if !strings.HasPrefix(path, prefix) {
+		return path
+	}
+	return "~/" + filepath.ToSlash(strings.TrimPrefix(path, prefix))
+}
+
+// errText renders an error for the report.
+func errText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+type setupOutput struct {
+	Project  *setupProjectOutput     `json:"project"`
+	Scope    string                  `json:"scope"`
+	Agents   []setupAgentOutput      `json:"agents"`
+	AgentsMD setupInstructionsOutput `json:"agents_md"`
+	Notes    []string                `json:"notes"`
+}
+
+type setupProjectOutput struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	RootPath string `json:"root_path"`
+}
+
+type setupAgentOutput struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Action string `json:"action"`
+	Target string `json:"target"`
+	Note   string `json:"note,omitempty"`
+	Error  string `json:"error,omitempty"`
+}
+
+type setupInstructionsOutput struct {
+	Action string `json:"action"`
+	Path   string `json:"path"`
+	Error  string `json:"error,omitempty"`
+}
+
+func newSetupProjectOutput(record project.Project) *setupProjectOutput {
+	return &setupProjectOutput{
+		ID:       record.ID.String(),
+		Name:     record.Name,
+		RootPath: record.RootPath,
+	}
+}

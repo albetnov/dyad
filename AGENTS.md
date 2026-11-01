@@ -74,6 +74,7 @@ internal/
   pathcomplete/   # feature: lazy filesystem path completion with ignore rules
   search/        # feature: FTS cross-project queries
   export/        # feature: .dyadpack snapshots, import strategies, path anchoring
+  setup/         # feature: repository registration, agent MCP config, AGENTS.md section
   store/
     sqlite/      # adapter: GORM row models, AutoMigrate, repository implementations
   cli/           # adapter: Cobra commands, plain/JSON output
@@ -111,6 +112,7 @@ cmd/dyad
          ├── internal/pathcomplete ───> standard library, github.com/gobwas/glob
          ├── internal/search ───> internal/core
          ├── internal/export ───> internal/project, internal/task, internal/decision, internal/question, internal/release, internal/attachment, internal/core
+         ├── internal/setup ───> internal/project, internal/core
          └── internal/store/sqlite ──> internal/project, internal/task, internal/decision, internal/question, internal/release, internal/attachment, internal/search, internal/export, internal/core
 ```
 
