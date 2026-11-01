@@ -903,7 +903,11 @@ func clamp(value, low, high int) int {
 // formUpdate routes a message to the open form and loads the records the scope
 // picker needs.
 func (m *Model) formUpdate(msg tea.Msg) tea.Cmd {
+	wasPreview := m.form.Previewing()
 	cmd := m.form.Update(msg)
+	if m.form.Previewing() != wasPreview {
+		m.relayout()
+	}
 	need := m.form.TakeCatalogNeed()
 	if !m.form.Open() {
 		m.focus = FocusTree

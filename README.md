@@ -231,6 +231,7 @@ The TUI needs a terminal of at least 60x12; below that it shows a "terminal too 
 | `g` / `G`, `PgUp` / `PgDn` | Top, bottom, page scroll in the inspector |
 | `a` | Create a task (title, parent, path scopes, criteria, description) |
 | `e` | Edit the selected task's metadata |
+| `Ctrl+P` | In the task form, preview the description Markdown; press again to write. `j`/`k` or `PgUp`/`PgDn` scroll the preview |
 | `s` | Choose an allowed status transition and an optional summary |
 | `c` | Claim the selected task as the configured self-reported identity |
 | `U` | Force the selected non-terminal task back to `unassigned` and clear its claim |
@@ -248,6 +249,8 @@ The TUI needs a terminal of at least 60x12; below that it shows a "terminal too 
 | `DYAD_COLOR=always` | Forces color even when `NO_COLOR` is exported; `DYAD_COLOR=never` disables it explicitly |
 | `DYAD_NO_MOUSE=1` | Disables mouse capture |
 | `DYAD_NO_MOTION=1` | Disables the refresh spinner and eased scrolling |
+
+The `DESC` field is the task's Markdown document. It takes the rows the other fields leave, up to eight, so it is always the tallest field in the form. `Ctrl+P` renders the current draft with glamour inside the task card: the edge reads `MARKDOWN`, the footer swaps to `ctrl+p write`, and `Ctrl+S` saves from either mode. Headings, lists, emphasis, links, inline code, and fenced code are rendered in the docket palette; `NO_COLOR` keeps the same text with weight and underline only. An empty description shows `nothing to preview yet`.
 
 The `FIND` card ranks FTS5 matches across every registered project. Results show the project, record family, ID, title, and the matched snippet; `Enter` opens a task in the current project, while results from other projects stay read-only. `/` remains the project-local tree filter, and `dyad search` exposes the same index to scripts and agents.
 

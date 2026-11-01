@@ -42,7 +42,7 @@ func TestModalRowCountMatchesBuiltContent(t *testing.T) {
 	m = build()
 	m.SetGeometry(70, 8)
 	m.syncScroll()
-	if got := m.ModalRight(); got != "1/15" {
-		t.Fatalf("modal scroll label = %q, want 1/15", got)
+	if got := m.ModalRight(); got != "1/16" {
+		t.Fatalf("modal scroll label = %q, want 1/16", got)
 	}
 }

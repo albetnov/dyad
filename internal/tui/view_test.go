@@ -48,6 +48,20 @@ func prepareParentPicker(t *testing.T, m Model) Model {
 	return m
 }
 
+// prepareDescriptionPreview opens the new-task form on DESC with Markdown and
+// renders the preview.
+func prepareDescriptionPreview(t *testing.T, m Model) Model {
+	t.Helper()
+	m, _ = send(t, m, keyPress('a'))
+	m = typeText(t, m, "Draft task")
+	for range 4 {
+		m, _ = send(t, m, specialKey(tea.KeyTab))
+	}
+	m = typeText(t, m, "## Context **bold** `code`")
+	m, _ = send(t, m, ctrlKey('p'))
+	return m
+}
+
 // prepareFinder opens the cross-project finder on a query and waits for its
 // result.
 func prepareFinder(t *testing.T, m Model) Model {
@@ -183,6 +197,9 @@ func frameCases() []frameCase {
 		{name: "too_small_50x10", width: 50, height: 10},
 		{name: "form_new_80x24", width: 80, height: 24, prepare: prepareNewForm},
 		{name: "form_new_120x30", width: 120, height: 30, prepare: prepareNewForm},
+		{name: "form_preview_80x24", width: 80, height: 24, prepare: prepareDescriptionPreview},
+		{name: "form_preview_120x30", width: 120, height: 30, prepare: prepareDescriptionPreview},
+		{name: "form_preview_60x12", width: 60, height: 12, prepare: prepareDescriptionPreview},
 		{
 			name: "form_criteria_80x24", width: 80, height: 24,
 			prepare: func(t *testing.T, m Model) Model {
@@ -314,6 +331,7 @@ func frameCases() []frameCase {
 		{name: "color_wide_120x30", width: 120, height: 30, color: true},
 		{name: "color_narrow_60x24", width: 60, height: 24, color: true},
 		{name: "color_form_new_80x24", width: 80, height: 24, color: true, prepare: prepareNewForm},
+		{name: "color_form_preview_80x24", width: 80, height: 24, color: true, prepare: prepareDescriptionPreview},
 		{
 			name: "color_form_criteria_80x24", width: 80, height: 24, color: true,
 			prepare: func(t *testing.T, m Model) Model {
@@ -334,6 +352,7 @@ func frameCases() []frameCase {
 		{name: "color_finder_120x30", width: 120, height: 30, color: true, prepare: prepareFinder},
 		{name: "color_attachments_80x24", width: 80, height: 24, color: true, prepare: prepareAttachments},
 		{name: "color_light_wide_120x30", width: 120, height: 30, color: true, light: true},
+		{name: "light_form_preview_80x24", width: 80, height: 24, color: true, light: true, prepare: prepareDescriptionPreview},
 		{
 			name: "search_80x24", width: 80, height: 24,
 			prepare: func(t *testing.T, m Model) Model {
@@ -480,7 +499,7 @@ func TestFooterHints(t *testing.T) {
 
 	form, _ = send(t, form, specialKey(tea.KeyTab))
 	line, _ = form.footerLayout()
-	if want := " tab field  shift+tab back  enter newline  ctrl+s save  esc cancel"; line != want {
+	if want := " tab field  enter newline  ctrl+p preview  ctrl+s save  esc cancel"; line != want {
 		t.Fatalf("description textarea footer = %q, want %q", line, want)
 	}
 

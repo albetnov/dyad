@@ -80,6 +80,51 @@ func TestNewTaskFormCreatesTask(t *testing.T) {
 	}
 }
 
+func TestDescriptionPreviewRendersAndSaves(t *testing.T) {
+	m, loader := sizedLoaded(t, baseOptions(), 80, 24)
+	m, _ = send(t, m, keyPress('a'))
+	m = typeText(t, m, "Markdown task")
+	for range 4 {
+		m, _ = send(t, m, specialKey(tea.KeyTab))
+	}
+	if got := m.form.FocusField(); got != editor.DescriptionField {
+		t.Fatalf("focus = %d, want DESC", got)
+	}
+	if line, _ := m.footerLayout(); line != " tab field  enter newline  ctrl+p preview  ctrl+s save  esc cancel" {
+		t.Fatalf("description footer = %q", line)
+	}
+
+	const draft = "## Context **bold** `code`"
+	m = typeText(t, m, draft)
+	m, _ = send(t, m, ctrlKey('p'))
+	if !m.form.Previewing() {
+		t.Fatal("Ctrl+P did not open the preview")
+	}
+	frame := ansi.Strip(m.View().Content)
+	for _, want := range []string{"## Context", "bold", "code", "MARKDOWN"} {
+		if !strings.Contains(frame, want) {
+			t.Fatalf("preview frame is missing %q:\n%s", want, frame)
+		}
+	}
+	if line, _ := m.footerLayout(); line != " j/k scroll  ctrl+p write  ctrl+s save  esc cancel" {
+		t.Fatalf("preview footer = %q", line)
+	}
+
+	m = typeText(t, m, "x")
+	if got := m.form.FieldValue(editor.DescriptionField); got != draft {
+		t.Fatalf("typing in preview changed the draft to %q", got)
+	}
+
+	m, cmd := send(t, m, ctrlKey('s'))
+	msg, ok := runCmd(t, cmd).(editor.SavedMsg)
+	if !ok || msg.Err != nil || msg.Kind != editor.KindNew {
+		t.Fatalf("preview save = (%T, %v)", msg, msg.Err)
+	}
+	if len(loader.added) != 1 || loader.added[0].Description != draft {
+		t.Fatalf("saved description = %q, want the Markdown draft", loader.added[0].Description)
+	}
+}
+
 func TestEditFormUpdatesOnlyChangedFields(t *testing.T) {
 	m, loader := sizedLoaded(t, baseOptions(), 80, 24)
 	m, _ = send(t, m, keyPress('j'))

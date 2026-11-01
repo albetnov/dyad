@@ -13,6 +13,9 @@ import (
 // the saving state, padded to exactly height lines. The card's top edge carries
 // the form's identity.
 func (m *Model) Content() []string {
+	if m.preview {
+		return m.previewView()
+	}
 	if m.Modal() {
 		return m.modalView()
 	}

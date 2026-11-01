@@ -113,6 +113,12 @@ type Model struct {
 	width       int
 	height      int
 	needCatalog bool
+
+	// preview is the read-only rendered description; previewCache keeps the
+	// glamour output between frames.
+	preview       bool
+	previewScroll int
+	previewCache  previewCache
 }
 
 // New builds a closed editor bound to the mutation port.
@@ -131,6 +137,7 @@ func New(ctx context.Context, backend Backend, agent task.AgentInfo, styles them
 // SetStyles swaps the style tokens after the terminal reported its ground.
 func (m *Model) SetStyles(styles theme.Styles) {
 	m.styles = styles
+	m.previewCache = previewCache{}
 }
 
 // SetContext records the project the form saves into and the ledger snapshot
@@ -147,8 +154,16 @@ func (m *Model) SetCatalog(catalog Catalog) {
 
 // SetGeometry sets the card's text area.
 func (m *Model) SetGeometry(width, height int) {
-	m.width = max(1, width)
-	m.height = max(1, height)
+	width = max(1, width)
+	height = max(1, height)
+	if width != m.width {
+		m.previewCache = previewCache{}
+	}
+	m.width = width
+	m.height = height
+	if m.preview {
+		m.previewScroll = clamp(m.previewScroll, 0, m.previewMaxScroll())
+	}
 	m.syncScroll()
 }
 
@@ -205,6 +220,9 @@ func (m *Model) reset(kind Kind, id core.TaskID, original task.Task, fields []in
 	m.closeParentPicker()
 	m.closeScopePicker()
 	m.needCatalog = false
+	m.preview = false
+	m.previewScroll = 0
+	m.previewCache = previewCache{}
 }
 
 // Close drops the form and its save state, keeping the dependencies and the
@@ -224,6 +242,9 @@ func (m *Model) Close() {
 	m.closeParentPicker()
 	m.closeScopePicker()
 	m.needCatalog = false
+	m.preview = false
+	m.previewScroll = 0
+	m.previewCache = previewCache{}
 }
 
 // TakeCatalogNeed reports whether the editor opened a picker that needs the
@@ -308,7 +329,7 @@ func (m *Model) Picking() bool {
 
 // OnSelectField reports whether the focused field opens a picker.
 func (m *Model) OnSelectField() bool {
-	return (m.kind == KindNew || m.kind == KindEdit) &&
+	return (m.kind == KindNew || m.kind == KindEdit) && !m.preview &&
 		(m.focus == ParentField || m.focus == ScopesField)
 }
 
@@ -338,7 +359,9 @@ func (m *Model) ApplySaved(msg SavedMsg) bool {
 	if msg.Err != nil {
 		m.err = msg.Err.Error()
 		m.busy = false
+		m.preview = false
 		m.scroll = 0
+		m.syncScroll()
 		return true
 	}
 	m.Close()
@@ -386,6 +409,9 @@ func (m *Model) Busy() bool {
 
 // paste inserts pasted text into the active text owner.
 func (m *Model) paste(msg tea.PasteMsg) {
+	if m.preview {
+		return
+	}
 	switch {
 	case m.parentOpen:
 		m.appendParentQuery(msg.Content)
@@ -417,6 +443,13 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		cmd := m.scopeKey(msg)
 		m.syncScroll()
 		return cmd
+	}
+	if m.preview {
+		return m.previewKey(msg)
+	}
+	if msg.Code == 'p' && msg.Mod.Contains(tea.ModCtrl) {
+		m.togglePreview()
+		return nil
 	}
 	if msg.Code == 's' && msg.Mod.Contains(tea.ModCtrl) {
 		return m.submit()
@@ -536,8 +569,7 @@ func (m *Model) submit() tea.Cmd {
 	case KindNew:
 		input, err := m.newTaskInput()
 		if err != nil {
-			m.err = err.Error()
-			return nil
+			return m.fail(err)
 		}
 		m.err = ""
 		m.busy = true
@@ -548,8 +580,7 @@ func (m *Model) submit() tea.Cmd {
 	case KindEdit:
 		input, changed, err := m.editTaskInput()
 		if err != nil {
-			m.err = err.Error()
-			return nil
+			return m.fail(err)
 		}
 		if !changed {
 			m.Close()
@@ -581,6 +612,15 @@ func (m *Model) submit() tea.Cmd {
 	default:
 		return nil
 	}
+}
+
+// fail returns to the form with a validation message, so an error raised from
+// the preview is never hidden behind the rendered document.
+func (m *Model) fail(err error) tea.Cmd {
+	m.err = err.Error()
+	m.preview = false
+	m.syncScroll()
+	return nil
 }
 
 func (m *Model) newTaskInput() (task.AddInput, error) {

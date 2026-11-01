@@ -1,6 +1,9 @@
 package theme
 
-import "charm.land/lipgloss/v2"
+import (
+	"charm.land/glamour/v2/ansi"
+	"charm.land/lipgloss/v2"
+)
 
 // Styles holds the shell's semantic style tokens for the docket desk: cards
 // whose names sit in the top edge, outlined task tiles with one filled
@@ -44,6 +47,8 @@ type Styles struct {
 	BarMotion lipgloss.Style // idle meter: in-motion window
 	BarHeld   lipgloss.Style // idle meter: held window
 	Track     lipgloss.Style // idle meter: track and empty rail cells
+
+	Markdown ansi.StyleConfig // glamour stylesheet for the description preview
 }
 
 // New builds the tokens for the terminal's ground. Dark ground is the
@@ -86,6 +91,8 @@ func New(color, light bool) Styles {
 			BarMotion: lipgloss.NewStyle(),
 			BarHeld:   lipgloss.NewStyle(),
 			Track:     lipgloss.NewStyle(),
+
+			Markdown: Markdown(false, light),
 		}
 	}
 
@@ -141,5 +148,7 @@ func New(color, light bool) Styles {
 		BarMotion: lipgloss.NewStyle().Foreground(lipgloss.Color(teal)).Background(lipgloss.Color(borderGrey)),
 		BarHeld:   lipgloss.NewStyle().Foreground(lipgloss.Color(coral)).Background(lipgloss.Color(borderGrey)),
 		Track:     lipgloss.NewStyle().Background(lipgloss.Color(borderGrey)),
+
+		Markdown: Markdown(true, light),
 	}
 }

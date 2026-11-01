@@ -19,13 +19,13 @@ func (m *Model) Modal() bool {
 // TextareaFocused reports whether the focused field accepts newlines. The
 // footer swaps Enter for the save chord while it does.
 func (m *Model) TextareaFocused() bool {
-	return m.Modal() && m.focus >= 0 && m.focus < len(m.fields) && m.fields[m.focus].multiline
+	return m.Modal() && !m.preview && m.focus >= 0 && m.focus < len(m.fields) && m.fields[m.focus].multiline
 }
 
 // ChecklistFocused reports whether the focused field is the criteria
 // checklist; the footer advertises its toggle key there.
 func (m *Model) ChecklistFocused() bool {
-	return m.Modal() && m.focus >= 0 && m.focus < len(m.fields) && m.fields[m.focus].checklist
+	return m.Modal() && !m.preview && m.focus >= 0 && m.focus < len(m.fields) && m.fields[m.focus].checklist
 }
 
 // ModalContentRows is the row count the form needs when given height rows for
@@ -36,7 +36,10 @@ func (m *Model) ModalContentRows(height int) int {
 		return 0
 	}
 	height = max(1, height)
-	total := m.modalFieldHeight(textareaRowsFor(height)) + fieldGapFor(height)*max(0, len(m.fields)-1)
+	if m.preview {
+		return clamp(len(m.previewSourceLines()), 4, height)
+	}
+	total := m.modalFieldHeight(height) + fieldGapFor(height)*max(0, len(m.fields)-1)
 	if m.err != "" {
 		total += len(render.Wrap("! "+m.err, max(1, m.width)))
 	}
@@ -51,6 +54,9 @@ func (m *Model) ModalContentRows(height int) int {
 func (m *Model) ModalRight() string {
 	if !m.Modal() {
 		return ""
+	}
+	if m.preview {
+		return m.previewRight()
 	}
 	total := m.modalTotal()
 	if total <= m.height {
@@ -79,31 +85,40 @@ func (m *Model) pickerLineCount(height int) int {
 	return 1 + rows
 }
 
-// textareaRowsFor is the number of value rows a textarea shows inside a modal
-// content height.
+// textareaRowsFor is the number of value rows the criteria textarea shows.
 func textareaRowsFor(height int) int {
 	switch {
-	case height >= 19:
+	case height >= 20:
 		return 3
-	case height >= 15:
+	case height >= 14:
 		return 2
 	default:
 		return 1
 	}
 }
 
-// fieldGapFor is the blank row between fields. Tall modals keep one; short ones
-// drop it so every box, including both textareas, stays whole.
+// descRowsFor is the description viewport. DESC is the document field, so it
+// takes every row the other fields and the gaps leave inside the card, up to a
+// readable cap. That keeps the card whole at normal sizes instead of cutting a
+// field frame off the bottom.
+func descRowsFor(height int) int {
+	fixed := 13 + textareaRowsFor(height) + fieldGapFor(height)*4
+	return clamp(height-fixed, 2, 8)
+}
+
+// fieldGapFor is the blank row between fields. Gaps are a luxury: they appear
+// only when the card can still give the description six rows, so expanding DESC
+// never costs a field frame or forces a scroll at common heights.
 func fieldGapFor(height int) int {
-	if height >= 23 {
+	if height >= 26 {
 		return 1
 	}
 	return 0
 }
 
-// modalFieldHeight sums the boxed field heights for the given textarea rows.
-func (m *Model) modalFieldHeight(textareaRows int) int {
-	return 3 + 3 + 3 + (2 + textareaRows) + (2 + textareaRows)
+// modalFieldHeight sums the boxed field heights for the given content height.
+func (m *Model) modalFieldHeight(height int) int {
+	return 3 + 3 + 3 + (2 + textareaRowsFor(height)) + (2 + descRowsFor(height))
 }
 
 // modalLayout is built content plus the ranges the scroll window follows: one
@@ -141,8 +156,10 @@ func (m *Model) buildModal() modalLayout {
 			layout.lines = append(layout.lines, m.selectBox(i, field, focused)...)
 		case ScopesField:
 			layout.lines = append(layout.lines, m.selectBox(i, field, focused)...)
-		case CriteriaField, DescriptionField:
-			layout.lines = append(layout.lines, m.textareaBox(field, focused)...)
+		case CriteriaField:
+			layout.lines = append(layout.lines, m.textareaBox(field, focused, textareaRowsFor(m.height))...)
+		case DescriptionField:
+			layout.lines = append(layout.lines, m.textareaBox(field, focused, descRowsFor(m.height))...)
 		default:
 			layout.lines = append(layout.lines, m.titleBox(field, focused)...)
 		}
@@ -224,8 +241,7 @@ func (m *Model) selectRow(value string, muted, open, focused bool, width int) st
 
 // textareaBox draws a multiline field: soft-wrapped value rows in a well while
 // focused, scrolled to keep the caret visible.
-func (m *Model) textareaBox(field inputField, focused bool) []string {
-	rows := textareaRowsFor(m.height)
+func (m *Model) textareaBox(field inputField, focused bool, rows int) []string {
 	inner := max(1, m.width-4)
 	wrapped := wrapField(field.value, inner)
 	caret, _ := caretLine(wrapped, field.cursor)
