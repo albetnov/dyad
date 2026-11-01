@@ -13,7 +13,30 @@ import (
 // the saving state, padded to exactly height lines. The card's top edge carries
 // the form's identity.
 func (m *Model) Content() []string {
+	if m.Modal() {
+		return m.modalView()
+	}
 	return m.lines(m.width, m.height)
+}
+
+// modalView returns the visible window of the modal's built content, padded to
+// the card's text height.
+func (m *Model) modalView() []string {
+	if m.height <= 0 {
+		return nil
+	}
+	layout := m.buildModal()
+	total := len(layout.lines)
+	start := clamp(m.scroll, 0, max(0, total-m.height))
+	lines := make([]string, 0, m.height)
+	for i := range m.height {
+		if index := start + i; index < total {
+			lines = append(lines, layout.lines[index])
+		} else {
+			lines = append(lines, "")
+		}
+	}
+	return lines
 }
 
 func (m *Model) lines(width, height int) []string {

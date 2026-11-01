@@ -266,14 +266,14 @@ func (m *Model) parentLayout(width, height int, indent string) pickerLayout {
 	}
 }
 
-// ParentPickerLines renders the searchable parent dropdown as a nested sheet or
-// the flat inset the 60x12 floor needs.
+// ParentPickerLines renders the searchable parent dropdown as a nested sheet
+// sized to the modal, or a flat inset when the card cannot hold a frame.
 func (m *Model) ParentPickerLines(width, height int) []string {
 	winWidth, indent := width, ""
-	if height >= 16 {
+	if height >= 4 {
 		winWidth = max(1, width-4)
 	} else {
-		indent = strings.Repeat(" ", render.LabelWidth+2)
+		indent = "  "
 	}
 	win := m.parentLayout(winWidth, height, indent)
 	return m.pickerSheet(width, height, "PARENT", m.parentQuery, win, m.parentIndex, m.parentEntries(win))

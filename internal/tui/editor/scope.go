@@ -230,7 +230,8 @@ func (m *Model) ensureScopeVisible() {
 }
 
 // scopeLayout resolves the current filter, scroll offset, and row budget. The
-// sheet spans the form's content width; the flat picker uses the full card.
+// sheet spans the modal's content width; the defensive flat picker uses the
+// full card.
 func (m *Model) scopeLayout(width, height int, indent string) pickerLayout {
 	options := m.FilteredScopes()
 	_, hasAdd := m.ScopeAddQuery()
@@ -262,14 +263,14 @@ func (m *Model) scopePickerStatus(total, rows int) string {
 	}
 }
 
-// ScopePickerLines renders the searchable scope picker as a nested sheet or the
-// flat inset the 60x12 floor needs.
+// ScopePickerLines renders the searchable scope picker as a nested sheet sized
+// to the modal, or a flat inset when the card cannot hold a frame.
 func (m *Model) ScopePickerLines(width, height int) []string {
 	winWidth, indent := width, ""
-	if height >= 16 {
+	if height >= 4 {
 		winWidth = max(1, width-4)
 	} else {
-		indent = strings.Repeat(" ", render.LabelWidth+2)
+		indent = "  "
 	}
 	win := m.scopeLayout(winWidth, height, indent)
 	return m.pickerSheet(width, height, "SCOPES", m.scopeQuery, win, m.scopeIndex, m.scopeEntries(win))

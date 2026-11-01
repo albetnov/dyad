@@ -23,11 +23,59 @@ func (m *Model) relayout() {
 		m.treeWidth = clamp(m.width*40/100, 30, 50)
 	}
 	m.tree.SetGeometry(m.treeContentWidth(), m.paneRows, m.railWidth())
-	m.tree.SetFocus(m.focus == FocusTree)
+	m.tree.SetFocus(!m.form.Modal() && m.focus == FocusTree)
 	m.inspect.SetGeometry(m.inspectorContentWidth(), m.paneRows)
-	m.form.SetGeometry(m.inspectorContentWidth(), m.paneRows)
+	if m.form.Modal() {
+		m.form.SetGeometry(m.modalContentWidth(), m.modalContentHeight())
+	} else {
+		m.form.SetGeometry(m.inspectorContentWidth(), m.paneRows)
+	}
 	m.drawer.SetGeometry(m.inspectorContentWidth(), m.paneRows)
 	m.drawer.SetFocus(m.focus == FocusInspector)
+}
+
+// maxModalWidth is the widest the task form grows; the desk stays visible
+// around it instead of the form becoming a third full-width pane.
+const maxModalWidth = 84
+
+// modalWidth is the centered form card. Below 80 columns it keeps the deck's
+// width for the form; above that the terminal keeps at least five cells of deck
+// on each side. The card stops growing at 84 cells so long lines stay readable.
+func (m Model) modalWidth() int {
+	if m.narrow() {
+		return clamp(m.width-4, 50, maxModalWidth)
+	}
+	return clamp(m.width-12, 50, maxModalWidth)
+}
+
+// modalHeight is the form card's full height, settled to what its fields
+// actually use so the deck stays visible above and below at roomy sizes.
+func (m Model) modalHeight() int {
+	return m.modalContentHeight() + 2
+}
+
+// modalContentHeight shrinks the body budget until the layout it would produce
+// fits: a tall modal keeps its gaps and three-row textareas, a short one drops
+// the gaps, and only a floor-sized modal scrolls.
+func (m Model) modalContentHeight() int {
+	budget := m.bodyHeight() - 2
+	if m.bodyHeight() >= 21 {
+		budget = m.bodyHeight() - 4
+	}
+	height := max(1, budget)
+	for range 4 {
+		want := m.form.ModalContentRows(height)
+		if want <= 0 || want >= height {
+			break
+		}
+		height = max(1, want)
+	}
+	return max(1, height)
+}
+
+// modalContentWidth is the text area inside the modal card.
+func (m Model) modalContentWidth() int {
+	return max(1, m.modalWidth()-4)
 }
 
 func (m Model) narrow() bool {

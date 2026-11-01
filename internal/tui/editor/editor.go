@@ -90,6 +90,7 @@ type Model struct {
 	original task.Task
 	fields   []inputField
 	focus    int
+	scroll   int
 	choices  []task.Status
 	choice   int
 	confirm  bool
@@ -148,6 +149,7 @@ func (m *Model) SetCatalog(catalog Catalog) {
 func (m *Model) SetGeometry(width, height int) {
 	m.width = max(1, width)
 	m.height = max(1, height)
+	m.syncScroll()
 }
 
 // Open reports whether a form occupies the inspector.
@@ -194,6 +196,7 @@ func (m *Model) reset(kind Kind, id core.TaskID, original task.Task, fields []in
 	m.original = original
 	m.fields = fields
 	m.focus = 0
+	m.scroll = 0
 	m.choices = nil
 	m.choice = 0
 	m.confirm = false
@@ -217,6 +220,7 @@ func (m *Model) Close() {
 	m.err = ""
 	m.busy = false
 	m.focus = 0
+	m.scroll = 0
 	m.closeParentPicker()
 	m.closeScopePicker()
 	m.needCatalog = false
@@ -334,6 +338,7 @@ func (m *Model) ApplySaved(msg SavedMsg) bool {
 	if msg.Err != nil {
 		m.err = msg.Err.Error()
 		m.busy = false
+		m.scroll = 0
 		return true
 	}
 	m.Close()
@@ -390,22 +395,36 @@ func (m *Model) paste(msg tea.PasteMsg) {
 		return
 	case m.focus == ParentField:
 		m.openParentPicker(msg.Content)
+		m.syncScroll()
 	case m.focus == ScopesField:
 		m.openScopePicker(msg.Content)
+		m.syncScroll()
 	case m.focus >= 0 && m.focus < len(m.fields):
 		m.fields[m.focus].insert(msg.Content)
+		m.syncScroll()
 	}
 }
 
-// key routes keys to the open editor. Tab moves between fields; Enter submits;
-// Esc cancels.
+// key routes keys to the open editor. Tab moves between fields; Enter submits,
+// except in a textarea where it adds a line and Ctrl+S saves; Esc cancels.
 func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if m.parentOpen {
 		m.parentKey(msg)
+		m.syncScroll()
 		return nil
 	}
 	if m.scopeOpen {
-		return m.scopeKey(msg)
+		cmd := m.scopeKey(msg)
+		m.syncScroll()
+		return cmd
+	}
+	if msg.Code == 's' && msg.Mod.Contains(tea.ModCtrl) {
+		return m.submit()
+	}
+	if msg.Code == 't' && msg.Mod.Contains(tea.ModCtrl) && m.ChecklistFocused() {
+		m.fields[m.focus].toggleCheck()
+		m.syncScroll()
+		return nil
 	}
 	switch msg.Code {
 	case tea.KeyEscape:
@@ -413,8 +432,17 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case tea.KeyTab:
 		m.cycleFocus(msg.Mod.Contains(tea.ModShift))
+		m.syncScroll()
 		return nil
 	case tea.KeyEnter:
+		if msg.Mod.Contains(tea.ModCtrl) {
+			return m.submit()
+		}
+		if m.TextareaFocused() {
+			m.fields[m.focus].handleKey(msg, m.fieldWidth())
+			m.syncScroll()
+			return nil
+		}
 		return m.submit()
 	}
 
@@ -431,7 +459,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 		if len(m.fields) > 0 {
-			m.fields[0].handleKey(msg)
+			m.fields[0].handleKey(msg, m.fieldWidth())
 		}
 		return nil
 	}
@@ -442,18 +470,24 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case ParentField:
 		if msg.Code == tea.KeySpace {
 			m.openParentPicker("")
+			m.syncScroll()
 			return nil
 		}
 		if msg.Text != "" && msg.Mod&(tea.ModCtrl|tea.ModAlt) == 0 {
 			m.openParentPicker(msg.Text)
+			m.syncScroll()
 		}
 		return nil
 	case ScopesField:
 		if msg.Code == tea.KeySpace {
-			return m.openScopePicker("")
+			cmd := m.openScopePicker("")
+			m.syncScroll()
+			return cmd
 		}
 		if msg.Text != "" && msg.Mod&(tea.ModCtrl|tea.ModAlt) == 0 {
-			return m.openScopePicker(msg.Text)
+			cmd := m.openScopePicker(msg.Text)
+			m.syncScroll()
+			return cmd
 		}
 		return nil
 	}
@@ -461,8 +495,18 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if m.focus < 0 || m.focus >= len(m.fields) {
 		return nil
 	}
-	m.fields[m.focus].handleKey(msg)
+	m.fields[m.focus].handleKey(msg, m.fieldWidth())
+	m.syncScroll()
 	return nil
+}
+
+// fieldWidth is the visible cell width of a field value: inside the boxed
+// modal or beside the inspector's label column.
+func (m *Model) fieldWidth() int {
+	if m.Modal() {
+		return max(1, m.width-4)
+	}
+	return max(1, m.width-render.LabelWidth-2)
 }
 
 func (m *Model) cycleFocus(back bool) {

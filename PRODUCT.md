@@ -32,10 +32,10 @@ One local ledger addressed two ways: a structured MCP/CLI tool surface for agent
 ## Capabilities and Constraints
 
 - Go; Bubble Tea v2, Lipgloss v2, Bubbles v2. SQLite through GORM; single connection; all I/O off the `Update` loop.
-- The TUI shell edits the ledger: task tree, case-file inspector, task create/edit forms with searchable parent and scope pickers, status picker, claim action, decision and question drawers, live tree search, footer hints, mouse, spinner, too-small frame. Writes run in `tea.Cmd` through the feature services; global FTS search across projects remains P1.9.
+- The TUI shell edits the ledger: task tree, case-file inspector, a centred modal task form with a boxed textbox, chevron-select parent and scope pickers, and criteria/description textareas, status picker, claim action, decision and question drawers, live tree search, footer hints, mouse, spinner, too-small frame. Writes run in `tea.Cmd` through the feature services; global FTS search across projects remains P1.9.
 - Constraints: minimum 60x12; mouse capture on by default with `DYAD_NO_MOUSE=1` off-switch; `NO_COLOR` must keep meaning without color; animation is disabled by `DYAD_NO_MOTION=1`; keyboard reaches every action the mouse reaches.
 - Entry point decided: bare `dyad` opens the TUI when stdout is a TTY; `dyad --help` and every CLI subcommand keep working.
-- Design scope decided: the docket-desk world — case-file cards, stamp chips, one idle meter, one painted header bar — covers the base shell and the editing grammar (inspector forms, scope sheet, status picker, record drawers, search strip) that future screens inherit.
+- Design scope decided: the docket-desk world — case-file cards, stamp chips, one idle meter, one painted header bar — covers the base shell and the editing grammar (the centred task modal and its boxed fields, parent and scope sheets, status picker, record drawers, search strip) that future screens inherit.
 - Open decisions: releases, attachments, and global FTS screens; whether decision lifecycle changes belong in the shell; whether attachments appear in-shell.
 - Platform decided: terminal only. No web or mobile surface is planned.
 

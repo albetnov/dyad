@@ -79,7 +79,24 @@ func frameCases() []frameCase {
 		{name: "narrow_60x12", width: 60, height: 12},
 		{name: "too_small_50x10", width: 50, height: 10},
 		{name: "form_new_80x24", width: 80, height: 24, prepare: prepareNewForm},
+		{name: "form_new_120x30", width: 120, height: 30, prepare: prepareNewForm},
+		{
+			name: "form_criteria_80x24", width: 80, height: 24,
+			prepare: func(t *testing.T, m Model) Model {
+				m, _ = send(t, m, keyPress('a'))
+				m = typeText(t, m, "Draft task")
+				for range 3 {
+					m, _ = send(t, m, specialKey(tea.KeyTab))
+				}
+				m = typeText(t, m, "first")
+				m, _ = send(t, m, specialKey(tea.KeyEnter))
+				m = typeText(t, m, "second")
+				m, _ = send(t, m, ctrlKey('t'))
+				return m
+			},
+		},
 		{name: "form_new_60x24", width: 60, height: 24, prepare: prepareNewForm},
+		{name: "form_new_60x12", width: 60, height: 12, prepare: prepareNewForm},
 		{name: "form_parents_80x24", width: 80, height: 24, prepare: prepareParentPicker},
 		{name: "form_parents_60x24", width: 60, height: 24, prepare: prepareParentPicker},
 		{name: "form_parents_60x12", width: 60, height: 12, prepare: prepareParentPicker},
@@ -177,6 +194,21 @@ func frameCases() []frameCase {
 		{name: "color_wide_120x30", width: 120, height: 30, color: true},
 		{name: "color_narrow_60x24", width: 60, height: 24, color: true},
 		{name: "color_form_new_80x24", width: 80, height: 24, color: true, prepare: prepareNewForm},
+		{
+			name: "color_form_criteria_80x24", width: 80, height: 24, color: true,
+			prepare: func(t *testing.T, m Model) Model {
+				m, _ = send(t, m, keyPress('a'))
+				m = typeText(t, m, "Draft task")
+				for range 3 {
+					m, _ = send(t, m, specialKey(tea.KeyTab))
+				}
+				m = typeText(t, m, "first")
+				m, _ = send(t, m, specialKey(tea.KeyEnter))
+				m = typeText(t, m, "second")
+				m, _ = send(t, m, ctrlKey('t'))
+				return m
+			},
+		},
 		{name: "color_form_parents_80x24", width: 80, height: 24, color: true, prepare: prepareParentPicker},
 		{name: "color_drawer_decisions_120x30", width: 120, height: 30, color: true, prepare: prepareDecisions},
 		{name: "color_light_wide_120x30", width: 120, height: 30, color: true, light: true},
@@ -309,6 +341,19 @@ func TestFooterHints(t *testing.T) {
 	line, _ = form.footerLayout()
 	if want := " type find  ↑/↓ move  enter choose  esc close"; line != want {
 		t.Fatalf("scope picker footer = %q, want %q", line, want)
+	}
+
+	form, _ = send(t, form, specialKey(tea.KeyEscape))
+	form, _ = send(t, form, specialKey(tea.KeyTab))
+	line, _ = form.footerLayout()
+	if want := " tab field  enter newline  ctrl+t check  ctrl+s save  esc cancel"; line != want {
+		t.Fatalf("criteria checklist footer = %q, want %q", line, want)
+	}
+
+	form, _ = send(t, form, specialKey(tea.KeyTab))
+	line, _ = form.footerLayout()
+	if want := " tab field  shift+tab back  enter newline  ctrl+s save  esc cancel"; line != want {
+		t.Fatalf("description textarea footer = %q, want %q", line, want)
 	}
 
 	drawer, _ := sizedLoaded(t, baseOptions(), 80, 24)
@@ -538,27 +583,21 @@ func hasSGR(line, param string) bool {
 	return false
 }
 
-// fieldRow returns the card line that holds a form field and its value.
-func fieldRow(t *testing.T, m Model, label, value string) string {
-	t.Helper()
-	for _, line := range strings.Split(m.View().Content, "\n") {
-		plain := ansi.Strip(line)
-		if strings.Contains(plain, label) && strings.Contains(plain, value) {
-			return line
-		}
-	}
-	t.Fatalf("no %s row holding %q:\n%s", label, value, ansi.Strip(m.View().Content))
-	return ""
-}
-
 func TestMonoCaretStaysVisible(t *testing.T) {
 	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
 	m, _ = send(t, m, keyPress('a'))
 	m = typeText(t, m, "Draft task")
 
-	if row := fieldRow(t, m, "TITLE", "Draft task"); !hasSGR(row, "7") {
-		t.Fatalf("the focused field's caret is not reverse video in mono: %q", row)
+	for _, line := range strings.Split(m.View().Content, "\n") {
+		if !strings.Contains(ansi.Strip(line), "Draft task") {
+			continue
+		}
+		if !hasSGR(line, "7") {
+			t.Fatalf("the focused field's caret is not reverse video in mono: %q", line)
+		}
+		return
 	}
+	t.Fatalf("the typed title is not on screen:\n%s", ansi.Strip(m.View().Content))
 }
 
 func TestHeaderChipsAreCellStable(t *testing.T) {
@@ -623,7 +662,7 @@ func TestStatusPickerFitsTheFloor(t *testing.T) {
 	}
 }
 
-func TestFlatScopePickerKeepsItsStatus(t *testing.T) {
+func TestShortScopePickerKeepsItsStatus(t *testing.T) {
 	tasks := make([]task.Task, 0, 12)
 	for i := 1; i <= 12; i++ {
 		tasks = append(tasks, task.Task{
@@ -643,10 +682,7 @@ func TestFlatScopePickerKeepsItsStatus(t *testing.T) {
 	m, _ = send(t, m, specialKey(tea.KeyTab))
 	m, _ = send(t, m, specialKey(tea.KeySpace))
 
-	if m.paneRows >= 16 {
-		t.Fatalf("paneRows = %d, want the flat picker", m.paneRows)
-	}
-	picker := ansi.Strip(strings.Join(m.form.ScopePickerLines(m.inspectorContentWidth(), m.paneRows), "\n"))
+	picker := ansi.Strip(strings.Join(m.form.ScopePickerLines(m.modalContentWidth(), m.modalContentHeight()), "\n"))
 	if !strings.Contains(picker, "1/12") {
 		t.Fatalf("the flat picker lost its position:\n%s", picker)
 	}

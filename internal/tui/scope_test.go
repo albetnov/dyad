@@ -45,7 +45,7 @@ func TestScopePickerListsLedgerScopesNotTasks(t *testing.T) {
 		}
 	}
 
-	picker := ansi.Strip(strings.Join(m.form.ScopePickerLines(m.inspectorContentWidth(), m.paneRows), "\n"))
+	picker := ansi.Strip(strings.Join(m.form.ScopePickerLines(m.modalContentWidth(), m.modalContentHeight()), "\n"))
 	for _, scope := range want {
 		if !strings.Contains(picker, scope) {
 			t.Fatalf("picker is missing %q:\n%s", scope, picker)
@@ -84,7 +84,7 @@ func TestScopePickerSearchesTogglesAndAdds(t *testing.T) {
 	if got := m.form.FieldValue(editor.ScopesField); got != "src/auth/**, tests/auth_test.go" {
 		t.Fatalf("scopes after second toggle = %q", got)
 	}
-	picker := ansi.Strip(strings.Join(m.form.ScopePickerLines(m.inspectorContentWidth(), m.paneRows), "\n"))
+	picker := ansi.Strip(strings.Join(m.form.ScopePickerLines(m.modalContentWidth(), m.modalContentHeight()), "\n"))
 	if !strings.Contains(picker, "[x] src/auth/**") || !strings.Contains(picker, "[x] tests/auth_test.go") {
 		t.Fatalf("picker does not show both selected scopes:\n%s", picker)
 	}
@@ -158,7 +158,7 @@ func TestScopePickerKeepsCurrentScopesSelected(t *testing.T) {
 	m, cmd := send(t, m, specialKey(tea.KeySpace))
 	m, _ = send(t, m, runCmd(t, cmd))
 
-	picker := ansi.Strip(strings.Join(m.form.ScopePickerLines(m.inspectorContentWidth(), m.paneRows), "\n"))
+	picker := ansi.Strip(strings.Join(m.form.ScopePickerLines(m.modalContentWidth(), m.modalContentHeight()), "\n"))
 	if !strings.Contains(picker, "[x] src/auth/**") || !strings.Contains(picker, "[x] tests/auth_test.go") {
 		t.Fatalf("current scopes are not selected:\n%s", picker)
 	}
@@ -183,7 +183,7 @@ func TestScopePickerEmptyLedgerOffersCustomScope(t *testing.T) {
 	if cmd != nil {
 		t.Fatal("a missing catalog requested records")
 	}
-	picker := ansi.Strip(strings.Join(m.form.ScopePickerLines(m.inspectorContentWidth(), m.paneRows), "\n"))
+	picker := ansi.Strip(strings.Join(m.form.ScopePickerLines(m.modalContentWidth(), m.modalContentHeight()), "\n"))
 	if !strings.Contains(picker, "no known scopes; type to add one") {
 		t.Fatalf("empty picker is missing its hint:\n%s", picker)
 	}
@@ -219,7 +219,7 @@ func TestScopePickerBoundsLongLists(t *testing.T) {
 	m, _ = send(t, m, specialKey(tea.KeyTab))
 	m, _ = send(t, m, specialKey(tea.KeySpace))
 
-	lines := m.form.ScopePickerLines(m.inspectorContentWidth(), m.paneRows)
+	lines := m.form.ScopePickerLines(m.modalContentWidth(), m.modalContentHeight())
 	if len(lines) != 8 {
 		t.Fatalf("picker rendered %d lines, want a sheet with the filter and the five-row cap", len(lines))
 	}
@@ -234,7 +234,7 @@ func TestScopePickerBoundsLongLists(t *testing.T) {
 	for range 6 {
 		m, _ = send(t, m, specialKey(tea.KeyDown))
 	}
-	lines = m.form.ScopePickerLines(m.inspectorContentWidth(), m.paneRows)
+	lines = m.form.ScopePickerLines(m.modalContentWidth(), m.modalContentHeight())
 	sheet = ansi.Strip(strings.Join(lines, "\n"))
 	if !strings.Contains(sheet, "7/12") {
 		t.Fatalf("sheet status is missing 7/12 after moving:\n%s", sheet)
@@ -267,7 +267,7 @@ func TestScopePickerSurvivesCatalogFailure(t *testing.T) {
 		t.Fatal("catalog failure was not recorded")
 	}
 
-	picker := ansi.Strip(strings.Join(m.form.ScopePickerLines(m.inspectorContentWidth(), m.paneRows), "\n"))
+	picker := ansi.Strip(strings.Join(m.form.ScopePickerLines(m.modalContentWidth(), m.modalContentHeight()), "\n"))
 	if !strings.Contains(picker, "! catalog") {
 		t.Fatalf("picker is missing the catalog error:\n%s", picker)
 	}

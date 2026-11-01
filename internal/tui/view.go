@@ -6,13 +6,24 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/albetnov/dyad/internal/tui/render"
 )
 
 // bodyLines renders the card deck: two cards side by side, or the one card the
-// narrow layout can show.
+// narrow layout can show. The task modal overlays that deck.
 func (m Model) bodyLines() []string {
+	if m.form.Modal() {
+		return m.modalBody()
+	}
+	return m.deckBody()
+}
+
+// deckBody renders the desk: the two cards side by side, or the one card the
+// narrow layout can show. The modal draws over this, so it may stay live
+// underneath.
+func (m Model) deckBody() []string {
 	if m.narrow() {
 		spec, content := m.narrowCard()
 		return render.CardLines(m.styles, spec, content)
@@ -29,11 +40,62 @@ func (m Model) bodyLines() []string {
 	return lines
 }
 
+// modalBody splices the task form over the live desk: the deck keeps the rows
+// above and below the card and the columns at its sides, while every cell the
+// card covers is replaced by the card itself. The header and footer never move.
+func (m Model) modalBody() []string {
+	width, height := m.modalWidth(), m.modalHeight()
+	deck := m.deckBody()
+	spec := render.CardSpec{
+		Title:   m.form.Title(),
+		Right:   m.form.ModalRight(),
+		Focused: true,
+		Width:   width,
+		Height:  height,
+		Marker:  -1,
+	}
+	card := render.CardLines(m.styles, spec, m.form.Content())
+
+	top := max(0, (m.bodyHeight()-height)/2)
+	left := max(0, (m.width-width)/2)
+
+	lines := make([]string, 0, m.bodyHeight())
+	for i := range m.bodyHeight() {
+		if i < top || i >= top+len(card) {
+			lines = append(lines, render.Dim(deck[i]))
+			continue
+		}
+		if m.narrow() {
+			// One card at a time leaves no room for a readable slice of the deck
+			// beside the form, so the card sits on a clear ground while the deck
+			// stays visible above and below.
+			lines = append(lines, strings.Repeat(" ", left)+card[i-top]+
+				strings.Repeat(" ", max(0, m.width-left-width)))
+			continue
+		}
+		// A blank cell on each side keeps the card's frame off the deck's cut
+		// glyphs; the rest of the desk recedes behind the focused form.
+		prefixEnd := max(0, left-1)
+		suffixStart := min(m.width, left+width+1)
+		prefix := render.Dim(ansi.Cut(deck[i], 0, prefixEnd)) + strings.Repeat(" ", left-prefixEnd)
+		suffix := strings.Repeat(" ", max(0, suffixStart-left-width)) +
+			render.Dim(ansi.Cut(deck[i], suffixStart, m.width))
+		lines = append(lines, prefix+card[i-top]+suffix)
+	}
+	return lines
+}
+
+// deckFocused reports whether the deck card owns the keyboard. While the task
+// modal is open it owns it, so no card behind it may render as focused.
+func (m Model) deckFocused(f Focus) bool {
+	return !m.form.Modal() && m.focus == f
+}
+
 // treeCard is the task file: rows on the left, the idle meter on the right.
 func (m Model) treeCard() (render.CardSpec, []string) {
 	spec := render.CardSpec{
 		Title:   "TASKS",
-		Focused: m.focus == FocusTree,
+		Focused: m.deckFocused(FocusTree),
 		Width:   m.treeWidth,
 		Height:  m.bodyHeight(),
 		Marker:  m.tree.Marker(),
@@ -46,13 +108,13 @@ func (m Model) treeCard() (render.CardSpec, []string) {
 // that has taken its place.
 func (m Model) inspectorCard() (render.CardSpec, []string) {
 	spec := render.CardSpec{
-		Focused: m.focus == FocusInspector,
+		Focused: m.deckFocused(FocusInspector),
 		Width:   m.inspectorWidth(),
 		Height:  m.bodyHeight(),
 		Marker:  -1,
 	}
 	switch {
-	case m.form.Open():
+	case m.form.Open() && !m.form.Modal():
 		spec.Title = m.form.Title()
 		spec.Marker = m.form.Marker()
 		return spec, m.form.Content()
@@ -74,16 +136,16 @@ func (m Model) inspectorCard() (render.CardSpec, []string) {
 	}
 }
 
-// narrowCard is the single card the narrow layout shows. It always follows the
-// focus, so the card on screen is the card that owns the keyboard, and it is
-// always the double-ruled one.
+// narrowCard is the single card the narrow layout shows. It follows the focus,
+// so the card on screen is the card that owns the keyboard; while the modal owns
+// it, the card stays rounded behind the form.
 func (m Model) narrowCard() (render.CardSpec, []string) {
 	spec, content := m.inspectorCard()
 	if m.focus == FocusTree {
 		spec, content = m.treeCard()
 	}
 	spec.Width = m.width
-	spec.Focused = true
+	spec.Focused = !m.form.Modal()
 	return spec, content
 }
 

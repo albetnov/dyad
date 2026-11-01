@@ -284,6 +284,18 @@ func InputSpans(styles theme.Styles, value string, cursor, width int, focused bo
 	return spans
 }
 
+// Dim fades an already-rendered line so it reads behind an overlay. The deck's
+// nested styles reset attributes inside the line, so faint is reapplied after
+// every reset rather than wrapping the line once.
+func Dim(line string) string {
+	if line == "" {
+		return line
+	}
+	line = strings.ReplaceAll(line, "\x1b[m", "\x1b[m\x1b[2m")
+	line = strings.ReplaceAll(line, "\x1b[0m", "\x1b[0m\x1b[2m")
+	return "\x1b[2m" + line + "\x1b[22m"
+}
+
 // FormatSpan renders a meter scale in the shortest honest unit.
 func FormatSpan(d time.Duration) string {
 	switch {

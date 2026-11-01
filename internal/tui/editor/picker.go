@@ -20,10 +20,11 @@ type pickerLayout struct {
 	status string
 }
 
-// pickerRows keeps the form's other fields visible: a dropdown owns at most
-// five rows and shrinks with the terminal.
+// pickerRows is the dropdown's option budget. Inside the scrolling modal the
+// sheet may use the content height, so a short terminal still shows five
+// searchable rows instead of a one-row strip.
 func (m *Model) pickerRows(height int) int {
-	return clamp(height-len(m.fields)-3, 1, 5)
+	return clamp(height-3, 1, 5)
 }
 
 // pickerStatus reports the highlighted row and the option count while the list
@@ -44,11 +45,11 @@ func (w pickerLayout) markerRow(index int) int {
 	return 1 + index - w.start
 }
 
-// pickerSheet renders a searchable dropdown. It is a nested sheet whenever the
-// inspector is tall enough, and a flat inset at the 60x12 floor, where every
-// form field has to stay visible.
+// pickerSheet renders a searchable dropdown as a nested sheet. The form scrolls
+// behind it, so the sheet can take the whole content height; only a card too
+// short for a frame and one option falls back to the flat inset.
 func (m *Model) pickerSheet(width, height int, title, query string, win pickerLayout, index int, entries []string) []string {
-	if height >= 16 {
+	if height >= 4 {
 		spec := render.CardSpec{
 			Title:   title,
 			Right:   win.status,

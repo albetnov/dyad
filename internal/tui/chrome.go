@@ -142,6 +142,22 @@ func (m Model) footerHints() []hint {
 			{keys: "enter", desc: "choose"},
 			{keys: "esc", desc: "close"},
 		}
+	case m.form.ChecklistFocused():
+		return []hint{
+			{keys: "tab", desc: "field"},
+			{keys: "enter", desc: "newline"},
+			{keys: "ctrl+t", desc: "check"},
+			{keys: "ctrl+s", desc: "save"},
+			{keys: "esc", desc: "cancel"},
+		}
+	case m.form.TextareaFocused():
+		return []hint{
+			{keys: "tab", desc: "field"},
+			{keys: "shift+tab", desc: "back"},
+			{keys: "enter", desc: "newline"},
+			{keys: "ctrl+s", desc: "save"},
+			{keys: "esc", desc: "cancel"},
+		}
 	case m.form.OnSelectField():
 		return []hint{
 			{keys: "space", desc: "pick"},

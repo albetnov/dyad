@@ -67,6 +67,11 @@ components:
   field-well:
     backgroundColor: "{colors.inset-grey}"
     textColor: "terminal foreground"
+  field-box:
+    backgroundColor: "transparent"
+    textColor: "{colors.border-grey} unfocused, {colors.docket-amber} focused"
+    border: "1 cell, rounded unfocused and double focused"
+    padding: "1 cell left and right"
   selected-row:
     backgroundColor: "{colors.selection-grey}"
     textColor: "terminal foreground, bold"
@@ -90,12 +95,12 @@ components:
 
 Dyad's terminal shell is a clerk's desk of case files. Every panel is a card with its name set into the top edge; the file in hand is double-ruled and the rest are single-ruled. State is a stamp — a filled chip that always reads as words — never a mood. One meter measures how long each open claim has gone quiet. The ground stays the terminal's own: the desk is built from cards, insets, chips, and the meter, not from a painted canvas.
 
-The shell is also the ledger's editing surface. Creating, editing, transitioning, and claiming happen in the inspector card, never in a modal that hides the board; the tree card stays visible and every write has an explicit save. Parent and scope fields are searchable dropdowns rather than free text, decisions and questions open as drawers in the same card, and search drops a query strip into the tree.
+The shell is also the ledger's editing surface. Creating and editing a task opens a centred modal card of framed fields; transitioning and claiming act on the case-file card in place, and every write has an explicit save. The modal is the one interrupted surface: the deck steps back while it is open, the card scrolls under keyboard focus, and it closes on save or cancel. Parent and scope fields are searchable select boxes with a chevron, criteria and description are textareas, decisions and questions open as drawers in the case-file card, and search drops a query strip into the tree.
 
 **Key Characteristics:**
 - Cards, not panes: a 1-cell frame, a 1-cell padding column, and a name in the top edge. The task list repeats that grammar at row scale.
 - Every task is an outlined tile: its ID sits in the top edge, the title and state stamp share a row, the claimant and idle meter share the next, and one blank row separates tiles.
-- Focus is a shape: the current card is double-ruled and its name is amber; the others stay rounded and muted. The selected tile is filled and amber-framed while the tree owns the keyboard.
+- Focus is a shape: the current card is double-ruled and its name is amber; inside the task modal the focused field box does the same, and the others stay rounded and muted. The selected tile is filled and amber-framed while the tree owns the keyboard.
 - One painted band: the header bar is the only full-width ground. Card bodies and unselected tiles stay transparent; only the selected tile is filled.
 - State is a stamp: status, decision state, priority, and counts are filled chips with words in them.
 - One meter, real time: only open claims draw a bar, the bar is time since that claim last moved, and its exact delay sits beside it on the claim row.
@@ -158,8 +163,9 @@ A fixed frame: one header bar, the card deck, one footer hint line. The deck is 
 - **Task tiles:** each tile is four rows: top edge, title and stamp, claimant and meter, bottom edge. Tiles share the card's content width so the meter keeps one left edge, and one blank row separates them. At the 60x12 floor the gap yields, showing two adjacent tiles instead of one.
 - **Nested tiles:** a child's frame steps in two cells per level and keeps its right edge, so depth reads as a stepped stack while the meters stay aligned. The step stops at eight cells or when the tile would lose room for its ID and claim mark; deeper levels continue the indent inside the tile. The selected row's tab moves with the frame, sitting in the cell immediately left of the title row.
 - **Case-file card:** a stamp row, one blank row, then `CLAIM` and its indented `[SELF-REPORTED]` row, `WINDOW`, `PARENT`, then one hairline between two blank rows and the sections. Labels own 8 cells plus two spaces; section items indent two cells; one blank row separates sections.
-- **Editor:** fields as `LABEL` + 2 spaces + value. The focused value is a well that spans the rest of the card's content width, with a one-cell amber caret. `DESC` replaces `DESCRIPTION` so every label keeps the column.
-- **Field dropdowns:** a nested card inside the form, full content width, named `SCOPES` or `PARENT` in its own top edge, with the filter row and at most five option rows; the right label reports `position/total`, or the scope catalog's `loading` / `! catalog`. Below sixteen content rows (terminal height 19 or less) they flatten into an inset filter row and indented option rows, which keeps every field and the status report visible at the 60x12 floor.
+- **Task modal:** `a` and `e` centre a double-ruled card over the live deck, which fades behind it. Its width is `width-4` below 80 columns and `width-12` above, clamped to `50..84`, so the form keeps its room on narrow terminals and the deck keeps at least five cells on each side when there is room. Its height is what its fields need, settled to leave deck rows above and below where the terminal allows; the header and footer never move. The card's right edge reports `position/total` while its body scrolls. Each field is a framed box named in its top edge: `TITLE` carries a `REQUIRED` right label, `PARENT` and `SCOPES` carry the right-aligned `▾` that turns `▴` while open, and `CRITERIA` and `DESC` are textareas. The focused box is double-ruled with an inset value well and one amber caret; the others are rounded and truncate with `...`. Tall modals keep one blank row between boxes and three textarea rows; short ones drop the gap so every box stays whole.
+- **Status picker:** fields as `LABEL` + 2 spaces + value. The focused value is a well that spans the rest of the card's content width, with a one-cell amber caret. `DESC` replaces `DESCRIPTION` so every label keeps the column.
+- **Field dropdowns:** a nested card inside the modal, full content width, named `SCOPES` or `PARENT` in its own top edge, with the filter row and at most five option rows; the right label reports `position/total`, or the scope catalog's `loading` / `! catalog`. The modal scrolls to the dropdown, so the sheet may use the content height at the 60x12 floor instead of flattening; below four content rows it falls back to an inset filter row and indented option rows.
 - **Drawer:** record rows, one hairline, then the selected record's detail; the list and detail scroll independently and the detail wraps inside the label column.
 - **Search strip:** the tree card's first content row, on the inset ground: `/` in amber, the query, and the caret.
 - **Rhythm:** no rules at frame edges; the card edge is the only full-width geometry. Hairlines appear once inside the case file and once inside a drawer.
@@ -208,14 +214,14 @@ At 88+ columns every task tile ends with a meter on its claim row: 10 cells at 1
 ### Case-file card
 The inspector. A stamp row — the status chip, then `PARTIAL n%` in amber when delivery is partial, followed by the muted reason — then one blank row, `CLAIM` (`agent · harness · model`) with an indented `[SELF-REPORTED]`, `WINDOW` (`claimed 42m ago · moved 6m ago`), `PARENT` when present, one hairline, and the sections `PATH SCOPES`, `ACCEPTANCE CRITERIA`, `DECISIONS`, `OPEN QUESTIONS`. Empty sections disappear; the session ID never renders. The record's identity lives in the card's top edge, not in a heading row.
 
-### Task editor
-`a` opens `NEW TASK`; `e` opens `EDIT TSK-n`. Fields: `TITLE`, `PARENT`, `SCOPES`, `CRITERIA`, `DESC`. The focused value sits in a well and scrolls around its caret; unfocused values truncate with `...`. `PARENT` reads as a single-select: the chosen task renders as `ID  title`, and an empty parent reads as muted `none`. `Tab` / `Shift+Tab` move, `Enter` saves, `Esc` cancels. Errors appear first as `! message` in coral and wrap to the card. In the wide layout the tree card stays visible throughout.
+### Task modal
+`a` opens `NEW TASK`; `e` opens `EDIT TSK-n`. The card is centred over the live deck, which fades behind it: `width-4` wide below 80 columns and `width-12` at 80 and over, clamped to `50..84`, and as tall as its fields need while leaving deck rows above and below where possible. The header and footer stay put. While the modal owns the keyboard, both deck cards behind it render rounded and muted; their names never compete with the form's amber edge. Fields are boxed in document order: `TITLE` (single-line, `REQUIRED` set into its right edge), `PARENT` (single-select), `SCOPES` (multi-select), `CRITERIA`, and `DESC` (textareas, one criterion per line). `CRITERIA` behaves like a checklist: the first typed character seeds `[ ] `, `Enter` starts the next unchecked item, `Ctrl+T` toggles the item on the caret's line, and `Backspace` on a lone item removes it; empty items never save. The focused box is double-ruled and its value sits in an inset well with a one-cell amber caret; unfocused boxes are rounded, muted, and truncate with `...`. `Tab` / `Shift+Tab` move, and the card scrolls to keep the focused box, or the open dropdown, in view; the top edge reports `position/total` while it scrolls. `Enter` saves from a textbox or select; in a textarea it adds a line and `Ctrl+S` (or `Ctrl+Enter`) saves. `Esc` cancels. Errors appear first as `! message` in coral and wrap to the card.
 
 ### Parent sheet
-`Space` opens the sheet under the `PARENT` field; typing opens it with the typed filter. It is the same dropdown as `SCOPES` with single-choice semantics: a filter row on the inset ground, at most five option rows, and `[x]` / `[ ]` marks. Options are the project's tasks as `ID  title`, excluding the task being edited and its descendants, so the picker cannot propose a cycle; a `no parent` row clears the field and is pinned first only while the filter is empty. Typing matches IDs and titles; `↑` / `↓` move, `Enter` selects and closes, and `Esc` closes without changing the field. The highlighted row is filled and, inside the sheet, carries the tab; the flat picker below sixteen content rows keeps the fill only.
+`Space` opens the sheet under the `PARENT` field; typing opens it with the typed filter. It is the same dropdown as `SCOPES` with single-choice semantics: a filter row on the inset ground, at most five option rows, and `[x]` / `[ ]` marks. Options are the project's tasks as `ID  title`, excluding the task being edited and its descendants, so the picker cannot propose a cycle; a `no parent` row clears the field and is pinned first only while the filter is empty. Typing matches IDs and titles; `↑` / `↓` move, `Enter` selects and closes, and `Esc` closes without changing the field. The highlighted row is filled and, inside the sheet, carries the tab. The sheet may use the modal's content height, so five options stay visible at the 60x12 floor; the defensive flat inset below four content rows keeps the fill only.
 
 ### Scope sheet
-`Space` opens the sheet under the `SCOPES` field; typing opens it with the typed filter. It is a card in its own right, with a filter row on the inset ground, at most five option rows, `[x]` / `[ ]` marks, and a synthesized `add "query"` row for a scope the ledger does not know yet. Options are unique path scopes from the project's tasks, decisions, and questions plus the current selection; task rows never appear. The highlighted row is filled and, inside the sheet, carries the tab; the flat picker below sixteen content rows keeps the fill only. `↑` / `↓` move, `Enter` toggles or adds, `Esc` closes. The flat form is what keeps every field, and the filter's position, load, or failure report, visible at the 60x12 floor.
+`Space` opens the sheet under the `SCOPES` field; typing opens it with the typed filter. It is a card in its own right, with a filter row on the inset ground, at most five option rows, `[x]` / `[ ]` marks, and a synthesized `add "query"` row for a scope the ledger does not know yet. Options are unique path scopes from the project's tasks, decisions, and questions plus the current selection; task rows never appear. The highlighted row is filled and, inside the sheet, carries the tab. `↑` / `↓` move, `Enter` toggles or adds, `Esc` closes. The sheet may use the modal's content height, so five options stay visible at the 60x12 floor while the modal scrolls behind it; the defensive flat inset below four content rows keeps the fill only.
 
 ### Status picker
 `s` opens `STATUS TSK-n`: `CURRENT` with the status stamp, `MOVE TO` with only the transitions the domain allows, then the `SUMMARY` field. The chosen transition is a filled row carrying the tab while the list owns the keyboard, and underlined while the summary does. A terminal transition (`done`, `cancelled`) arms on the first `Enter` and states the warning in coral; the second `Enter` applies it. Below ten content rows the picker drops its spacer rows, so the warning and the summary still fit at the 60x12 floor.
@@ -227,7 +233,7 @@ The inspector. A stamp row — the status chip, then `PARTIAL n%` in amber when 
 `/` gives the tree card a first content row on the inset ground: `/` in amber, the query, and the caret. Matching task IDs and titles stay with their ancestors, and collapsed rows expand while the filter is active. `Enter` applies, `Esc` clears, and text keys go to the query instead of the shell.
 
 ### Footer
-Plain ground, no band. Hints are `keys` in amber bold and descriptions muted, joined by two spaces after one leading space, dropped from the end to fit. The tree shows `q quit`, `tab`, `a new`, `e edit`, `s status`, `c claim`, `/ search`, `d adrs`, `Q asks`, `r refresh`; the inspector shows `j/k scroll`; forms show `tab field`, `shift+tab back`, `enter save`, `esc cancel`, and `space pick` while `PARENT` or `SCOPES` is focused; either dropdown shows `type find`, `↑/↓ move`, `enter choose`, `esc close`; the status picker shows `j/k status`; drawers show `pgup/dn detail`; search shows `enter apply`, `esc clear`. At narrow widths the pane hint becomes `tab inspector` / `tab tasks`.
+Plain ground, no band. Hints are `keys` in amber bold and descriptions muted, joined by two spaces after one leading space, dropped from the end to fit. The tree shows `q quit`, `tab`, `a new`, `e edit`, `s status`, `c claim`, `/ search`, `d adrs`, `Q asks`, `r refresh`; the inspector shows `j/k scroll`; the task modal shows `tab field`, `shift+tab back`, `enter save` (or `enter newline`, `ctrl+s save` in a textarea, with `ctrl+t check` added to the criteria checklist), `esc cancel`, and `space pick` while `PARENT` or `SCOPES` is focused; either dropdown shows `type find`, `↑/↓ move`, `enter choose`, `esc close`; the status picker shows `j/k status`; drawers show `pgup/dn detail`; search shows `enter apply`, `esc clear`. At narrow widths the pane hint becomes `tab inspector` / `tab tasks`.
 
 ### Too-small frame
 Below 60x12 the deck is replaced by three centred lines: `terminal too small: need 60x12`, the current size, and `resize the window, or press q to quit`. No card fragments survive.
@@ -236,19 +242,19 @@ Below 60x12 the deck is replaced by three centred lines: `terminal too small: ne
 
 ### Do:
 - **Do** give every panel a frame and a name in its top edge; the edge is the heading, not a separate row. Task tiles follow the same rule at row scale.
-- **Do** make focus structural: double frame and amber name for the card in hand.
+- **Do** make focus structural: double frame and amber name for the card in hand. Exactly one thing owns the keyboard: while the task modal is open, no deck card behind it keeps the focused frame.
 - **Do** render every state as words first, then as a filled stamp; colour is reinforcement.
 - **Do** keep the header bar the one painted band, and keep every card body and unselected tile transparent; only the selected tile is filled.
 - **Do** use the inset ground for wells and chips; border grey for the meter track; and the selection fill for the selected tile.
 - **Do** derive durations from the injected clock and claim timestamps, so goldens and screenshots stay truthful.
 - **Do** keep the meter to open claims; done records never draw a bar.
-- **Do** keep the tree card visible while the inspector edits or a drawer browses; the desk is the context.
+- **Do** keep the desk visible while a drawer browses; the task modal floats over it, fades the deck behind, and opens and closes as one deliberate act.
 - **Do** cap option lists at five rows, show the position when they scroll, and keep them searchable; scope options are unique path scopes, while parent options are task rows that exclude the edited task and its descendants.
-- **Do** keep every write explicit: a form with `Enter` to save, `Esc` to cancel, and the error left in place.
+- **Do** keep every write explicit: a form with `Enter` (or `Ctrl+S` from a textarea) to save, `Esc` to cancel, and the error left in place.
 
 ### Don't:
 - **Don't** paint the terminal background or assume a dark one; the bar and the insets are the only grounds.
-- **Don't** add a second frame weight, an icon set, or a decorative glyph family; rounded, double, `▌`, `━`, `·`, `?`, `!`, `▸`, `▾` are the whole vocabulary.
+- **Don't** add a second frame weight, an icon set, or a decorative glyph family; rounded, double, `▌`, `━`, `·`, `?`, `!`, `▸`, `▾`, `▴` are the whole vocabulary.
 - **Don't** put a heading row inside a card that already has a name in its edge.
 - **Don't** encode state in colour alone; `NO_COLOR` must keep every distinction through text, weight, reverse video, underline, and the double frame.
 - **Don't** number sections or add eyebrows; uppercase labels carry the structure.

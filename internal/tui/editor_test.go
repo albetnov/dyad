@@ -45,7 +45,7 @@ func TestNewTaskFormCreatesTask(t *testing.T) {
 	m, _ = send(t, m, specialKey(tea.KeyTab))
 	m = typeText(t, m, "created from the TUI")
 
-	m, cmd = send(t, m, specialKey(tea.KeyEnter))
+	m, cmd = send(t, m, ctrlKey('s'))
 	msg, ok := runCmd(t, cmd).(editor.SavedMsg)
 	if !ok {
 		t.Fatalf("submit returned %T, want editor.SavedMsg", cmd)
@@ -93,7 +93,7 @@ func TestEditFormUpdatesOnlyChangedFields(t *testing.T) {
 	if got := m.form.FieldValue(editor.ScopesField); got != "src/auth/**, tests/auth_test.go" {
 		t.Fatalf("prefilled scopes = %q", got)
 	}
-	if got := m.form.FieldValue(editor.CriteriaField); got != "[x] Unit tests pass; [ ] Integration test passes" {
+	if got := m.form.FieldValue(editor.CriteriaField); got != "[x] Unit tests pass\n[ ] Integration test passes" {
 		t.Fatalf("prefilled criteria = %q", got)
 	}
 
@@ -104,7 +104,7 @@ func TestEditFormUpdatesOnlyChangedFields(t *testing.T) {
 	}
 	m = typeText(t, m, " rewritten")
 
-	m, cmd := send(t, m, specialKey(tea.KeyEnter))
+	m, cmd := send(t, m, ctrlKey('s'))
 	msg := runCmd(t, cmd).(editor.SavedMsg)
 	if msg.Kind != editor.KindEdit || msg.Err != nil {
 		t.Fatalf("mutation = (%v, %v)", msg.Kind, msg.Err)
@@ -292,6 +292,84 @@ func TestFormCycleFocusBackwards(t *testing.T) {
 	m, _ = send(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 	if m.form.FocusField() != editor.TitleField {
 		t.Fatalf("focus = %d, want TITLE after shift+tab", m.form.FocusField())
+	}
+}
+
+func TestTaskFormIsAModalWithRequiredAndChevrons(t *testing.T) {
+	m, _ := sizedLoaded(t, baseOptions(), 120, 30)
+	m, _ = send(t, m, keyPress('a'))
+
+	lines := strings.Split(ansi.Strip(m.View().Content), "\n")
+	// The deck is 28 rows on a 30-row terminal; the 25-row form card is centred
+	// over it, so the desk's top edges stay visible above the card.
+	if !strings.Contains(lines[1], "TASKS") || !strings.Contains(lines[1], "Repo contract and module path") {
+		t.Fatalf("the desk is not visible above the modal:\n%s", ansi.Strip(m.View().Content))
+	}
+	if strings.Contains(lines[1], "╔") {
+		t.Fatalf("a deck card is still focused behind the modal:\n%s", ansi.Strip(m.View().Content))
+	}
+	if !strings.Contains(lines[2], "NEW TASK") {
+		t.Fatalf("form is not drawn over the deck:\n%s", ansi.Strip(m.View().Content))
+	}
+	if idx := strings.Index(lines[2], "╔═ NEW TASK"); idx <= 0 || !strings.Contains(lines[2][:idx], "│") {
+		t.Fatalf("the deck does not show beside the modal:\n%s", ansi.Strip(m.View().Content))
+	}
+
+	frame := ansi.Strip(m.View().Content)
+	for _, want := range []string{"TITLE", "REQUIRED", "PARENT", "SCOPES", "CRITERIA", "DESC", "▾"} {
+		if !strings.Contains(frame, want) {
+			t.Fatalf("form is missing %q:\n%s", want, frame)
+		}
+	}
+
+	narrow, _ := sizedLoaded(t, baseOptions(), 80, 24)
+	narrow, _ = send(t, narrow, keyPress('a'))
+	lines = strings.Split(ansi.Strip(narrow.View().Content), "\n")
+	if !strings.Contains(lines[1], "TASKS") || !strings.Contains(lines[1], "Repo contract and module path") {
+		t.Fatalf("the desk is not visible above the 80-column modal:\n%s", ansi.Strip(narrow.View().Content))
+	}
+	if !strings.Contains(lines[2], "NEW TASK") {
+		t.Fatalf("the 80-column modal is not drawn over the deck:\n%s", ansi.Strip(narrow.View().Content))
+	}
+	if strings.Contains(lines[1], "╔") {
+		t.Fatalf("an 80-column deck card is focused behind the modal:\n%s", ansi.Strip(narrow.View().Content))
+	}
+
+	slim, _ := sizedLoaded(t, baseOptions(), 60, 24)
+	slim, _ = send(t, slim, keyPress('a'))
+	lines = strings.Split(ansi.Strip(slim.View().Content), "\n")
+	if strings.Contains(lines[1], "╔") {
+		t.Fatalf("the narrow deck card is focused behind the modal:\n%s", ansi.Strip(slim.View().Content))
+	}
+}
+
+func TestTextareaKeepsNewlinesAndSavesWithCtrlS(t *testing.T) {
+	m, loader := sizedLoaded(t, baseOptions(), 80, 24)
+	m, _ = send(t, m, keyPress('a'))
+	m = typeText(t, m, "Child task")
+	for range 3 {
+		m, _ = send(t, m, specialKey(tea.KeyTab))
+	}
+	if m.form.FocusField() != editor.CriteriaField {
+		t.Fatalf("focus = %d, want CRITERIA", m.form.FocusField())
+	}
+
+	m = typeText(t, m, "first")
+	m, _ = send(t, m, specialKey(tea.KeyEnter))
+	m = typeText(t, m, "second")
+	m, _ = send(t, m, ctrlKey('t'))
+	if got := m.form.FieldValue(editor.CriteriaField); got != "[ ] first\n[x] second" {
+		t.Fatalf("criteria = %q, want seeded items and a toggled second", got)
+	}
+
+	m, cmd := send(t, m, ctrlKey('s'))
+	msg := runCmd(t, cmd).(editor.SavedMsg)
+	if msg.Err != nil {
+		t.Fatalf("save failed: %v", msg.Err)
+	}
+	criteria := loader.added[0].AcceptanceCriteria
+	if len(criteria) != 2 || criteria[0].Text != "first" || !criteria[1].Satisfied {
+		t.Fatalf("criteria = %+v", criteria)
 	}
 }
 

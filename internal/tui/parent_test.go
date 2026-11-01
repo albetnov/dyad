@@ -39,7 +39,7 @@ func TestParentPickerSelectsATaskBySearch(t *testing.T) {
 	if !m.form.ParentOpen() {
 		t.Fatal("space did not open the parent dropdown")
 	}
-	picker := ansi.Strip(strings.Join(m.form.ParentPickerLines(m.inspectorContentWidth(), m.paneRows), "\n"))
+	picker := ansi.Strip(strings.Join(m.form.ParentPickerLines(m.modalContentWidth(), m.modalContentHeight()), "\n"))
 	for _, want := range []string{"no parent", "TSK-1", "Repo contract", "TSK-2", "OAuth middleware"} {
 		if !strings.Contains(picker, want) {
 			t.Fatalf("parent picker is missing %q:\n%s", want, picker)
@@ -54,7 +54,7 @@ func TestParentPickerSelectsATaskBySearch(t *testing.T) {
 	if len(options) != 1 || options[0].ID != 2 {
 		t.Fatalf("filtered parents = %v, want only TSK-2", parentIDs(options))
 	}
-	picker = ansi.Strip(strings.Join(m.form.ParentPickerLines(m.inspectorContentWidth(), m.paneRows), "\n"))
+	picker = ansi.Strip(strings.Join(m.form.ParentPickerLines(m.modalContentWidth(), m.modalContentHeight()), "\n"))
 	if strings.Contains(picker, "no parent") {
 		t.Fatalf("the clear row survived a typed filter:\n%s", picker)
 	}
@@ -94,7 +94,7 @@ func TestParentPickerExcludesSelfAndDescendants(t *testing.T) {
 	if len(got) != 2 || got[0] != 1 || got[1] != 5 {
 		t.Fatalf("candidates = %v, want TSK-1 and TSK-5", got)
 	}
-	picker := ansi.Strip(strings.Join(m.form.ParentPickerLines(m.inspectorContentWidth(), m.paneRows), "\n"))
+	picker := ansi.Strip(strings.Join(m.form.ParentPickerLines(m.modalContentWidth(), m.modalContentHeight()), "\n"))
 	for _, banned := range []string{"OAuth middleware", "Route wiring", "FTS search"} {
 		if strings.Contains(picker, banned) {
 			t.Fatalf("picker lists %q, which would create a cycle:\n%s", banned, picker)
@@ -173,7 +173,7 @@ func TestParentPickerBoundsLongLists(t *testing.T) {
 	m = openParents(t, m)
 	m, _ = send(t, m, specialKey(tea.KeySpace))
 
-	lines := m.form.ParentPickerLines(m.inspectorContentWidth(), m.paneRows)
+	lines := m.form.ParentPickerLines(m.modalContentWidth(), m.modalContentHeight())
 	if len(lines) != 8 {
 		t.Fatalf("picker rendered %d lines, want a sheet with the filter and the five-row cap", len(lines))
 	}
@@ -188,7 +188,7 @@ func TestParentPickerBoundsLongLists(t *testing.T) {
 	for range 6 {
 		m, _ = send(t, m, specialKey(tea.KeyDown))
 	}
-	sheet = ansi.Strip(strings.Join(m.form.ParentPickerLines(m.inspectorContentWidth(), m.paneRows), "\n"))
+	sheet = ansi.Strip(strings.Join(m.form.ParentPickerLines(m.modalContentWidth(), m.modalContentHeight()), "\n"))
 	if !strings.Contains(sheet, "7/13") {
 		t.Fatalf("sheet status is missing 7/13 after moving:\n%s", sheet)
 	}
@@ -197,15 +197,11 @@ func TestParentPickerBoundsLongLists(t *testing.T) {
 	}
 }
 
-func TestFlatParentPickerKeepsItsStatus(t *testing.T) {
+func TestShortParentPickerKeepsItsStatus(t *testing.T) {
 	m, _ := sizedLoaded(t, baseOptions(), 60, 18)
 	m = openParents(t, m)
 	m, _ = send(t, m, specialKey(tea.KeySpace))
-	if m.paneRows >= 16 {
-		t.Fatalf("paneRows = %d, want the flat picker", m.paneRows)
-	}
-
-	lines := m.form.ParentPickerLines(m.inspectorContentWidth(), m.paneRows)
+	lines := m.form.ParentPickerLines(m.modalContentWidth(), m.modalContentHeight())
 	picker := ansi.Strip(strings.Join(lines, "\n"))
 	if !strings.Contains(picker, "1/6") || !strings.Contains(picker, "FILTER") {
 		t.Fatalf("the flat parent picker lost its filter or position:\n%s", picker)
