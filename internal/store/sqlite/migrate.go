@@ -13,6 +13,12 @@ func Migrate(ctx context.Context, db *gorm.DB) error {
 	if db == nil {
 		return fmt.Errorf("migrate: nil database")
 	}
+	// The task owner became optional after attachments shipped. SQLite cannot
+	// relax a NOT NULL constraint in place, so rebuild the table before
+	// AutoMigrate creates the current indexes and search triggers.
+	if err := migrateAttachmentOwner(ctx, db); err != nil {
+		return err
+	}
 	if err := db.WithContext(ctx).AutoMigrate(
 		&projectRow{},
 		&taskRow{},

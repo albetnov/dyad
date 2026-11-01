@@ -225,7 +225,7 @@ func TestDrawerTogglesAndEscapes(t *testing.T) {
 
 func TestDrawerUnavailableWithoutCatalog(t *testing.T) {
 	loader := newFakeLoader()
-	m := New(t.Context(), Backend{Loader: loader}, baseOptions())
+	m := docketModel(New(t.Context(), Backend{Loader: loader}, baseOptions()))
 	m, _ = send(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	m, _ = send(t, m, loadedMsgFor(t, loader))
 

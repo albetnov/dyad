@@ -187,6 +187,13 @@ func (r *ExportRepository) Inventory(ctx context.Context) (export.Inventory, err
 // Apply writes an import plan in one transaction.
 func (r *ExportRepository) Apply(ctx context.Context, plan export.Plan) error {
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if plan.ProjectDescription != nil {
+			if _, err := gorm.G[projectRow](tx).
+				Where("id = ?", int64(plan.ProjectID)).
+				Update(ctx, "description", *plan.ProjectDescription); err != nil {
+				return err
+			}
+		}
 		if plan.Replace {
 			if err := deleteProjectGraph(ctx, tx, plan.ProjectID); err != nil {
 				return err
@@ -329,7 +336,7 @@ func upsertAttachment(ctx context.Context, tx *gorm.DB, record export.Attachment
 	row := attachmentRow{
 		ID:        int64(record.Value.ID),
 		ProjectID: int64(record.Value.ProjectID),
-		TaskID:    int64(record.Value.TaskID),
+		TaskID:    optionalInt64(record.Value.TaskID),
 		Filename:  record.Value.Filename,
 		Path:      record.Value.Path,
 		MediaType: record.Value.MediaType,

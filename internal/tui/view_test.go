@@ -159,11 +159,16 @@ func prepareDecisions(t *testing.T, m Model) Model {
 // prepareReleases opens the releases drawer on its first planned milestone.
 func prepareReleases(t *testing.T, m Model) Model {
 	t.Helper()
+	// The release fixtures belong to TSK-2; selecting it first makes the
+	// page's task-to-release preselection deterministic.
+	m.tree.SelectID(2)
 	m, cmd := send(t, m, keyPress('R'))
 	if cmd == nil {
-		t.Fatal("release drawer did not load records")
+		t.Fatal("release page did not load records")
 	}
-	m, _ = send(t, m, runCmd(t, cmd))
+	for _, msg := range runCmds(t, cmd) {
+		m, _ = send(t, m, msg)
+	}
 	return m
 }
 
@@ -195,7 +200,9 @@ func prepareCutRelease(t *testing.T, m Model) Model {
 	if cmd == nil {
 		t.Fatal("release cut did not request a records reload")
 	}
-	m, _ = send(t, m, runCmd(t, cmd))
+	for _, msg := range runCmds(t, cmd) {
+		m, _ = send(t, m, msg)
+	}
 	return m
 }
 
@@ -466,7 +473,7 @@ func TestFrameWidths(t *testing.T) {
 func TestFooterHints(t *testing.T) {
 	wide, _ := sizedLoaded(t, baseOptions(), 80, 24)
 	line, _ := wide.footerLayout()
-	if want := " q quit  tab pane  a new  e edit  s status  c claim  D delete  f files"; line != want {
+	if want := " q quit  1 glance  tab pane  a new  e edit  s status  c claim  D delete  f files"; line != want {
 		t.Fatalf("wide tree footer = %q, want %q", line, want)
 	}
 
@@ -478,13 +485,13 @@ func TestFooterHints(t *testing.T) {
 
 	narrow, _ := sizedLoaded(t, baseOptions(), 60, 24)
 	line, _ = narrow.footerLayout()
-	if want := " q quit  tab inspector  a new  e edit  s status  c claim"; line != want {
+	if want := " q quit  1 glance  tab inspector  a new  e edit  s status"; line != want {
 		t.Fatalf("narrow tree footer = %q, want %q", line, want)
 	}
 
 	narrow, _ = send(t, narrow, specialKey(tea.KeyTab))
 	line, _ = narrow.footerLayout()
-	if want := " q quit  tab tasks  j/k scroll  f files  U unclaim  D delete"; line != want {
+	if want := " q quit  1 glance  tab tasks  j/k scroll  f files  U unclaim"; line != want {
 		t.Fatalf("narrow inspector footer = %q, want %q", line, want)
 	}
 
@@ -810,7 +817,7 @@ func TestHeaderChipsAreCellStable(t *testing.T) {
 func TestHeaderKeepsALongErrorAtNarrowWidths(t *testing.T) {
 	loadErr := errors.New("db offline: disk I/O error while opening the ledger")
 	loader := &fakeLoader{loadErr: loadErr}
-	m := New(context.Background(), Backend{Loader: loader}, baseOptions())
+	m := docketModel(New(context.Background(), Backend{Loader: loader}, baseOptions()))
 	m, _ = send(t, m, tea.WindowSizeMsg{Width: 60, Height: 14})
 	m, _ = send(t, m, loadedMsg{err: loadErr})
 
@@ -858,7 +865,7 @@ func TestShortScopePickerKeepsItsStatus(t *testing.T) {
 		})
 	}
 	loader := &fakeLoader{project: fixtureProject(), tasks: tasks}
-	m := New(context.Background(), Backend{Loader: loader}, baseOptions())
+	m := docketModel(New(context.Background(), Backend{Loader: loader}, baseOptions()))
 	m, _ = send(t, m, tea.WindowSizeMsg{Width: 60, Height: 18})
 	m, _ = send(t, m, loadedMsg{project: fixtureProject(), tasks: tasks})
 	m, _ = send(t, m, keyPress('a'))
@@ -874,7 +881,7 @@ func TestShortScopePickerKeepsItsStatus(t *testing.T) {
 
 func TestDrawerWithoutRecordsDrawsNoTab(t *testing.T) {
 	loader := &fakeLoader{project: fixtureProject()}
-	m := New(context.Background(), Backend{Loader: loader, Catalog: loader}, baseOptions())
+	m := docketModel(New(context.Background(), Backend{Loader: loader, Catalog: loader}, baseOptions()))
 	m, _ = send(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	m, _ = send(t, m, loadedMsg{project: fixtureProject()})
 	m, cmd := send(t, m, keyPress('d'))

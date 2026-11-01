@@ -167,7 +167,7 @@ func TestParentPickerBoundsLongLists(t *testing.T) {
 		})
 	}
 	loader := &fakeLoader{project: fixtureProject(), tasks: tasks}
-	m := New(context.Background(), Backend{Loader: loader}, baseOptions())
+	m := docketModel(New(context.Background(), Backend{Loader: loader}, baseOptions()))
 	m, _ = send(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	m, _ = send(t, m, loadedMsg{project: fixtureProject(), tasks: tasks})
 	m = openParents(t, m)

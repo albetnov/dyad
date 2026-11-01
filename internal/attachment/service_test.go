@@ -69,7 +69,7 @@ func TestAddCopiesTextAndIndexesContent(t *testing.T) {
 
 	created, err := service.Add(context.Background(), AddInput{
 		ProjectID:  1,
-		TaskID:     7,
+		TaskID:     ptrTaskID(7),
 		SourcePath: source,
 		Caption:    "  Auth spec  ",
 	})
@@ -115,7 +115,7 @@ func TestAddImageLeavesTextIndexEmpty(t *testing.T) {
 
 	created, err := service.Add(context.Background(), AddInput{
 		ProjectID:  1,
-		TaskID:     7,
+		TaskID:     ptrTaskID(7),
 		SourcePath: source,
 		Caption:    "Dashboard mock",
 	})
@@ -144,12 +144,11 @@ func TestAddRejectsInvalidInput(t *testing.T) {
 		wantErr error
 		want    string
 	}{
-		{name: "missing project", input: AddInput{TaskID: 7, SourcePath: file}, wantErr: core.ErrInvalidInput},
-		{name: "missing task", input: AddInput{ProjectID: 1, SourcePath: file}, wantErr: core.ErrInvalidInput},
-		{name: "missing path", input: AddInput{ProjectID: 1, TaskID: 7}, wantErr: core.ErrInvalidInput},
-		{name: "cross project", input: AddInput{ProjectID: 1, TaskID: 7, SourcePath: file}, wantErr: core.ErrConflict},
-		{name: "unknown task", input: AddInput{ProjectID: 1, TaskID: 8, SourcePath: file}, wantErr: core.ErrNotFound},
-		{name: "directory", input: AddInput{ProjectID: 2, TaskID: 7, SourcePath: dir}, wantErr: core.ErrInvalidInput},
+		{name: "missing project", input: AddInput{TaskID: ptrTaskID(7), SourcePath: file}, wantErr: core.ErrInvalidInput},
+		{name: "missing path", input: AddInput{ProjectID: 1, TaskID: ptrTaskID(7)}, wantErr: core.ErrInvalidInput},
+		{name: "cross project", input: AddInput{ProjectID: 1, TaskID: ptrTaskID(7), SourcePath: file}, wantErr: core.ErrConflict},
+		{name: "unknown task", input: AddInput{ProjectID: 1, TaskID: ptrTaskID(8), SourcePath: file}, wantErr: core.ErrNotFound},
+		{name: "directory", input: AddInput{ProjectID: 2, TaskID: ptrTaskID(7), SourcePath: dir}, wantErr: core.ErrInvalidInput},
 	}
 
 	for _, tt := range tests {
@@ -163,6 +162,26 @@ func TestAddRejectsInvalidInput(t *testing.T) {
 				t.Fatalf("error = %v, want %v", err, tt.wantErr)
 			}
 		})
+	}
+}
+
+func TestAddProjectOwnedAttachment(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "cover.png")
+	if err := os.WriteFile(source, []byte("png"), 0o600); err != nil {
+		t.Fatalf("write source: %v", err)
+	}
+
+	service := NewService(&fakeRepository{}, nil, core.SystemClock{}, filepath.Join(dir, "attachments"))
+	created, err := service.Add(context.Background(), AddInput{ProjectID: 1, SourcePath: source, Caption: "  cover  "})
+	if err != nil {
+		t.Fatalf("Add() error = %v", err)
+	}
+	if !created.OwnedByProject() {
+		t.Fatalf("TaskID = %v, want project-owned", created.TaskID)
+	}
+	if created.Caption != "cover" {
+		t.Fatalf("Caption = %q", created.Caption)
 	}
 }
 
@@ -181,7 +200,7 @@ func TestAddRemovesCopiedFileWhenRecordFails(t *testing.T) {
 		attachmentsDir,
 	)
 
-	_, err := service.Add(context.Background(), AddInput{ProjectID: 1, TaskID: 7, SourcePath: source})
+	_, err := service.Add(context.Background(), AddInput{ProjectID: 1, TaskID: ptrTaskID(7), SourcePath: source})
 	if err == nil {
 		t.Fatal("Add() error = nil, want error")
 	}
@@ -194,3 +213,5 @@ func TestAddRemovesCopiedFileWhenRecordFails(t *testing.T) {
 		t.Fatalf("orphaned files = %v", entries)
 	}
 }
+
+func ptrTaskID(id core.TaskID) *core.TaskID { return &id }

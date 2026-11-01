@@ -117,9 +117,16 @@ func TestRunPortabilityRoundTrip(t *testing.T) {
 	}
 	runApp(t, first, &out, &errOut, "attachment", "add", "TSK-1", spec, "--caption", "Auth specification")
 
+	cover := filepath.Join(t.TempDir(), "cover.md")
+	if err := os.WriteFile(cover, []byte("## Cover\n\nLocal-first ledger shared by humans and agents."), 0o600); err != nil {
+		t.Fatalf("write cover: %v", err)
+	}
+	runApp(t, first, &out, &errOut, "project", "describe", "--file", cover)
+	runApp(t, first, &out, &errOut, "project", "attach", cover, "--caption", "Project cover")
+
 	archivePath := filepath.Join(t.TempDir(), "first.dyadpack")
 	exportOut := runApp(t, first, &out, &errOut, "export", "-o", archivePath)
-	if !strings.Contains(exportOut, "Exported PROJ-1") || !strings.Contains(exportOut, "1 attachment(s)") {
+	if !strings.Contains(exportOut, "Exported PROJ-1") || !strings.Contains(exportOut, "2 attachment(s)") {
 		t.Fatalf("export output = %q", exportOut)
 	}
 
@@ -144,19 +151,43 @@ func TestRunPortabilityRoundTrip(t *testing.T) {
 	if err := json.Unmarshal([]byte(importOut), &result); err != nil {
 		t.Fatalf("decode import JSON %q: %v", importOut, err)
 	}
-	if result.ProjectID != "PROJ-1" || result.Created != 7 || result.Attachments != 1 || result.Skipped != 0 {
+	if result.ProjectID != "PROJ-1" || result.Created != 8 || result.Attachments != 2 || result.Skipped != 0 {
 		t.Fatalf("import result = %+v", result)
+	}
+
+	type portabilityProjectJSON struct {
+		ID          string `json:"id"`
+		Name        string `json:"name"`
+		Description string `json:"description"`
+		RootPath    string `json:"root_path"`
+	}
+
+	var profile portabilityProjectJSON
+	if err := json.Unmarshal([]byte(runApp(t, second, &secondOut, &secondErr, "project", "show", "--json")), &profile); err != nil {
+		t.Fatalf("decode project JSON: %v", err)
+	}
+	if profile.Description != "## Cover\n\nLocal-first ledger shared by humans and agents." {
+		t.Fatalf("imported description = %q", profile.Description)
 	}
 
 	var attachments []portabilityAttachmentJSON
 	if err := json.Unmarshal([]byte(runApp(t, second, &secondOut, &secondErr, "attachment", "list", "--json")), &attachments); err != nil {
 		t.Fatalf("decode attachment list: %v", err)
 	}
-	if len(attachments) != 1 {
+	if len(attachments) != 2 {
 		t.Fatalf("attachments = %+v", attachments)
 	}
-	if !strings.Contains(attachments[0].Path, filepath.Join(secondConfig, "dyad", "attachments")) {
-		t.Fatalf("attachment path was not re-anchored: %q", attachments[0].Path)
+	projectOwned := 0
+	for _, item := range attachments {
+		if !strings.Contains(item.Path, filepath.Join(secondConfig, "dyad", "attachments")) {
+			t.Fatalf("attachment path was not re-anchored: %q", item.Path)
+		}
+		if item.TaskID == "" {
+			projectOwned++
+		}
+	}
+	if projectOwned != 1 {
+		t.Fatalf("project-owned attachments = %d, want 1; %+v", projectOwned, attachments)
 	}
 	content, err := os.ReadFile(attachments[0].Path)
 	if err != nil {

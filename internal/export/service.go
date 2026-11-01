@@ -158,6 +158,9 @@ func (s *Service) Import(ctx context.Context, input ImportInput) (ImportResult, 
 		Strategy:    strategy,
 		Attachments: len(createdFiles),
 	}
+	if plan.ProjectDescription != nil {
+		result.Project.Description = *plan.ProjectDescription
+	}
 	countActions(plan.Plan, &result)
 	if strategy == StrategyOverwrite {
 		result.Deleted = len(current.Releases) + len(current.Decisions) + len(current.Tasks) +

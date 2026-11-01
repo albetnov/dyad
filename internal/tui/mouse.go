@@ -20,8 +20,14 @@ func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	if m.form.Open() || m.tree.Editing() || m.finder.IsOpen() {
+	if m.form.Open() || m.tree.Editing() || m.finder.IsOpen() || m.glance.Modal() {
 		return m, nil
+	}
+	switch m.page {
+	case PageGlance:
+		return m.handleGlanceClick(msg)
+	case PageReleases:
+		return m.handleReleasesClick(msg)
 	}
 
 	if index, ok := m.treeRowAt(msg.X, msg.Y); ok {
@@ -51,7 +57,7 @@ func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 
 // handleMouseWheel moves the tree selection or scrolls the inspector.
 func (m Model) handleMouseWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
-	if !m.options.Mouse || m.tooSmall() || m.form.Open() || m.tree.Editing() {
+	if !m.options.Mouse || m.tooSmall() || m.form.Open() || m.tree.Editing() || m.glance.Modal() {
 		return m, nil
 	}
 
@@ -66,6 +72,12 @@ func (m Model) handleMouseWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 			m.finder.Move(-1)
 		}
 		return m, nil
+	}
+	switch m.page {
+	case PageGlance:
+		return m.handleGlanceWheel(msg)
+	case PageReleases:
+		return m.handleReleasesWheel(msg)
 	}
 
 	switch msg.Button {
@@ -141,4 +153,103 @@ func (m Model) treeVisible() bool {
 // visibleTreeWidth is the tree card's text area, where a click means a row.
 func (m Model) visibleTreeWidth() int {
 	return m.treeContentWidth()
+}
+
+// handleGlanceClick selects a queue row, switches a tab, or opens the already
+// selected row.
+func (m Model) handleGlanceClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
+	y := msg.Y - 1
+	if y < 0 {
+		return m, nil
+	}
+	kind, index, tab, ok := m.glance.Hit(msg.X, y)
+	if !ok {
+		return m, nil
+	}
+	if tab {
+		m.glance.FocusKind(kind)
+		m.relayout()
+		return m, nil
+	}
+	previous := m.glance.Index(kind)
+	changed := m.glance.SelectRow(kind, index)
+	m.relayout()
+	if !changed && previous == index {
+		return m, m.openGlanceSelection()
+	}
+	return m, nil
+}
+
+// handleGlanceWheel moves the hovered queue's selection.
+func (m Model) handleGlanceWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
+	y := msg.Y - 1
+	if y < 0 {
+		return m, nil
+	}
+	kind, _, tab, ok := m.glance.Hit(msg.X, y)
+	if !ok || tab {
+		return m, nil
+	}
+	if kind != m.glance.Focus() {
+		m.glance.FocusKind(kind)
+	}
+	switch msg.Button {
+	case tea.MouseWheelDown:
+		m.glance.Move(1)
+	case tea.MouseWheelUp:
+		m.glance.Move(-1)
+	}
+	m.relayout()
+	return m, nil
+}
+
+// handleReleasesClick focuses the register or the detail and selects a row.
+func (m Model) handleReleasesClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
+	y := msg.Y - 1
+	if y < 0 {
+		return m, nil
+	}
+	row, list, ok := m.releases.Hit(msg.X, y)
+	if !ok {
+		return m, nil
+	}
+	if list {
+		m.focus = FocusReleaseList
+		m.releases.SelectIndex(row)
+	} else {
+		m.focus = FocusReleaseDetail
+	}
+	m.relayout()
+	return m, nil
+}
+
+// handleReleasesWheel moves the register or scrolls the detail.
+func (m Model) handleReleasesWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
+	y := msg.Y - 1
+	if y < 0 {
+		return m, nil
+	}
+	_, list, ok := m.releases.Hit(msg.X, y)
+	if !ok {
+		return m, nil
+	}
+	if list {
+		m.focus = FocusReleaseList
+		switch msg.Button {
+		case tea.MouseWheelDown:
+			m.releases.Move(1)
+		case tea.MouseWheelUp:
+			m.releases.Move(-1)
+		}
+	} else {
+		m.focus = FocusReleaseDetail
+		switch msg.Button {
+		case tea.MouseWheelDown:
+			m.releases.ScrollDetail(3)
+		case tea.MouseWheelUp:
+			m.releases.ScrollDetail(-3)
+		}
+	}
+	m.relayout()
+	return m, nil
 }

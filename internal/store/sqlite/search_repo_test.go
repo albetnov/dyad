@@ -66,7 +66,7 @@ func TestSearchRepositoryAcrossProjects(t *testing.T) {
 	attachmentRepo := NewAttachmentRepository(db.Gorm)
 	if _, err := attachmentRepo.Create(ctx, attachment.Attachment{
 		ProjectID: alpha.ID,
-		TaskID:    createdTask.ID,
+		TaskID:    &createdTask.ID,
 		Filename:  "discovery.json",
 		Path:      "/tmp/alpha/discovery.json",
 		MediaType: "application/json",

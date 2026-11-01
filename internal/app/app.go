@@ -69,6 +69,10 @@ func New(out, errOut io.Writer) (*App, error) {
 func (a *App) Run(ctx context.Context, args []string) error {
 	root := cli.NewRootCommand(cli.Deps{
 		Register: a.register,
+		Projects: cli.ProjectDeps{
+			Current:           a.currentProject,
+			UpdateDescription: a.updateProjectDescription,
+		},
 		Tasks: cli.TaskDeps{
 			Add:          a.addTask,
 			List:         a.listTasks,
@@ -131,6 +135,29 @@ func (a *App) register(ctx context.Context, input project.RegisterInput) (projec
 
 	service := project.NewService(sqlite.NewProjectRepository(db.Gorm))
 	return service.Register(ctx, input)
+}
+
+// currentProject resolves the project registered for the working directory.
+func (a *App) currentProject(ctx context.Context) (project.Project, error) {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return project.Project{}, err
+	}
+	defer db.Close()
+
+	return a.resolveProject(ctx, db)
+}
+
+// updateProjectDescription replaces the project's Markdown cover.
+func (a *App) updateProjectDescription(ctx context.Context, id core.ProjectID, description string) (project.Project, error) {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return project.Project{}, err
+	}
+	defer db.Close()
+
+	service := project.NewService(sqlite.NewProjectRepository(db.Gorm))
+	return service.UpdateDescription(ctx, id, description)
 }
 
 func (a *App) addTask(ctx context.Context, input task.AddInput) (task.Task, error) {
@@ -656,6 +683,7 @@ func (a *App) runMCPTransport(ctx context.Context, transport mcpgo.Transport) er
 
 	server := dyadmcp.New(
 		currentProject.ID,
+		projectService,
 		taskService,
 		decisionService,
 		questionService,
@@ -686,6 +714,7 @@ func (a *App) runTUI(ctx context.Context) error {
 
 	loader := tuiLoader{
 		current:     current,
+		projects:    project.NewService(sqlite.NewProjectRepository(db.Gorm)),
 		tasks:       a.taskService(db),
 		decisions:   a.decisionService(db),
 		questions:   a.questionService(db),
@@ -701,7 +730,12 @@ func (a *App) runTUI(ctx context.Context) error {
 		defer func() { _ = os.Setenv("NO_COLOR", previous) }()
 	}
 	agent := task.AgentInfo{Label: os.Getenv("USER"), Harness: "dyad tui"}
-	return tui.Run(ctx, tui.Backend{Loader: loader, Editor: loader, Catalog: loader}, a.out, tui.Options{
+	return tui.Run(ctx, tui.Backend{
+		Loader:   loader,
+		Editor:   loader,
+		Catalog:  loader,
+		Projects: loader,
+	}, a.out, tui.Options{
 		Color:  color,
 		Mouse:  os.Getenv("DYAD_NO_MOUSE") == "",
 		Motion: os.Getenv("DYAD_NO_MOTION") == "",
@@ -726,6 +760,7 @@ func tuiColorEnabled(getenv func(string) string) bool {
 // mutation needs over a single database connection.
 type tuiLoader struct {
 	current     project.Project
+	projects    *project.Service
 	tasks       *task.Service
 	decisions   *decision.Service
 	questions   *question.Service
@@ -734,13 +769,23 @@ type tuiLoader struct {
 	searching   *search.Service
 }
 
-// Load returns the current project and all of its tasks.
+// Load returns the current project and all of its tasks. The project profile
+// is re-read so a cover edited in the shell survives refreshes, and a CLI edit
+// becomes visible on the next refresh.
 func (l tuiLoader) Load(ctx context.Context) (project.Project, []task.Task, error) {
-	tasks, err := l.tasks.List(ctx, task.ListInput{ProjectID: l.current.ID})
+	current := l.current
+	if l.projects != nil {
+		fresh, err := l.projects.Get(ctx, l.current.ID)
+		if err != nil {
+			return project.Project{}, nil, err
+		}
+		current = fresh
+	}
+	tasks, err := l.tasks.List(ctx, task.ListInput{ProjectID: current.ID})
 	if err != nil {
 		return project.Project{}, nil, err
 	}
-	return l.current, tasks, nil
+	return current, tasks, nil
 }
 
 // Detail returns the execution bundle already rendered by bundle.Build.
@@ -756,6 +801,28 @@ func (l tuiLoader) Decisions(ctx context.Context) ([]decision.Decision, error) {
 // Questions lists every question in the current project for its drawer.
 func (l tuiLoader) Questions(ctx context.Context) ([]question.Question, error) {
 	return l.questions.List(ctx, question.ListInput{ProjectID: l.current.ID})
+}
+
+// UpdateProjectDescription saves the Glance cover through the project service.
+func (l tuiLoader) UpdateProjectDescription(ctx context.Context, id core.ProjectID, description string) (project.Project, error) {
+	if l.projects == nil {
+		return project.Project{}, fmt.Errorf("project profile is unavailable")
+	}
+	return l.projects.UpdateDescription(ctx, id, description)
+}
+
+// AddProjectFile copies a file into the store for the project itself.
+func (l tuiLoader) AddProjectFile(ctx context.Context, id core.ProjectID, path, caption string) (attachment.Attachment, error) {
+	return l.attachments.Add(ctx, attachment.AddInput{
+		ProjectID:  id,
+		SourcePath: path,
+		Caption:    caption,
+	})
+}
+
+// Attachments lists every stored file in the current project for Glance.
+func (l tuiLoader) Attachments(ctx context.Context) ([]attachment.Attachment, error) {
+	return l.attachments.List(ctx, attachment.ListInput{ProjectID: l.current.ID})
 }
 
 // Releases lists every release with the blockers that affect its cut.

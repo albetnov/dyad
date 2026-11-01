@@ -65,7 +65,8 @@ func newTestServer(t *testing.T) (*Server, *task.Service) {
 		filepath.Join(t.TempDir(), "attachments"),
 	)
 	searchService := search.NewService(sqlite.NewSearchRepository(db.Gorm))
-	return New(core.ProjectID(1), service, decisionService, questionService, releaseService, attachmentService, searchService, nil), service
+	projectService := project.NewService(projectRepo)
+	return New(core.ProjectID(1), projectService, service, decisionService, questionService, releaseService, attachmentService, searchService, nil), service
 }
 
 func connectTestClient(t *testing.T, server *Server) *mcpgo.ClientSession {
@@ -154,6 +155,7 @@ func TestServerListsTools(t *testing.T) {
 		"update_decision_status", "supersede_decision",
 		"raise_open_question", "list_questions", "get_question", "resolve_open_question",
 		"search", "attach_file", "list_attachments",
+		"get_project", "update_project",
 		"declare_release", "list_releases", "get_release", "cut_release",
 	} {
 		if !names[name] {
@@ -1176,5 +1178,47 @@ func TestReleaseToolsGuardCriticalQuestions(t *testing.T) {
 	questions := callTool[listQuestionsOutput](t, session, "list_questions", map[string]any{"release_id": declared.ID})
 	if len(questions.Questions) != 1 || questions.Questions[0].ID != question.ID {
 		t.Fatalf("list_questions release filter = %+v", questions.Questions)
+	}
+}
+
+func TestProjectProfileTools(t *testing.T) {
+	server, _ := newTestServer(t)
+	session := connectTestClient(t, server)
+
+	empty := callTool[projectView](t, session, "get_project", map[string]any{})
+	if empty.ID != "PROJ-1" || empty.Name == "" {
+		t.Fatalf("get_project = %+v", empty)
+	}
+	if empty.Description != "" {
+		t.Fatalf("initial description = %q", empty.Description)
+	}
+
+	updated := callTool[projectView](t, session, "update_project", map[string]any{
+		"description": "## Cover\n\nLocal-first ledger.",
+	})
+	if updated.Description != "## Cover\n\nLocal-first ledger." {
+		t.Fatalf("update_project = %+v", updated)
+	}
+
+	source := filepath.Join(t.TempDir(), "cover.md")
+	if err := os.WriteFile(source, []byte("# Cover"), 0o600); err != nil {
+		t.Fatalf("write cover: %v", err)
+	}
+	attached := callTool[attachmentView](t, session, "attach_file", map[string]any{
+		"path":    source,
+		"caption": "Project cover",
+	})
+	if attached.TaskID != "" {
+		t.Fatalf("project attachment task = %q, want empty", attached.TaskID)
+	}
+
+	listed := callTool[listAttachmentsOutput](t, session, "list_attachments", map[string]any{})
+	if len(listed.Attachments) != 1 || listed.Attachments[0].TaskID != "" {
+		t.Fatalf("list_attachments = %+v", listed)
+	}
+
+	cleared := callTool[projectView](t, session, "update_project", map[string]any{"description": ""})
+	if cleared.Description != "" {
+		t.Fatalf("cleared description = %q", cleared.Description)
 	}
 }

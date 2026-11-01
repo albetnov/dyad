@@ -16,7 +16,7 @@ func sampleAttachment() attachment.Attachment {
 	return attachment.Attachment{
 		ID:        core.AttachmentID(3),
 		ProjectID: core.ProjectID(1),
-		TaskID:    core.TaskID(7),
+		TaskID:    ptrTaskID(7),
 		Filename:  "spec.md",
 		Path:      "/tmp/dyad/attachments/proj_1/abc.md",
 		MediaType: "text/markdown",
@@ -44,7 +44,7 @@ func TestAttachmentAddCommand(t *testing.T) {
 	if errOut != "" {
 		t.Fatalf("stderr = %q", errOut)
 	}
-	if got.TaskID != 7 || got.SourcePath != "./spec.md" || got.Caption != "Auth spec" {
+	if got.TaskID == nil || *got.TaskID != 7 || got.SourcePath != "./spec.md" || got.Caption != "Auth spec" {
 		t.Fatalf("AddInput = %+v", got)
 	}
 
@@ -171,3 +171,5 @@ func TestSearchCommandRejectsInvalidProject(t *testing.T) {
 		t.Fatal("Execute() error = nil, want error")
 	}
 }
+
+func ptrTaskID(id core.TaskID) *core.TaskID { return &id }

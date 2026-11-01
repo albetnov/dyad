@@ -1,24 +1,24 @@
 [1;7m [m[1;7mDyad[m[1;7m  [m[7mmaneku[m[1;7m         [m[7;2mupdated 2m ago[m[1;7m  [m[1;7m 1 in flight [m[1;7m  [m[1;7m 2 held [m[1;7m  [m[1;7m 5 records [m[1;7m  [m[7;2mmono[m
-╭─ [1mTASKS[m ──────────────────────╮ ╔═ [1mRELEASES[m ══════════════════════════════ 3 ═╗
-│ ╭─ [1mTSK-1[m ──────────────────╮ │ ║[1;7m▌[m[1;7;2mREL-1  [m[1;7m PLANNED [m[1;7m  v1.0.0-beta  OAuth beta[m[1;7m  [m ║
-│ │ [2m [m  Repo contrac...[1;7m DONE [m │ │ ║ [2mREL-2  [m[1;7m PLANNED [m  v1.1.0  Search GA[1;7m BLOCKED[m ║
-│ │ [2munclaimed[m                │ │ ║ [2mREL-3  [m[1;7m CUT [m  v0.9.0  Foundation[1;7m FORCED [m    ║
-│ ╰──────────────────────────╯ │ ║ [2m───────────────────────────────────────────[m ║
-│                              │ ║ [1mREL-1  OAuth beta[m                           ║
-│ ╭─ [1mTSK-2[m ─── [2mSELF-REPORTED[m ╮ │ ║                                             ║
-│ │ [2m▾[m·[4m [m[4;4mO[m[4;4mA[m[4;4mu[m[4;4mt[m[4;4mh[m[4;4m.[m[4;4m.[m[4;4m.[m[1;7m IN PROGRESS [m │ │ ║ [2mSTATUS  [m  [1;7m PLANNED [m  [2mv1.0.0-beta[m            ║
-│ │ [2magent-a · omp · deeps...[m │ │ ║ [1mReady. Enter cuts.[m                          ║
-│ ╰──────────────────────────╯ │ ║ [2mBLOCKERS[m  none                              ║
-│                              │ ║ [2mTASKS[m                                       ║
-│   ╭─ [1mTSK-3[m ─ [2mSELF-REPORTED[m ╮ │ ║   TSK-2  OAuth middleware  [2min_progress[m      ║
-│   │ [2m [m? Route wi...[1;7m REVIEW [m │ │ ║   TSK-3  Route wiring  [2mawaiting_review[m      ║
-│   │ [2munknown[m                │ │ ║ [2mCOMMIT  [m  4f2a9c1                           ║
-│   ╰────────────────────────╯ │ ║ [2mTAG     [m  v1.0.0-beta                       ║
-│                              │ ║                                             ║
-│   ╭─ [1mTSK-4[m ─ [2mSELF-REPORTED[m ╮ │ ║                                             ║
-│   │ [2m [m! FTS search[1;7m BLOCKED [m │ │ ║                                             ║
-│   │ [2munknown[m                │ │ ║                                             ║
-│   ╰────────────────────────╯ │ ║                                             ║
-│                              │ ║                                             ║
-╰──────────────────────────────╯ ╚═════════════════════════════════════════════╝
- [1mj/k[m [2mmove[m  [1menter[m [2mcut[m  [1mg/G[m [2mends[m  [1mpgup/dn[m [2mdetail[m  [1mesc[m [2mclose[m                       
+╔═ RELEASES ═══════════════════ 3 ═╗ ╭─ REL-1  OAuth beta ─────────────────────╮
+║▌REL-1  OAuth beta       PLANNED  ║ │ STATUS     PLANNED   v1.0.0-beta        │
+║ REL-2  Search GA        BLOCKED  ║ │ Ready. Enter cuts.                      │
+║ REL-3  Foundation           CUT  ║ │ BLOCKERS  none                          │
+║                                  ║ │ TASKS                                   │
+║                                  ║ │   TSK-2  OAuth middleware  in_progress  │
+║                                  ║ │   TSK-3  Route wiring  awaiting_review  │
+║                                  ║ │ COMMIT    4f2a9c1                       │
+║                                  ║ │ TAG       v1.0.0-beta                   │
+║                                  ║ │ REMOTE    git@example.com:maneku/app... │
+║                                  ║ │                                         │
+║                                  ║ │                                         │
+║                                  ║ │                                         │
+║                                  ║ │                                         │
+║                                  ║ │                                         │
+║                                  ║ │                                         │
+║                                  ║ │                                         │
+║                                  ║ │                                         │
+║                                  ║ │                                         │
+║                                  ║ │                                         │
+║                                  ║ │                                         │
+╚══════════════════════════════════╝ ╰─────────────────────────────────────────╯
+ [1mq[m [2mquit[m  [1mesc[m [2mback[m  [1mtab[m [2mpane[m  [1mj/k[m [2mmove[m  [1menter[m [2mcut[m  [1mpgup/dn[m [2mdetail[m  [1mg/G[m [2mends[m      

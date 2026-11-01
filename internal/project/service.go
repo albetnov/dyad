@@ -58,6 +58,32 @@ func (s *Service) Register(ctx context.Context, input RegisterInput) (Project, e
 	return s.repo.Upsert(ctx, Project{Name: name, RootPath: root})
 }
 
+// Get returns one project by identifier.
+func (s *Service) Get(ctx context.Context, id core.ProjectID) (Project, error) {
+	if !id.Valid() {
+		return Project{}, fmt.Errorf("%w: project id is required", core.ErrInvalidInput)
+	}
+	found, err := s.repo.ByID(ctx, id)
+	if err != nil {
+		return Project{}, fmt.Errorf("get project %s: %w", id, err)
+	}
+	return found, nil
+}
+
+// UpdateDescription replaces a project's Markdown cover text. An empty
+// description clears the cover. The caller supplies the project identity; no
+// root-path resolution is involved.
+func (s *Service) UpdateDescription(ctx context.Context, id core.ProjectID, description string) (Project, error) {
+	if !id.Valid() {
+		return Project{}, fmt.Errorf("%w: project id is required", core.ErrInvalidInput)
+	}
+	updated, err := s.repo.UpdateDescription(ctx, id, description)
+	if err != nil {
+		return Project{}, fmt.Errorf("update project %s description: %w", id, err)
+	}
+	return updated, nil
+}
+
 // Resolve finds the registered project containing path. It walks up from the
 // normalized path until it finds a registered root.
 func (s *Service) Resolve(ctx context.Context, path string) (Project, error) {

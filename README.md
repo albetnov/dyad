@@ -24,7 +24,7 @@ Traditional project management tools (Jira, Linear, Trello) were built for human
 
 ### 🖥️ 1. Terminal Flight Deck (TUI)
 
-Vim-keybinding navigable interface (`h`/`j`/`k`/`l`) to review the task tree and inspect a task's status, claim metadata, Markdown description, path scopes, acceptance criteria, attachments, accepted decisions, and open questions directly in your terminal. Create and edit tasks in a form, transition and claim them from the inspector, force a crashed agent's claim back to unassigned with `U`, open decision, question, attachment, and release drawers, filter the tree as you type, find context across every registered project with `Ctrl+F`, and cut planned milestones from the `RELEASES` drawer. Claims with no movement for more than 24 hours carry a `STALE CLAIM` badge.
+Bare `dyad` opens **Glance**, a dashboard for the current project: one header card with its Markdown cover, state band, and fourteen-day intake tally, followed by ranked open tasks, questions, releases, and files. Each row opens its record in one keystroke. `2` opens the Docket — the task tree and case file — where you review status, claim metadata, the Markdown description, path scopes, acceptance criteria, attachments, accepted decisions, and open questions; create and edit tasks in a form, transition and claim them, force a crashed agent's claim back to unassigned with `U`, filter the tree as you type, and find context across every registered project with `Ctrl+F`. `R` opens the Releases register, where `Enter` cuts a milestone or arms a forced cut. On Glance, `e` edits the project description and `a` on the FILES queue adds a project-owned file with path completion. Claims with no movement for more than 24 hours carry a `STALE CLAIM` badge.
 
 ### 🛡️ 2. Immutable Decision Logs (ADRs)
 
@@ -189,6 +189,11 @@ Add `--json` to any task command for machine-readable output. Bulk commands retu
 Attach files to a task and search the whole ledger:
 
 ```bash
+# Describe the project and attach files to the project itself
+dyad project show
+dyad project describe --file ./COVER.md
+dyad project attach ./docs/architecture.md --caption "Architecture notes"
+
 # Copy a spec into ~/.config/dyad/attachments/ and index its text
 dyad attachment add TSK-1 ./docs/oauth.md
 

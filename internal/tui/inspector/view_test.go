@@ -103,14 +103,14 @@ func TestDocumentRendersAttachments(t *testing.T) {
 			{
 				ID:        core.AttachmentID(2),
 				ProjectID: core.ProjectID(1),
-				TaskID:    core.TaskID(7),
+				TaskID:    ptrTaskID(7),
 				Filename:  "spec.md",
 				MediaType: "text/markdown",
 			},
 			{
 				ID:        core.AttachmentID(1),
 				ProjectID: core.ProjectID(1),
-				TaskID:    core.TaskID(7),
+				TaskID:    ptrTaskID(7),
 				Filename:  "mock.png",
 				MediaType: "image/png",
 				Caption:   "Dashboard mock",
@@ -170,3 +170,5 @@ func TestDocumentOmitsAttachmentsWhenEmpty(t *testing.T) {
 		t.Fatalf("Content() unexpectedly lists attachments:\n%s", content)
 	}
 }
+
+func ptrTaskID(id core.TaskID) *core.TaskID { return &id }

@@ -30,6 +30,7 @@ type UninstallFunc func(context.Context, UninstallOptions) error
 // Deps carries the adapters and streams used by the command tree.
 type Deps struct {
 	Register    RegisterFunc
+	Projects    ProjectDeps
 	Tasks       TaskDeps
 	Decisions   DecisionDeps
 	Questions   QuestionDeps
@@ -87,6 +88,7 @@ func NewRootCommand(deps Deps) *cobra.Command {
 	root.Flags().BoolVar(&uninstall, "uninstall", false, "remove the dyad binary and all local data")
 	root.Flags().BoolVar(&clear, "clear", false, "skip the uninstall confirmation prompt")
 	root.AddCommand(newRegisterCommand(deps))
+	root.AddCommand(newProjectCommand(deps))
 	root.AddCommand(newTaskCommand(deps))
 	root.AddCommand(newDecisionCommand(deps))
 	root.AddCommand(newQuestionCommand(deps))

@@ -70,13 +70,15 @@ internal/
   question/       # feature: open question model, resolution, service, repository port
   release/        # feature: release milestones, guarded cut, passive Git metadata
   attachment/     # feature: central file storage, metadata, and text indexing
+  glance/         # feature: Glance queues, intake tally, and status band
+  pathcomplete/   # feature: lazy filesystem path completion with ignore rules
   search/        # feature: FTS cross-project queries
   export/        # feature: .dyadpack snapshots, import strategies, path anchoring
   store/
     sqlite/      # adapter: GORM row models, AutoMigrate, repository implementations
   cli/           # adapter: Cobra commands, plain/JSON output
   mcp/           # adapter: stdio MCP server and tool handlers
-  tui/           # adapter: Bubble Tea root model and components (later)
+  tui/           # adapter: Bubble Tea root model and routed page components
 ```
 
 Each feature owns:
@@ -105,6 +107,8 @@ cmd/dyad
          ├── internal/question ──> internal/task, internal/release, internal/core
          ├── internal/release ──> internal/core
          ├── internal/attachment ──> internal/task, internal/core
+         ├── internal/glance ───> internal/task, internal/question, internal/release, internal/attachment, internal/core
+         ├── internal/pathcomplete ───> standard library, github.com/gobwas/glob
          ├── internal/search ───> internal/core
          ├── internal/export ───> internal/project, internal/task, internal/decision, internal/question, internal/release, internal/attachment, internal/core
          └── internal/store/sqlite ──> internal/project, internal/task, internal/decision, internal/question, internal/release, internal/attachment, internal/search, internal/export, internal/core
@@ -146,6 +150,20 @@ Follow standard Go practice and the Go Code Review Comments. In particular:
 - Use typed IDs rather than raw integers/strings across boundaries.
 - Make time testable with an injected clock; do not call `time.Now()` deep in business logic.
 
+### Routed pages
+
+The shell has three pages: `Glance` (initial), `Docket` (task tree and case
+file), and `Releases` (register and milestone detail). `1` and `2` switch
+between Glance and the Docket; `R` opens Releases and `Esc` returns to the
+origin page. Page switches close overlays and preserve the docket's selection.
+`Glance` and `Releases` are components with their own focus, tab, and selection
+state; the root owns routing, geometry, and I/O ports.
+
+`internal/glance` is a pure read model (ranking, the fourteen-day intake
+window, the status band). `internal/pathcomplete` reads one directory at a
+time and never builds a repository-wide index; typed paths resolve literally
+and ignores only filter suggestions.
+
 ## 5. Bubble Tea v2 conventions
 
 Use the Charm v2 modules:
@@ -177,10 +195,13 @@ Do not copy v1 examples from `github.com/charmbracelet/*`.
 `internal/tui` is the shell; each UI region is an Elm-style component in its
 own subpackage:
 
+- `glance/` — the routed cover sheet, intake tally, ranked ledger queues,
+  tab strip, and project profile modals;
+- `releases/` — the release register and milestone detail with the guarded cut;
 - `tree/` — task rows, selection, collapse, search filter, idle rail;
 - `inspector/` — selected record detail and eased scrolling;
 - `editor/` — task forms and the parent/scope pickers;
-- `drawer/` — decision, question, attachment, and release drawers;
+- `drawer/` — decision, question, and attachment drawers;
 - `finder/` — cross-project FIND card, query, ranked results, and match detail;
 - `keys/`, `theme/`, `render/` — shared bindings, tokens, rendering.
 
@@ -216,6 +237,7 @@ TUI testing:
 - Configure GORM's logger to stderr or a file. Never let it write to stdout, especially under `dyad mcp`.
 - Set GORM's `NowFunc` from `core.Clock` and enable `TranslateError`.
 - Treat claim fields (`claimed_by`, harness/model/session, claim time) as self-reported audit metadata. They must never authorize or block an update.
+- Attachments may be project-owned: `task_id` is nullable and nil means the project. SQLite cannot relax `NOT NULL` in place, so the boot migration rebuilds the attachments table; keep it tested against a legacy database.
 - Claims are advisory. A duplicate claim updates the metadata instead of failing. A claim may move `unassigned` to `in_progress`; finished tasks remain unclaimable.
 - Status updates never check the claimant. Only the status transition rules protect task state.
 

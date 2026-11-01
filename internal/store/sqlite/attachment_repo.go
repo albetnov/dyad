@@ -25,7 +25,7 @@ var _ attachment.Repository = (*AttachmentRepository)(nil)
 func (r *AttachmentRepository) Create(ctx context.Context, a attachment.Attachment, indexedText string) (attachment.Attachment, error) {
 	row := attachmentRow{
 		ProjectID: int64(a.ProjectID),
-		TaskID:    int64(a.TaskID),
+		TaskID:    optionalInt64(a.TaskID),
 		Filename:  a.Filename,
 		Path:      a.Path,
 		MediaType: a.MediaType,
@@ -74,7 +74,7 @@ func attachmentFromRow(row attachmentRow) attachment.Attachment {
 	return attachment.Attachment{
 		ID:        core.AttachmentID(row.ID),
 		ProjectID: core.ProjectID(row.ProjectID),
-		TaskID:    core.TaskID(row.TaskID),
+		TaskID:    int64TaskID(row.TaskID),
 		Filename:  row.Filename,
 		Path:      row.Path,
 		MediaType: row.MediaType,
@@ -82,4 +82,20 @@ func attachmentFromRow(row attachmentRow) attachment.Attachment {
 		Caption:   row.Caption,
 		CreatedAt: row.CreatedAt,
 	}
+}
+
+func optionalInt64(id *core.TaskID) *int64 {
+	if id == nil {
+		return nil
+	}
+	value := int64(*id)
+	return &value
+}
+
+func int64TaskID(id *int64) *core.TaskID {
+	if id == nil {
+		return nil
+	}
+	value := core.TaskID(*id)
+	return &value
 }

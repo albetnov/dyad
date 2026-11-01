@@ -5,10 +5,11 @@ import "time"
 // projectRow is the persistence representation of a project. Domain types live
 // in feature packages and must not depend on GORM.
 type projectRow struct {
-	ID        int64     `gorm:"primaryKey;autoIncrement"`
-	Name      string    `gorm:"not null"`
-	RootPath  string    `gorm:"not null;uniqueIndex:idx_projects_root_path"`
-	CreatedAt time.Time `gorm:"not null"`
+	ID          int64     `gorm:"primaryKey;autoIncrement"`
+	Name        string    `gorm:"not null"`
+	Description string    `gorm:"not null;default:''"`
+	RootPath    string    `gorm:"not null;uniqueIndex:idx_projects_root_path"`
+	CreatedAt   time.Time `gorm:"not null"`
 }
 
 func (projectRow) TableName() string {

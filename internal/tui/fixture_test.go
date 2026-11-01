@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -40,6 +41,7 @@ type fakeLoader struct {
 	decisions     []decision.Decision
 	questions     []question.Question
 	releases      []release.Detail
+	attachments   []attachment.Attachment
 	cuts          []release.CutInput
 	searchResults []search.Result
 	searchErr     error
@@ -54,6 +56,7 @@ type fakeLoader struct {
 	unclaims      []core.TaskID
 	deleted       []core.TaskID
 	deleteErr     error
+	projectFiles  []string
 }
 
 func (f *fakeLoader) Load(context.Context) (project.Project, []task.Task, error) {
@@ -91,6 +94,38 @@ func (f *fakeLoader) Questions(context.Context) ([]question.Question, error) {
 	defer f.mu.Unlock()
 
 	return f.questions, nil
+}
+
+func (f *fakeLoader) Attachments(context.Context) ([]attachment.Attachment, error) {
+	return f.attachments, nil
+}
+
+func (f *fakeLoader) UpdateProjectDescription(_ context.Context, _ core.ProjectID, description string) (project.Project, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.project.Description = description
+	return f.project, nil
+}
+
+func (f *fakeLoader) AddProjectFile(_ context.Context, id core.ProjectID, source, caption string) (attachment.Attachment, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.projectFiles = append(f.projectFiles, source)
+	next := core.AttachmentID(1)
+	for _, item := range f.attachments {
+		next = max(next, item.ID+1)
+	}
+	created := attachment.Attachment{
+		ID:        next,
+		ProjectID: id,
+		Filename:  filepath.Base(source),
+		Path:      source,
+		MediaType: attachment.MediaType(source),
+		Caption:   caption,
+		CreatedAt: fixedNow(),
+	}
+	f.attachments = append(f.attachments, created)
+	return created, nil
 }
 
 func (f *fakeLoader) Releases(context.Context) ([]release.Detail, error) {
@@ -428,7 +463,7 @@ func fixtureAttachments() []attachment.Attachment {
 		{
 			ID:        1,
 			ProjectID: 1,
-			TaskID:    2,
+			TaskID:    ptrTaskID(2),
 			Filename:  "oauth.md",
 			Path:      "/home/dev/.config/dyad/attachments/proj_1/ab12-oauth.md",
 			MediaType: "text/markdown",
@@ -439,7 +474,7 @@ func fixtureAttachments() []attachment.Attachment {
 		{
 			ID:        2,
 			ProjectID: 1,
-			TaskID:    2,
+			TaskID:    ptrTaskID(2),
 			Filename:  "dashboard.png",
 			Path:      "/home/dev/.config/dyad/attachments/proj_1/cd34-dashboard.png",
 			MediaType: "image/png",
@@ -509,6 +544,7 @@ func newFakeLoader() *fakeLoader {
 		decisions:     fixtureDecisions(),
 		questions:     fixtureQuestions(),
 		releases:      fixtureReleases(),
+		attachments:   fixtureAttachments(),
 		searchResults: fixtureSearchResults(),
 	}
 }
@@ -517,7 +553,15 @@ func newTestModel(t *testing.T, options Options) (Model, *fakeLoader) {
 	t.Helper()
 	loader := newFakeLoader()
 	backend := Backend{Loader: loader, Editor: loader, Catalog: loader}
-	return New(context.Background(), backend, options), loader
+	return docketModel(New(context.Background(), backend, options)), loader
+}
+
+// docketModel starts an existing model on the task docket. Glance is the
+// shipped initial page; docket-focused tests opt into it explicitly.
+func docketModel(m Model) Model {
+	m.page = PageDocket
+	m.relayout()
+	return m
 }
 
 // send applies one message and returns the resulting model and command.
@@ -628,3 +672,44 @@ func sizedLoaded(t *testing.T, options Options, width, height int) (Model, *fake
 	m, _ = send(t, m, loadedMsgFor(t, loader))
 	return m, loader
 }
+
+// spreadIntake spreads creation timestamps across the fourteen-day window so
+// the tally shows a shape instead of a single column. Rankings driven by
+// UpdatedAt, priority, or ID keep their order.
+func spreadIntake(loader *fakeLoader) {
+	for index := range loader.tasks {
+		loader.tasks[index].CreatedAt = baseTime.AddDate(0, 0, -2*index)
+	}
+	for index := range loader.questions {
+		loader.questions[index].CreatedAt = baseTime.AddDate(0, 0, -2-2*index)
+	}
+	for index := range loader.releases {
+		day := 1 + 4*(len(loader.releases)-1-index)
+		loader.releases[index].Release.CreatedAt = baseTime.AddDate(0, 0, -day)
+	}
+	for index := range loader.attachments {
+		day := 1 + 3*(len(loader.attachments)-1-index)
+		loader.attachments[index].CreatedAt = baseTime.AddDate(0, 0, -day)
+	}
+}
+
+// glanceModel builds the shipped initial page with every queue loaded.
+func glanceModel(t *testing.T, options Options, width, height int) (Model, *fakeLoader) {
+	t.Helper()
+	loader := newFakeLoader()
+	loader.project.Description = "## Local-first ledger\n\nOne database for **tasks, decisions, and questions**, addressed by humans and agents.\n\nFiles live in XDG. Nothing is written into the repository."
+	spreadIntake(loader)
+	backend := Backend{Loader: loader, Editor: loader, Catalog: loader, Projects: loader}
+	m := New(context.Background(), backend, options)
+	m, _ = send(t, m, tea.WindowSizeMsg{Width: width, Height: height})
+	m, _ = send(t, m, loadedMsgFor(t, loader))
+	m, _ = send(t, m, recordsMsg{
+		decisions: loader.decisions,
+		questions: loader.questions,
+		releases:  loader.releases,
+	})
+	m, _ = send(t, m, attachmentsMsg{attachments: loader.attachments})
+	return m, loader
+}
+
+func ptrTaskID(id core.TaskID) *core.TaskID { return &id }

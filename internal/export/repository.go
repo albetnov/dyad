@@ -68,6 +68,10 @@ type AttachmentRecord struct {
 type Plan struct {
 	ProjectID core.ProjectID
 
+	// ProjectDescription replaces the target project's Markdown cover when
+	// non-nil. Nil leaves the local description untouched.
+	ProjectDescription *string
+
 	// Replace deletes every record and structured context row owned by the
 	// target project before inserting the snapshot graph.
 	Replace bool

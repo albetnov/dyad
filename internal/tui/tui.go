@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/albetnov/dyad/internal/attachment"
 	"github.com/albetnov/dyad/internal/bundle"
 	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/decision"
@@ -41,16 +42,24 @@ type Catalog interface {
 	Decisions(ctx context.Context) ([]decision.Decision, error)
 	Questions(ctx context.Context) ([]question.Question, error)
 	Releases(ctx context.Context) ([]release.Detail, error)
+	Attachments(ctx context.Context) ([]attachment.Attachment, error)
 	CutRelease(ctx context.Context, input release.CutInput) (release.Release, error)
 	Search(ctx context.Context, query string, limit int) ([]search.Result, error)
 }
 
-// Backend groups the ports the shell consumes. Editor and Catalog may be nil
-// when the caller only wants the read-only surface.
+// Projects applies project-profile writes the Glance page can request.
+type Projects interface {
+	UpdateProjectDescription(ctx context.Context, id core.ProjectID, description string) (project.Project, error)
+	AddProjectFile(ctx context.Context, id core.ProjectID, path, caption string) (attachment.Attachment, error)
+}
+
+// Backend groups the ports the shell consumes. Editor, Catalog, and Projects
+// may be nil when the caller only wants the read-only surface.
 type Backend struct {
-	Loader  Loader
-	Editor  Editor
-	Catalog Catalog
+	Loader   Loader
+	Editor   Editor
+	Catalog  Catalog
+	Projects Projects
 }
 
 // Options configures presentation and identity derived from the process

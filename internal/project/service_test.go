@@ -27,6 +27,26 @@ func (r *fakeRepository) ByRootPath(_ context.Context, rootPath string) (Project
 	return project, nil
 }
 
+func (r *fakeRepository) ByID(_ context.Context, id core.ProjectID) (Project, error) {
+	for _, project := range r.projects {
+		if project.ID == id {
+			return project, nil
+		}
+	}
+	return Project{}, core.ErrNotFound
+}
+
+func (r *fakeRepository) UpdateDescription(_ context.Context, id core.ProjectID, description string) (Project, error) {
+	for root, project := range r.projects {
+		if project.ID == id {
+			project.Description = description
+			r.projects[root] = project
+			return project, nil
+		}
+	}
+	return Project{}, core.ErrNotFound
+}
+
 func (r *fakeRepository) Upsert(_ context.Context, project Project) (Project, error) {
 	if existing, ok := r.projects[project.RootPath]; ok {
 		existing.Name = project.Name
@@ -169,5 +189,38 @@ func TestResolveNotFound(t *testing.T) {
 	}
 	if !errors.Is(err, core.ErrNotFound) {
 		t.Fatalf("Resolve() error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestUpdateDescription(t *testing.T) {
+	repo := newFakeRepository()
+	service := NewService(repo)
+	root := makeGitRepository(t)
+	registered, err := service.Register(context.Background(), RegisterInput{Path: root})
+	if err != nil {
+		t.Fatalf("Register() error = %v", err)
+	}
+
+	updated, err := service.UpdateDescription(context.Background(), registered.ID, "## Context\n\nLocal-first ledger.")
+	if err != nil {
+		t.Fatalf("UpdateDescription() error = %v", err)
+	}
+	if updated.Description != "## Context\n\nLocal-first ledger." {
+		t.Fatalf("Description = %q", updated.Description)
+	}
+
+	cleared, err := service.UpdateDescription(context.Background(), registered.ID, "")
+	if err != nil {
+		t.Fatalf("clear UpdateDescription() error = %v", err)
+	}
+	if cleared.Description != "" {
+		t.Fatalf("cleared Description = %q, want empty", cleared.Description)
+	}
+}
+
+func TestUpdateDescriptionRequiresProjectID(t *testing.T) {
+	service := NewService(newFakeRepository())
+	if _, err := service.UpdateDescription(context.Background(), 0, "text"); !errors.Is(err, core.ErrInvalidInput) {
+		t.Fatalf("UpdateDescription() error = %v, want ErrInvalidInput", err)
 	}
 }

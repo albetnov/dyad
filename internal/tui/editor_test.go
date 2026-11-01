@@ -479,7 +479,7 @@ func (f failingEditor) AddTask(context.Context, task.AddInput) (task.Task, error
 func TestFormKeepsValidationError(t *testing.T) {
 	loader := newFakeLoader()
 	backend := Backend{Loader: loader, Editor: failingEditor{loader}, Catalog: loader}
-	m := New(context.Background(), backend, baseOptions())
+	m := docketModel(New(context.Background(), backend, baseOptions()))
 	m, _ = send(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	m, _ = send(t, m, loadedMsgFor(t, loader))
 

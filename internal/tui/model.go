@@ -11,6 +11,7 @@ import (
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/albetnov/dyad/internal/attachment"
 	"github.com/albetnov/dyad/internal/bundle"
 	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/decision"
@@ -22,11 +23,25 @@ import (
 	"github.com/albetnov/dyad/internal/tui/drawer"
 	"github.com/albetnov/dyad/internal/tui/editor"
 	"github.com/albetnov/dyad/internal/tui/finder"
+	uiglance "github.com/albetnov/dyad/internal/tui/glance"
 	"github.com/albetnov/dyad/internal/tui/inspector"
 	"github.com/albetnov/dyad/internal/tui/keys"
+	uireleases "github.com/albetnov/dyad/internal/tui/releases"
 	"github.com/albetnov/dyad/internal/tui/render"
 	"github.com/albetnov/dyad/internal/tui/theme"
 	"github.com/albetnov/dyad/internal/tui/tree"
+)
+
+// Page identifies the shell's routed surface.
+type Page int
+
+const (
+	// PageGlance is the project cover sheet and ranked ledger queues.
+	PageGlance Page = iota
+	// PageDocket is the task tree and case-file inspector.
+	PageDocket
+	// PageReleases is the release register and milestone detail.
+	PageReleases
 )
 
 // Focus identifies the pane that owns navigation keys.
@@ -37,6 +52,10 @@ const (
 	FocusTree Focus = iota
 	// FocusInspector gives navigation keys to the task inspector.
 	FocusInspector
+	// FocusReleaseList gives navigation keys to the release register.
+	FocusReleaseList
+	// FocusReleaseDetail gives navigation keys to the release detail.
+	FocusReleaseDetail
 )
 
 // tickInterval is the animation frame interval.
@@ -57,6 +76,12 @@ type detailMsg struct {
 	err    error
 }
 
+// attachmentsMsg carries the project-wide file snapshot used by Glance.
+type attachmentsMsg struct {
+	attachments []attachment.Attachment
+	err         error
+}
+
 var spinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 
 // recordsMsg carries the project's records for the drawers.
@@ -75,6 +100,9 @@ type releaseCutMsg struct {
 
 // errRecordDrawersUnavailable is reported when the shell has no catalog port.
 var errRecordDrawersUnavailable = errors.New("record drawers are unavailable")
+
+// errGlanceRecordsUnavailable is reported when the page has no catalog port.
+var errGlanceRecordsUnavailable = errors.New("ledger records are unavailable")
 
 // errGlobalSearchUnavailable is reported when the shell has no search port.
 var errGlobalSearchUnavailable = errors.New("cross-project search is unavailable")
@@ -116,6 +144,11 @@ type Model struct {
 	treeWidth     int
 	paneRows      int
 
+	page           Page
+	glance         uiglance.Model
+	releases       uireleases.Model
+	releasesReturn Page
+
 	project project.Project
 	tasks   []task.Task
 
@@ -134,7 +167,10 @@ type Model struct {
 	recordsLoading bool
 	recordsErr     error
 
-	pendingSelect core.TaskID
+	pendingSelect     core.TaskID
+	pendingQuestion   core.QuestionID
+	pendingAttachment core.AttachmentID
+	pendingRelease    core.ReleaseID
 
 	focus   Focus
 	loaded  bool
@@ -163,20 +199,30 @@ func New(ctx context.Context, backend Backend, options Options) Model {
 	styles := theme.New(options.Color, false)
 	binds := keys.Default()
 	m := Model{
-		ctx:        ctx,
-		loader:     backend.Loader,
-		editor:     backend.Editor,
-		catalog:    backend.Catalog,
-		options:    options,
-		keys:       binds,
-		styles:     styles,
-		now:        now,
-		tree:       tree.New(styles, binds, now),
-		inspect:    inspector.New(styles, binds, options.Motion, now),
-		form:       editor.New(ctx, backend.Editor, options.Agent, styles, binds),
-		finder:     finder.New(styles, binds),
-		drawer:     drawer.New(styles, binds),
-		refreshing: true,
+		ctx:            ctx,
+		loader:         backend.Loader,
+		editor:         backend.Editor,
+		catalog:        backend.Catalog,
+		options:        options,
+		keys:           binds,
+		styles:         styles,
+		now:            now,
+		tree:           tree.New(styles, binds, now),
+		glance:         uiglance.New(styles, binds, now),
+		inspect:        inspector.New(styles, binds, options.Motion, now),
+		form:           editor.New(ctx, backend.Editor, options.Agent, styles, binds),
+		finder:         finder.New(styles, binds),
+		drawer:         drawer.New(styles, binds),
+		page:           PageGlance,
+		recordsLoading: true,
+		refreshing:     true,
+	}
+	m.glance.SetPorts(backend.Projects, backend.Projects)
+	if backend.Catalog == nil {
+		m.glance.SetCatalog(nil, nil, errGlanceRecordsUnavailable)
+		m.glance.SetFiles(nil, errGlanceRecordsUnavailable)
+		m.releases.SetRecords(nil, errGlanceRecordsUnavailable)
+		m.recordsLoading = false
 	}
 	m.syncCatalog()
 	m.relayout()
@@ -187,8 +233,10 @@ func New(ctx context.Context, backend Backend, options Options) Model {
 // its background so the palette can adapt.
 func (m Model) Init() tea.Cmd {
 	load := m.loadCmd()
+	records := m.recordsCmd()
+	files := m.attachmentsCmd()
 	tickCmd := m.startTicks()
-	return tea.Batch(load, tickCmd, tea.RequestBackgroundColor)
+	return tea.Batch(load, records, files, tickCmd, tea.RequestBackgroundColor)
 }
 
 // Update is a pure state transition.
@@ -219,12 +267,34 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.drawer.SetError(msg.err)
 			} else {
 				m.drawer.SetAttachments(msg.taskID, msg.detail.Attachments)
+				if m.pendingAttachment.Valid() {
+					m.drawer.SelectAttachment(m.pendingAttachment)
+					m.pendingAttachment = 0
+				}
 			}
 		}
 		m.inspect.SetDetail(msg.detail, msg.err)
 		return m, nil
 	case recordsMsg:
 		m.applyRecords(msg)
+		return m, nil
+	case attachmentsMsg:
+		m.glance.SetFiles(msg.attachments, msg.err)
+		return m, nil
+	case uiglance.DescriptionSavedMsg:
+		m.glance.FinishDescription(msg.Project, msg.Err)
+		if msg.Err == nil {
+			m.project = msg.Project
+		}
+		return m, nil
+	case uiglance.FileAddedMsg:
+		m.glance.FinishFile(msg.Attachment, msg.Err)
+		if msg.Err == nil {
+			return m, m.attachmentsCmd()
+		}
+		return m, nil
+	case uiglance.SuggestionsMsg:
+		m.glance.ApplySuggestions(msg)
 		return m, nil
 	case releaseCutMsg:
 		cmd := m.applyReleaseCut(msg)
@@ -274,7 +344,9 @@ func (m *Model) applyLoaded(msg loadedMsg) tea.Cmd {
 	m.project = msg.project
 	m.tasks = msg.tasks
 	m.tree.SetTasks(msg.tasks)
-	m.drawer.SetTasks(msg.tasks)
+	m.glance.SetLedger(msg.project, msg.tasks)
+	m.glance.SetProjectRoot(msg.project.RootPath)
+	m.releases.SetTasks(msg.tasks)
 	m.form.SetContext(m.project.ID, m.tasks)
 	if m.pendingSelect.Valid() {
 		pending := m.pendingSelect
@@ -345,6 +417,24 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.form.Open() {
 		return m, m.formUpdate(msg)
 	}
+	if m.page == PageGlance && m.glance.Modal() {
+		return m, m.glance.ModalKey(msg)
+	}
+	if key.Matches(msg, m.keys.Glance) {
+		return m, m.goPage(PageGlance)
+	}
+	if key.Matches(msg, m.keys.Tasks) {
+		return m, m.goPage(PageDocket)
+	}
+	if key.Matches(msg, m.keys.Releases) {
+		return m, m.openReleases(core.ReleaseID(0))
+	}
+	switch m.page {
+	case PageGlance:
+		return m, m.handleGlanceKey(msg)
+	case PageReleases:
+		return m, m.handleReleasesKey(msg)
+	}
 
 	switch {
 	case key.Matches(msg, m.keys.Quit):
@@ -391,8 +481,6 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, m.openDrawer(drawer.KindDecisions)
 	case key.Matches(msg, m.keys.Questions):
 		return m, m.openDrawer(drawer.KindQuestions)
-	case key.Matches(msg, m.keys.Releases):
-		return m, m.openDrawer(drawer.KindReleases)
 	case key.Matches(msg, m.keys.Search):
 		m.startSearch()
 		return m, nil
@@ -403,9 +491,6 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 
 	if m.drawer.Open() && m.focus == FocusInspector {
-		if m.drawer.Kind() == drawer.KindReleases && key.Matches(msg, m.keys.Toggle) {
-			return m, m.cutSelectedRelease()
-		}
 		_ = m.drawer.Update(msg)
 		return m, nil
 	}
@@ -509,17 +594,17 @@ func (m *Model) applyUnclaim(msg unclaimMsg) tea.Cmd {
 // cutSelectedRelease cuts the selected planned release. Open critical
 // questions arm a forced cut that needs a second Enter.
 func (m *Model) cutSelectedRelease() tea.Cmd {
-	item, ok := m.drawer.SelectedRelease()
+	item, ok := m.releases.Selected()
 	if !ok || item.Release.Status != release.StatusPlanned {
 		return nil
 	}
 
 	force := len(item.Blockers) > 0
-	if force && !m.drawer.CutArmed() {
-		m.drawer.SetCutArmed(true)
+	if force && !m.releases.CutArmed() {
+		m.releases.SetCutArmed(true)
 		return nil
 	}
-	m.drawer.SetCutArmed(false)
+	m.releases.SetCutArmed(false)
 	return m.cutReleaseCmd(item.Release.ID, force)
 }
 
@@ -538,11 +623,13 @@ func (m Model) cutReleaseCmd(id core.ReleaseID, force bool) tea.Cmd {
 // failure in the drawer's banner.
 func (m *Model) applyReleaseCut(msg releaseCutMsg) tea.Cmd {
 	if msg.err != nil {
-		m.drawer.SetError(msg.err)
+		m.releases.SetError(msg.err)
 		return nil
 	}
-	m.drawer.SetCutArmed(false)
-	return m.beginRecords()
+	m.releases.SetCutArmed(false)
+	m.recordsLoading = true
+	m.syncCatalog()
+	return tea.Batch(m.recordsCmd(), m.startTicks())
 }
 
 // handlePaste inserts pasted text into the active text owner.
@@ -555,6 +642,8 @@ func (m *Model) handlePaste(msg tea.PasteMsg) tea.Cmd {
 		return nil
 	case m.tree.Editing():
 		return m.searchKey(msg)
+	case m.glance.Modal():
+		return m.glance.ModalPaste(msg.Content)
 	case !m.form.Open():
 		return nil
 	}
@@ -617,6 +706,8 @@ func (m *Model) applyRecords(msg recordsMsg) {
 	if msg.err != nil {
 		m.recordsErr = msg.err
 		m.drawer.SetError(msg.err)
+		m.glance.SetCatalog(nil, nil, msg.err)
+		m.releases.SetRecords(nil, msg.err)
 		m.syncCatalog()
 		return
 	}
@@ -639,7 +730,16 @@ func (m *Model) applyRecords(msg recordsMsg) {
 		return cmp.Compare(a.Release.ID, b.Release.ID)
 	})
 	m.drawer.SetRecords(m.decisions, m.questions)
-	m.drawer.SetReleases(releases)
+	if m.pendingQuestion.Valid() {
+		m.drawer.SelectQuestion(m.pendingQuestion)
+		m.pendingQuestion = 0
+	}
+	m.glance.SetCatalog(m.questions, releases, nil)
+	m.releases.SetRecords(msg.releases, nil)
+	if m.pendingRelease.Valid() {
+		m.releases.SelectID(m.pendingRelease)
+		m.pendingRelease = 0
+	}
 	m.form.ClampScopePicker()
 	m.syncCatalog()
 }
@@ -901,10 +1001,10 @@ func (m *Model) applyAction(a action) tea.Cmd {
 				commands = append(commands, cmd)
 			}
 		}
-		if m.drawer.Open() && m.catalog != nil {
+		if m.catalog != nil {
 			m.recordsLoading = true
 			m.syncCatalog()
-			commands = append(commands, m.recordsCmd())
+			commands = append(commands, m.recordsCmd(), m.attachmentsCmd())
 		}
 		return tea.Batch(commands...)
 	default:

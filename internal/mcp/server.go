@@ -13,6 +13,7 @@ import (
 	"github.com/albetnov/dyad/internal/attachment"
 	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/decision"
+	"github.com/albetnov/dyad/internal/project"
 	"github.com/albetnov/dyad/internal/question"
 	"github.com/albetnov/dyad/internal/release"
 	"github.com/albetnov/dyad/internal/search"
@@ -28,8 +29,9 @@ task context including parent, children, matching accepted decisions, and open q
 list_decisions, get_decision, update_decision_status, and supersede_decision
 for architectural decision records. Use raise_open_question, list_questions,
 get_question, and resolve_open_question for contextual open questions.
-Use search for cross-project full-text search. Use attach_file and
-list_attachments to store files with tasks and include their URIs in bundles.
+Use search for cross-project full-text search. Use get_project and update_project
+for the project's Markdown cover, and attach_file with no task_id for
+project-owned files. Attach files to tasks by passing task_id.
 Use declare_release to plan a milestone, cut_release to cut it after its critical
 open questions are resolved, and get_release to inspect blockers. Assign tasks
 and questions to releases with task/question release fields.`
@@ -37,6 +39,7 @@ and questions to releases with task/question release fields.`
 // Server is Dyad's MCP adapter.
 type Server struct {
 	projectID   core.ProjectID
+	projects    *project.Service
 	tasks       *task.Service
 	decisions   *decision.Service
 	questions   *question.Service
@@ -48,9 +51,10 @@ type Server struct {
 }
 
 // New constructs the MCP server and registers its tools.
-func New(projectID core.ProjectID, tasks *task.Service, decisions *decision.Service, questions *question.Service, releases *release.Service, attachments *attachment.Service, searching *search.Service, logger *slog.Logger) *Server {
+func New(projectID core.ProjectID, projects *project.Service, tasks *task.Service, decisions *decision.Service, questions *question.Service, releases *release.Service, attachments *attachment.Service, searching *search.Service, logger *slog.Logger) *Server {
 	s := &Server{
 		projectID:   projectID,
+		projects:    projects,
 		tasks:       tasks,
 		decisions:   decisions,
 		questions:   questions,
@@ -70,6 +74,16 @@ func New(projectID core.ProjectID, tasks *task.Service, decisions *decision.Serv
 			Logger:       logger,
 		},
 	)
+
+	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+		Name:        "get_project",
+		Description: "Return the current project's identity and Markdown cover description.",
+	}, s.getProject)
+
+	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+		Name:        "update_project",
+		Description: "Replace the current project's Markdown cover description. An empty description clears it.",
+	}, s.updateProject)
 
 	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
 		Name:        "create_task",
@@ -173,7 +187,7 @@ func New(projectID core.ProjectID, tasks *task.Service, decisions *decision.Serv
 
 	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
 		Name:        "attach_file",
-		Description: "Copy a file into Dyad's central attachment store, link it to a task, and index its text or caption.",
+		Description: "Copy a file into Dyad's central attachment store, link it to a task or the project, and index its text or caption.",
 	}, s.attachFile)
 
 	mcpgo.AddTool(s.sdk, &mcpgo.Tool{

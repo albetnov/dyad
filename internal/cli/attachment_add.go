@@ -23,7 +23,7 @@ func newAttachmentAddCommand(deps Deps) *cobra.Command {
 			}
 
 			created, err := deps.Attachments.Add(cmd.Context(), attachment.AddInput{
-				TaskID:     taskID,
+				TaskID:     &taskID,
 				SourcePath: args[1],
 				Caption:    caption,
 			})

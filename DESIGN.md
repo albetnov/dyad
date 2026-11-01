@@ -95,7 +95,9 @@ components:
 
 Dyad's terminal shell is a clerk's desk of case files. Every panel is a card with its name set into the top edge; the file in hand is double-ruled and the rest are single-ruled. State is a stamp — a filled chip that always reads as words — never a mood. One meter measures how long each open claim has gone quiet. The ground stays the terminal's own: the desk is built from cards, insets, chips, and the meter, not from a painted canvas.
 
-The shell is also the ledger's editing surface. Creating and editing a task opens a centred modal card of framed fields; transitioning and claiming act on the case-file card in place, and every write has an explicit save. The modal is the one interrupted surface: the deck steps back while it is open, the card scrolls under keyboard focus, and it closes on save or cancel. Parent and scope fields are searchable select boxes with a chevron, criteria and description are textareas, decisions, questions, attachments, and releases open as drawers in the case-file card, `/` filters the current tree, and `Ctrl+F` opens a cross-project FIND card in the inspector.
+The shell is routed. **Glance** is the home cover sheet: a project card with its Markdown description and state band, one activity tally, and the ranked ledger queues. **The Docket** is the work desk: the task tree and case file, with creating and editing in a centred modal of framed fields, transitions and claims acting in place, and decisions, questions, and attachments opening as drawers. **Releases** is the project register: a milestone list and its case file with the guarded cut. `1` and `2` switch pages, `R` opens the register, and `Esc` returns to the page a register was opened from.
+
+Every write is explicit. The task modal and the project profile share the same interrupted surface: the deck steps back, the card scrolls under keyboard focus, and it closes on save or cancel. The description preview renders Markdown in place. The project file picker offers path completions in a sheet under the field. `/` filters the current tree; `Ctrl+F` opens a cross-project FIND card in the inspector.
 
 **Key Characteristics:**
 - Cards, not panes: a 1-cell frame, a 1-cell padding column, and a name in the top edge. The task list repeats that grammar at row scale.
@@ -106,6 +108,9 @@ The shell is also the ledger's editing surface. Creating and editing a task open
 - One meter, real time: only open claims draw a bar, the bar is time since that claim last moved, and its exact delay sits beside it on the claim row.
 - Two search scales: `/` filters the current tree; `Ctrl+F` finds tasks, decisions, questions, and files across every registered project. Both use an inset query row, a filled selection, and the same tab.
 - Density is ruled and exact: fixed label column, tabular IDs and durations, one blank row between sections and tiles.
+- Pages are routed, not layered: Glance is the cover sheet, the Docket is the work desk, Releases is the register. The focused queue is the only cursor on Glance; the focused card is the only cursor on Releases.
+- One tally, real time: fourteen local days of records created, one series from `CreatedAt`, a block ramp, no gridlines. It shows shape, never a score.
+- The queues collapse, they do not scroll sideways: at constrained sizes the four cards become one LEDGER card with a tab strip, and at the floor only the strip and its rows remain.
 
 ## Colors
 
@@ -168,7 +173,12 @@ A fixed frame: one header bar, the card deck, one footer hint line. The deck is 
 - **Status picker:** fields as `LABEL` + 2 spaces + value. The focused value is a well that spans the rest of the card's content width, with a one-cell amber caret. `DESC` replaces `DESCRIPTION` so every label keeps the column.
 - **Delete card:** the status picker's geometry with a single filled `delete` action. `TASK` names the record, then either the permanent-removal warning or the child blocker. A leaf arms on the first `Enter`; a task with direct children offers only `esc close`.
 - **Field dropdowns:** a nested card inside the modal, full content width, named `SCOPES` or `PARENT` in its own top edge, with the filter row and at most five option rows; the right label reports `position/total`, or the scope catalog's `loading` / `! catalog`. The modal scrolls to the dropdown, so the sheet may use the content height at the 60x12 floor instead of flattening; below four content rows it falls back to an inset filter row and indented option rows.
-- **Drawer:** record rows, one hairline, then the selected record's detail; the list and detail scroll independently and the detail wraps inside the label column. Decisions, questions, attachments, and releases share the shape; the release detail leads with status, version, and the cut action before its blockers, work set, and Git metadata.
+- **Drawer:** record rows, one hairline, then the selected record's detail; the list and detail scroll independently and the detail wraps inside the label column. Decisions, questions, and attachments share the shape.
+- **Glance page:** one combined header card and the queues. At 100+ columns and 28+ rows, one full-width `GLANCE` card holds the cover on the left and the tally on the right, 8-10 rows tall and sized by content rather than stretched; `TASKS` + `QUESTIONS` and `RELEASES` + `FILES` fill the remaining height and continue their rankings. At 80-99 columns or 20-27 rows, the same full-width `GLANCE` card (9 rows) sits over one `LEDGER` card with the tab strip. Below 80 columns, `GLANCE` (with a one-row sparkline) sits over `LEDGER`. Below 20 rows, only `LEDGER` remains and the intake total lives in its right edge (`14D +12`). The queues never scroll sideways and no queue is hidden behind a menu.
+- **Glance cover:** the left region of the combined `GLANCE` card: rendered Markdown description (clamped with `…`), a blank row, and the `OPEN`, `ACTIVE`, `HELD`, `DONE` band. The band drops `DONE` first, then `OPEN`, keeping the two states that ask for attention. An empty cover reads `no description yet · e`.
+- **Activity tally:** the right region of the same card. One column per local day, thirteen days ago through today, bottom-aligned. Bar width is `clamp((content-13)/14, 1, 6)` with one-cell gaps; bar rows are capped at six, so the card stays content-sized. The top cell is a fractional ramp glyph, full cells are `█`, and the day axis labels `13d` and `today` over the bar area. The caption reads `N new · peak N/day` and adds the family breakdown at 50+ columns. Bars are Tile Muted; today's bar is bold foreground. A zero window reads `nothing new in 14 days`.
+- **Ledger tab strip:** the first content row of the constrained card. `tasks 4  questions 2  releases 3  files 2`; the active tab is bold, underlined, amber, and the others are muted. Only the strip's queue shows a selection fill and tab.
+- **Release page:** two cards at 80+ columns: the `RELEASES` register (names 36-56 cells wide) and the selected milestone's case file. The register rows carry ID, name (and version at 40+ content cells), and a `PLANNED`, `BLOCKED`, or `CUT` stamp; the detail leads with `STATUS` and version, the cut line, blockers, the task work set, and passive Git values. Below 80 columns, one card is shown and `Tab` toggles list and detail. `Enter` cuts or arms; the armed line is coral.
 - **FIND card:** the inspector's query strip, a ranked result list, one hairline, and the selected result's match detail. The list takes half the remaining content rows; the detail takes the rest and scrolls independently. The card edge reports the live result count, `searching`, or `!`.
 - **Search strip:** the tree card's first content row, on the inset ground: `/` in amber, the query, and the caret. It filters the current project; `Ctrl+F` is the cross-project FIND card.
 - **Rhythm:** no rules at frame edges; the card edge is the only full-width geometry. Hairlines appear once inside the case file and once inside a drawer.
@@ -185,6 +195,8 @@ Two frame weights and a small stamp vocabulary:
 - **Tab** `▌` — one cell in the focused card's left padding on the selected row, joined to that row's fill.
 - **Stamp** — a chip: ` text ` with a filled ground and bold ink.
 - **Meter bar** `━` — foreground glyphs on an inset track, so the meter survives copy, grep, and terminals without background painting.
+- **Tally ramp** `▁▂▃▄▅▆▇█` — data only, in the activity card and the narrow sparkline; never ornament or decoration.
+- **Tab strip** — lowercase queue names with counts; the active tab is bold, underlined, and amber, with no chip fill.
 - **State marks** — `!` blocked, `?` awaiting review, `·` in progress, blank otherwise.
 - **Disclosure** — `▾` expanded and `▸` collapsed, one muted cell on a parent tile's title row before its state mark; leaves keep the cell blank.
 - **Caret** — one amber-reversed cell inside a focused field.
@@ -237,8 +249,26 @@ The inspector. A stamp row — the status chip, then `PARTIAL n%` in amber when 
 ### Record and attachment drawers
 `d` opens `DECISIONS`; `Q` opens `QUESTIONS`; `f` opens `ATTACHMENTS` for the selected task. Rows are `ID`, a stamp, and the title or filename; the selected row is filled and carries the tab in the focused card, underlined otherwise. One hairline separates the list from the detail half (`STATUS`, `CONTEXT`, `DECISION`, `OPTIONS`, `CONSEQS`, `SCOPES` for decisions; `PRIORITY`, `STATUS`, `TASK`, `CONTEXT`, `SCOPES` for questions; `TYPE`, `SIZE`, `CAPTION`, `URI`, `PATH` for attachments). `j` / `k` move, `g` / `G` jump to the ends, `PgUp` / `PgDn` scroll the detail. An empty attachment list names the selected task and prints the exact `dyad attachment add TSK-n PATH` command instead of a generic empty line.
 
-### Release drawer
-`R` opens `RELEASES`: planned milestones sort before cut ones, rows read `REL-n`, the `PLANNED` or `CUT` stamp, version tag, name, and a `BLOCKED` or `FORCED` stamp when it applies. The detail leads with the release name, `STATUS` and version, then the cut line: `Ready. Enter cuts.`, `Blocked. Enter arms a forced cut.`, `Forced cut armed. Enter again to cut.`, or `Cut recorded.` Blockers, the assigned task IDs with their statuses, and passive `COMMIT`, `TAG`, `REMOTE`, and `CUT` values follow. `Enter` cuts a clean planned release; on a blocked one it arms the forced cut and the second `Enter` records it. Moving the selection disarms. Cut releases keep the drawer but drop the Enter hint.
+### Glance cover
+`GLANCE` is the page's top-left card: the rendered Markdown description, a blank row, and the `OPEN` / `ACTIVE` / `HELD` / `DONE` band. `e` opens the project profile. The card edge is the heading; no extra title row. At the narrow size the cover also carries a one-row sparkline; at the floor the cover disappears and the intake total moves into `LEDGER`'s right edge.
+
+### Activity tally
+`ACTIVITY` is the only chart. Fourteen columns, oldest left, today right; bottom-aligned bars on the block ramp; one series; no gridlines, hover, animation, or legend. The right edge carries `14D +N`; the caption carries the total, peak, and the family breakdown when the card is wide enough. The bars encode `CreatedAt` counts only.
+
+### Ledger queues
+At wide sizes the queues are four cards: `TASKS`, `QUESTIONS`, `RELEASES`, `FILES`. At compact and narrow sizes they share one `LEDGER` card, whose first content row is the tab strip. Every card fills its content rows with the ranked list and scrolls; the first five rows are the priority window, and taller cards continue the ranking. Only the focused queue has a filled selected row and tab. Rows are one line: ID, title or filename, and a right-aligned stamp or owner-age pair. `Enter` opens the record in its owning surface: tasks in the docket, asks in the `QUESTIONS` drawer, releases on the register, task files in the `ATTACHMENTS` drawer, project files in their detail card. `Tab` moves the queue, `j` / `k` move the row, `a` adds a task (or a project file from `FILES`), and `e` edits the project cover.
+
+### Profile modal
+`e` opens `DESCRIBE` over the dimmed page. `DESC` is a double-ruled Markdown field box; `Ctrl+P` swaps it for `MARKDOWN`, a rendered preview inside the same box, and `Ctrl+P` returns to the draft with the caret intact. `Ctrl+S` saves from either mode; `Esc` cancels. Errors stay in the card above the field. The card width matches the task modal and the height settles inside the deck.
+
+### Project file picker
+`a` while `FILES` is focused opens `ADD FILE`: a `PATH` field box, a `MATCHES` sheet under it while completing, and a `CAPTION` field when the sheet closes. Typing queries one directory at a time; `↑` / `↓` move, `Tab` or `Enter` completes (a directory appends `/`, a file fills the path and moves focus to the caption), `Esc` closes the sheet then the card, and `Ctrl+S` saves. Ignored and dot entries stay out of the sheet unless the typed segment names them. Errors stay in the card.
+
+### Project file detail
+`Enter` on a project-owned file opens a read-only card named `ATT-n  filename` with `TYPE`, `SIZE`, `OWNER`, `CAPTION`, `URI`, and `PATH`. `Esc` closes. Task-owned files still open the task's attachment drawer.
+
+### Release page
+`R` opens `RELEASES` from any page. Planned milestones sort before cut ones. The register rows read `REL-n`, the name (and version when the card has room), and a `PLANNED`, `BLOCKED`, or `CUT` stamp. The detail card is named `REL-n  name` and leads with `STATUS` and version, then the cut line: `Ready. Enter cuts.`, `Blocked. Enter arms a forced cut.`, `Forced cut armed. Enter again to cut.`, or `Cut recorded.` Blockers, the assigned task IDs with their statuses, and passive `COMMIT`, `TAG`, `REMOTE`, and `CUT` values follow. `Tab` moves between register and detail; `Enter` cuts a clean planned release or arms a blocked one; moving the selection disarms; `Esc` returns to the page it was opened from. Below 80 columns, one card is shown and `Tab` toggles it.
 
 ### Find card
 `Ctrl+F` opens `FIND` in the inspector across every registered project. The first content row is an inset query strip with `>` in amber, the query, and the caret. Results are ranked by FTS and read `KIND`, project name, record ID, then title; `TASK`, `ADR`, `ASK`, and `FILE` are quiet chips, because the family is a category, not a state. The selected row is filled and carries the tab. One hairline separates the list from `PROJECT`, `MATCH`, `TITLE`, and `KIND`; `MATCH` comes first so the bracketed snippet survives at the 60x12 floor. `↑` / `↓` move, `PgUp` / `PgDn` scroll the detail, `Enter` opens a task from the current project, and `Esc` closes. A task from another project states that project and stays put; other record families are inspectable but read-only here. While the query is empty the card teaches what it covers; while it waits it reads `searching` in the edge; a failure replaces the list with a coral `! message`.
@@ -247,7 +277,7 @@ The inspector. A stamp row — the status chip, then `PARTIAL n%` in amber when 
 `/` gives the tree card a first content row on the inset ground: `/` in amber, the query, and the caret. Matching task IDs and titles stay with their ancestors, and collapsed rows expand while the filter is active. `Enter` applies, `Esc` clears, and text keys go to the query instead of the shell.
 
 ### Footer
-Plain ground, no band. Hints are `keys` in amber bold and descriptions muted, joined by two spaces after one leading space, dropped from the end to fit. The tree shows `q quit`, `tab`, `a new`, `e edit`, `s status`, `c claim`, `D delete`, `f files`, `ctrl+f find`, `/ search`, `d adrs`, `Q asks`, `R releases`, `r refresh`; the inspector shows `j/k scroll`, `f files`, `U unclaim`, `D delete`; the task modal shows `tab field`, `shift+tab back`, `enter save` (or `enter newline`, `ctrl+s save` in a textarea, with `ctrl+t check` added to the criteria checklist), `esc cancel`, and `space pick` while `PARENT` or `SCOPES` is focused; either dropdown shows `type find`, `↑/↓ move`, `enter choose`, `esc close`; the status picker shows `j/k status`; the delete card shows `enter delete` or `enter confirm`, with `esc cancel`, and only `esc close` when blocked; drawers show `pgup/dn detail`; search shows `enter apply`, `esc clear`; the FIND card shows `type find`, `↑/↓ move`, `enter open`, `esc close`. At narrow widths the pane hint becomes `tab inspector` / `tab tasks`.
+Plain ground, no band. Hints are `keys` in amber bold and descriptions muted, joined by two spaces after one leading space, dropped from the end to fit. Glance shows `q quit`, `2 tasks`, `tab queue`, `j/k move`, `enter open`, `a new` (or `a add file` on `FILES`), `e describe`, `R releases`, `ctrl+f find`, `/ search`, `r refresh`; the tree shows `q quit`, `1 glance`, `tab`, `a new`, `e edit`, `s status`, `c claim`, `D delete`, `f files`, `ctrl+f find`, `/ search`, `d adrs`, `Q asks`, `r refresh`; the release page shows `q quit`, `esc back`, `tab pane`, `j/k move`, `enter cut`/`enter force`, `pgup/dn detail`, `g/G ends`, `r refresh`; the profile shows `ctrl+p preview`, `ctrl+s save`, `esc cancel`; the picker shows `type path`, `tab complete`, `enter choose`, `esc close`; the inspector shows `j/k scroll`, `f files`, `U unclaim`, `D delete`; the task modal shows `tab field`, `shift+tab back`, `enter save` (or `enter newline`, `ctrl+s save` in a textarea, with `ctrl+t check` added to the criteria checklist), `esc cancel`, and `space pick` while `PARENT` or `SCOPES` is focused; either dropdown shows `type find`, `↑/↓ move`, `enter choose`, `esc close`; the status picker shows `j/k status`; the delete card shows `enter delete` or `enter confirm`, with `esc cancel`, and only `esc close` when blocked; drawers show `pgup/dn detail`; search shows `enter apply`, `esc clear`; the FIND card shows `type find`, `↑/↓ move`, `enter open`, `esc close`. At narrow widths the pane hint becomes `tab inspector` / `tab tasks`.
 
 ### Too-small frame
 Below 60x12 the deck is replaced by three centred lines: `terminal too small: need 60x12`, the current size, and `resize the window, or press q to quit`. No card fragments survive.
@@ -256,6 +286,11 @@ Below 60x12 the deck is replaced by three centred lines: `terminal too small: ne
 
 ### Do:
 - **Do** give every panel a frame and a name in its top edge; the edge is the heading, not a separate row. Task tiles follow the same rule at row scale.
+- **Do** keep the cover and tally in one content-sized header card, and let the queues take the reclaimed rows.
+- **Do** keep the tally to one series from real `CreatedAt` values, label the metric in words, and let the bars carry comparison by height.
+- **Do** collapse the four queues into the `LEDGER` tab strip at constrained sizes; never scroll a card sideways or hide a queue behind a menu.
+- **Do** keep the release register as the only release surface; the task page keeps the `REL-n` reference without a drawer.
+- **Do** keep the project profile and file picker in the same centred modal grammar as the task form, with one field box per value and the sheet nested under its field.
 - **Do** make focus structural: double frame and amber name for the card in hand. Exactly one thing owns the keyboard: while the task modal is open, no deck card behind it keeps the focused frame.
 - **Do** render every state as words first, then as a filled stamp; colour is reinforcement.
 - **Do** keep the header bar the one painted band, and keep every card body and unselected tile transparent; only the selected tile is filled.
@@ -272,6 +307,9 @@ Below 60x12 the deck is replaced by three centred lines: `terminal too small: ne
 
 ### Don't:
 - **Don't** paint the terminal background or assume a dark one; the bar and the insets are the only grounds.
+- **Don't** add series colours, gridlines, tooltips, or a second chart; the tally is context, not a dashboard score.
+- **Don't** show more than one selection on Glance or Releases; only the focused queue or card carries a filled row.
+- **Don't** put a heading row inside the cover or a tab strip inside a card that already has a name in its edge.
 - **Don't** add a second frame weight, an icon set, or a decorative glyph family; rounded, double, `▌`, `━`, `·`, `?`, `!`, `▸`, `▾`, `▴` are the whole vocabulary.
 - **Don't** put a heading row inside a card that already has a name in its edge.
 - **Don't** encode state in colour alone; `NO_COLOR` must keep every distinction through text, weight, reverse video, underline, and the double frame.

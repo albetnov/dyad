@@ -124,7 +124,7 @@ func TestParseSnapshotValidation(t *testing.T) {
 			mutate: func(s *Snapshot) {
 				s.Attachments = []AttachmentSnapshot{{
 					ID:        "ATT-1",
-					TaskID:    "TSK-1",
+					TaskID:    ptrString("TSK-1"),
 					Filename:  "spec.md",
 					CreatedAt: now,
 				}}
@@ -144,7 +144,7 @@ func TestParseSnapshotValidation(t *testing.T) {
 				})
 				s.Attachments = []AttachmentSnapshot{{
 					ID:        "ATT-1",
-					TaskID:    "TSK-1",
+					TaskID:    ptrString("TSK-1"),
 					Filename:  "spec.md",
 					CreatedAt: now,
 					File:      "../escape.md",
@@ -158,7 +158,7 @@ func TestParseSnapshotValidation(t *testing.T) {
 			mutate: func(s *Snapshot) {
 				s.Attachments = []AttachmentSnapshot{{
 					ID:        "ATT-1",
-					TaskID:    "TSK-1",
+					TaskID:    ptrString("TSK-1"),
 					Filename:  "spec.md",
 					CreatedAt: now,
 				}}
@@ -308,3 +308,5 @@ func TestBuildPlanRemapsForwardReferences(t *testing.T) {
 		t.Fatalf("task parent = %v", plan.Tasks[0].Value.ParentID)
 	}
 }
+
+func ptrString(value string) *string { return &value }

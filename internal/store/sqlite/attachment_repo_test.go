@@ -23,7 +23,7 @@ func TestAttachmentRepositoryCreateGetList(t *testing.T) {
 	repo := NewAttachmentRepository(db.Gorm)
 	created := createTestAttachment(t, repo, attachment.Attachment{
 		ProjectID: registered.ID,
-		TaskID:    first.ID,
+		TaskID:    &first.ID,
 		Filename:  "spec.md",
 		Path:      "/tmp/alpha/spec.md",
 		MediaType: "text/markdown",
@@ -38,7 +38,8 @@ func TestAttachmentRepositoryCreateGetList(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get() error = %v", err)
 	}
-	if got.Filename != "spec.md" || got.Caption != "OAuth specification" || got.TaskID != first.ID {
+	if got.Filename != "spec.md" || got.Caption != "OAuth specification" ||
+		got.TaskID == nil || *got.TaskID != first.ID {
 		t.Fatalf("Get() = %+v", got)
 	}
 
@@ -74,7 +75,7 @@ func TestAttachmentTextIsSearchable(t *testing.T) {
 	repo := NewAttachmentRepository(db.Gorm)
 	createTestAttachment(t, repo, attachment.Attachment{
 		ProjectID: registered.ID,
-		TaskID:    tsk.ID,
+		TaskID:    &tsk.ID,
 		Filename:  "schema.json",
 		Path:      "/tmp/alpha/schema.json",
 		MediaType: "application/json",

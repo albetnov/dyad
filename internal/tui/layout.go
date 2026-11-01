@@ -34,6 +34,10 @@ func (m *Model) relayout() {
 	m.drawer.SetFocus(m.focus == FocusInspector)
 	m.finder.SetGeometry(m.inspectorContentWidth(), m.paneRows)
 	m.finder.SetFocus(m.focus == FocusInspector)
+	m.glance.SetGeometry(m.width, m.height)
+	m.glance.SetActive(m.page == PageGlance && !m.form.Modal())
+	m.releases.SetGeometry(m.width, m.bodyHeight())
+	m.releases.SetFocus(m.page == PageReleases && m.focus == FocusReleaseList)
 }
 
 // maxModalWidth is the widest the task form grows; the desk stays visible

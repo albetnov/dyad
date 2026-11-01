@@ -16,13 +16,14 @@ import (
 )
 
 type parsedSnapshot struct {
-	releases    []release.Release
-	decisions   []decision.Decision
-	tasks       []task.Task
-	questions   []question.Question
-	attachments []attachment.Attachment
-	files       []string
-	source      snapshotSource
+	projectDescription string
+	releases           []release.Release
+	decisions          []decision.Decision
+	tasks              []task.Task
+	questions          []question.Question
+	attachments        []attachment.Attachment
+	files              []string
+	source             snapshotSource
 }
 
 func validateHeader(snapshot Snapshot) error {
@@ -44,7 +45,7 @@ func validateHeader(snapshot Snapshot) error {
 }
 
 func parseSnapshot(snapshot Snapshot, source snapshotSource) (*parsedSnapshot, error) {
-	parsed := &parsedSnapshot{source: source}
+	parsed := &parsedSnapshot{source: source, projectDescription: snapshot.Project.Description}
 
 	if source.open == nil && len(snapshot.Attachments) > 0 {
 		return nil, fmt.Errorf(
@@ -397,9 +398,13 @@ func parseAttachment(item AttachmentSnapshot, source snapshotSource) (attachment
 	if err != nil {
 		return attachment.Attachment{}, "", fmt.Errorf("snapshot attachment id: %w", err)
 	}
-	taskID, err := core.ParseTaskID(item.TaskID)
-	if err != nil {
-		return attachment.Attachment{}, "", fmt.Errorf("snapshot attachment %s task: %w", id, err)
+	var taskID *core.TaskID
+	if item.TaskID != nil && strings.TrimSpace(*item.TaskID) != "" {
+		parsed, err := core.ParseTaskID(*item.TaskID)
+		if err != nil {
+			return attachment.Attachment{}, "", fmt.Errorf("snapshot attachment %s task: %w", id, err)
+		}
+		taskID = &parsed
 	}
 	filename := strings.TrimSpace(item.Filename)
 	if filename == "" {
@@ -536,12 +541,15 @@ func validateReferences(parsed *parsedSnapshot) error {
 		}
 	}
 	for _, item := range parsed.attachments {
-		if !tasks[item.TaskID] {
+		if item.TaskID == nil {
+			continue
+		}
+		if !tasks[*item.TaskID] {
 			return fmt.Errorf(
 				"%w: attachment %s references missing task %s",
 				core.ErrInvalidInput,
 				item.ID,
-				item.TaskID,
+				*item.TaskID,
 			)
 		}
 	}
@@ -584,6 +592,11 @@ func buildPlan(parsed *parsedSnapshot, inventory Inventory, target core.ProjectI
 			Replace:   strategy == StrategyOverwrite,
 		},
 		attachmentFiles: make([]string, 0, len(parsed.attachments)),
+	}
+	if strategy == StrategyOverwrite ||
+		(strategy == StrategyUpsert && strings.TrimSpace(parsed.projectDescription) != "") {
+		description := parsed.projectDescription
+		plan.ProjectDescription = &description
 	}
 
 	releaseIDs := make(map[core.ReleaseID]core.ReleaseID, len(parsed.releases))
@@ -647,7 +660,10 @@ func buildPlan(parsed *parsedSnapshot, inventory Inventory, target core.ProjectI
 		finalID, action := assignID(item.ID, inventory.AttachmentOwners, target, &nextAttachment, strategy)
 		item.ID = finalID
 		item.ProjectID = target
-		item.TaskID = taskIDs[item.TaskID]
+		if item.TaskID != nil {
+			mapped := taskIDs[*item.TaskID]
+			item.TaskID = &mapped
+		}
 		plan.Attachments = append(plan.Attachments, AttachmentRecord{
 			Action: action,
 			Value:  item,

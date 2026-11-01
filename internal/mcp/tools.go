@@ -12,6 +12,7 @@ import (
 	"github.com/albetnov/dyad/internal/bundle"
 	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/decision"
+	"github.com/albetnov/dyad/internal/project"
 	"github.com/albetnov/dyad/internal/question"
 	"github.com/albetnov/dyad/internal/release"
 	"github.com/albetnov/dyad/internal/search"
@@ -21,6 +22,20 @@ import (
 type listTasksInput struct {
 	Status    string `json:"status,omitempty" jsonschema:"optional status filter: unassigned, in_progress, awaiting_review, blocked, done, cancelled"`
 	ReleaseID string `json:"release_id,omitempty" jsonschema:"optional release identifier such as REL-1"`
+}
+
+type getProjectInput struct{}
+
+type updateProjectInput struct {
+	Description *string `json:"description" jsonschema:"replacement Markdown cover; an empty string clears it"`
+}
+
+type projectView struct {
+	ID          string `json:"id" jsonschema:"project identifier"`
+	Name        string `json:"name" jsonschema:"project name"`
+	Description string `json:"description,omitempty" jsonschema:"Markdown cover description"`
+	RootPath    string `json:"root_path" jsonschema:"registered repository root"`
+	CreatedAt   string `json:"created_at" jsonschema:"registration timestamp"`
 }
 
 type listTasksOutput struct {
@@ -62,7 +77,7 @@ type searchResultView struct {
 }
 
 type attachFileInput struct {
-	TaskID  string `json:"task_id" jsonschema:"task identifier such as TSK-1"`
+	TaskID  string `json:"task_id,omitempty" jsonschema:"optional task identifier such as TSK-1; omit to attach the file to the project itself"`
 	Path    string `json:"path" jsonschema:"local file path to copy into the attachment store"`
 	Caption string `json:"caption,omitempty" jsonschema:"text summary indexed for visual assets"`
 }
@@ -128,7 +143,7 @@ type releaseView struct {
 type attachmentView struct {
 	ID        string `json:"id" jsonschema:"attachment identifier"`
 	ProjectID string `json:"project_id" jsonschema:"project identifier"`
-	TaskID    string `json:"task_id" jsonschema:"linked task identifier"`
+	TaskID    string `json:"task_id,omitempty" jsonschema:"owning task, or absent for a project-owned file"`
 	Filename  string `json:"filename" jsonschema:"original file name"`
 	Path      string `json:"path" jsonschema:"absolute path inside the central attachment store"`
 	URI       string `json:"uri" jsonschema:"stable dyad:// attachment reference"`
@@ -930,10 +945,49 @@ func (s *Server) searchRecords(ctx context.Context, _ *mcpgo.CallToolRequest, in
 	return nil, searchOutput{Results: views}, nil
 }
 
-func (s *Server) attachFile(ctx context.Context, _ *mcpgo.CallToolRequest, input attachFileInput) (*mcpgo.CallToolResult, attachmentView, error) {
-	taskID, err := core.ParseTaskID(input.TaskID)
+func (s *Server) getProject(ctx context.Context, _ *mcpgo.CallToolRequest, _ getProjectInput) (*mcpgo.CallToolResult, projectView, error) {
+	if s.projects == nil {
+		return nil, projectView{}, toolError(fmt.Errorf("%w: project profile is unavailable", core.ErrInvalidInput))
+	}
+	found, err := s.projects.Get(ctx, s.projectID)
 	if err != nil {
-		return nil, attachmentView{}, toolError(err)
+		return nil, projectView{}, toolError(err)
+	}
+	return nil, newProjectView(found), nil
+}
+
+func (s *Server) updateProject(ctx context.Context, _ *mcpgo.CallToolRequest, input updateProjectInput) (*mcpgo.CallToolResult, projectView, error) {
+	if s.projects == nil {
+		return nil, projectView{}, toolError(fmt.Errorf("%w: project profile is unavailable", core.ErrInvalidInput))
+	}
+	if input.Description == nil {
+		return nil, projectView{}, toolError(fmt.Errorf("%w: description is required; use an empty string to clear it", core.ErrInvalidInput))
+	}
+	updated, err := s.projects.UpdateDescription(ctx, s.projectID, *input.Description)
+	if err != nil {
+		return nil, projectView{}, toolError(err)
+	}
+	return nil, newProjectView(updated), nil
+}
+
+func newProjectView(found project.Project) projectView {
+	return projectView{
+		ID:          found.ID.String(),
+		Name:        found.Name,
+		Description: found.Description,
+		RootPath:    found.RootPath,
+		CreatedAt:   found.CreatedAt.UTC().Format(time.RFC3339Nano),
+	}
+}
+
+func (s *Server) attachFile(ctx context.Context, _ *mcpgo.CallToolRequest, input attachFileInput) (*mcpgo.CallToolResult, attachmentView, error) {
+	var taskID *core.TaskID
+	if strings.TrimSpace(input.TaskID) != "" {
+		parsed, err := core.ParseTaskID(input.TaskID)
+		if err != nil {
+			return nil, attachmentView{}, toolError(err)
+		}
+		taskID = &parsed
 	}
 
 	created, err := s.attachments.Add(ctx, attachment.AddInput{
@@ -1081,10 +1135,14 @@ func newReleaseView(item release.Release, blockers []release.Blocker) releaseVie
 }
 
 func newAttachmentView(a attachment.Attachment) attachmentView {
+	taskID := ""
+	if a.TaskID != nil {
+		taskID = a.TaskID.String()
+	}
 	return attachmentView{
 		ID:        a.ID.String(),
 		ProjectID: a.ProjectID.String(),
-		TaskID:    a.TaskID.String(),
+		TaskID:    taskID,
 		Filename:  a.Filename,
 		Path:      a.Path,
 		URI:       a.URI(),

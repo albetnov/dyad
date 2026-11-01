@@ -17,7 +17,7 @@ func snapshotFromDataset(dataset Dataset, exportedAt time.Time) Snapshot {
 		Format:      FormatName,
 		Version:     FormatVersion,
 		ExportedAt:  exportedAt.UTC(),
-		Project:     ProjectSnapshot{Name: dataset.Project.Name},
+		Project:     ProjectSnapshot{Name: dataset.Project.Name, Description: dataset.Project.Description},
 		Releases:    make([]ReleaseSnapshot, 0, len(dataset.Releases)),
 		Decisions:   make([]DecisionSnapshot, 0, len(dataset.Decisions)),
 		Tasks:       make([]TaskSnapshot, 0, len(dataset.Tasks)),
@@ -120,7 +120,7 @@ func snapshotFromDataset(dataset Dataset, exportedAt time.Time) Snapshot {
 	for _, item := range attachments {
 		snapshot.Attachments = append(snapshot.Attachments, AttachmentSnapshot{
 			ID:        item.ID.String(),
-			TaskID:    item.TaskID.String(),
+			TaskID:    taskIDString(item.TaskID),
 			Filename:  item.Filename,
 			MediaType: item.MediaType,
 			Size:      item.Size,

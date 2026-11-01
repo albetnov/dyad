@@ -1,6 +1,5 @@
-// Package drawer renders the decision, question, attachment, and release
-// drawers: the record list above a hairline and the selected record's detail
-// below it.
+// Package drawer renders the decision, question, and attachment drawers: the
+// record list above a hairline and the selected record's detail below it.
 package drawer
 
 import (
@@ -11,8 +10,6 @@ import (
 	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/decision"
 	"github.com/albetnov/dyad/internal/question"
-	"github.com/albetnov/dyad/internal/release"
-	"github.com/albetnov/dyad/internal/task"
 	"github.com/albetnov/dyad/internal/tui/keys"
 	"github.com/albetnov/dyad/internal/tui/theme"
 )
@@ -29,8 +26,6 @@ const (
 	KindQuestions
 	// KindAttachments lists the selected task's stored files.
 	KindAttachments
-	// KindReleases lists the project's release milestones.
-	KindReleases
 )
 
 // Model is the drawer component: it owns the open kind, the record snapshot it
@@ -44,11 +39,6 @@ type Model struct {
 	questions      []question.Question
 	attachments    []attachment.Attachment
 	attachmentTask core.TaskID
-	releases       []release.Detail
-	tasks          []task.Task
-
-	// armed marks a forced cut waiting for its confirming Enter.
-	armed bool
 
 	index  int
 	offset int
@@ -98,7 +88,6 @@ func (m *Model) Toggle(kind Kind) bool {
 	m.detail = 0
 	m.err = nil
 	m.loading = false
-	m.armed = false
 	if kind != KindAttachments {
 		m.attachments = nil
 		m.attachmentTask = 0
@@ -114,7 +103,6 @@ func (m *Model) Close() {
 	m.detail = 0
 	m.err = nil
 	m.loading = false
-	m.armed = false
 }
 
 // Open reports whether a drawer occupies the inspector.
@@ -139,6 +127,38 @@ func (m *Model) SetRecords(decisions []decision.Decision, questions []question.Q
 	m.ensureVisible()
 }
 
+// SelectQuestion moves the question drawer's selection to id.
+func (m *Model) SelectQuestion(id core.QuestionID) bool {
+	if m.kind != KindQuestions {
+		return false
+	}
+	for index, item := range m.questions {
+		if item.ID == id {
+			m.index = index
+			m.detail = 0
+			m.ensureVisible()
+			return true
+		}
+	}
+	return false
+}
+
+// SelectAttachment moves the attachment drawer's selection to id.
+func (m *Model) SelectAttachment(id core.AttachmentID) bool {
+	if m.kind != KindAttachments {
+		return false
+	}
+	for index, item := range m.attachments {
+		if item.ID == id {
+			m.index = index
+			m.detail = 0
+			m.ensureVisible()
+			return true
+		}
+	}
+	return false
+}
+
 // SetAttachments replaces the file list for a selected task.
 func (m *Model) SetAttachments(taskID core.TaskID, attachments []attachment.Attachment) {
 	m.attachmentTask = taskID
@@ -161,54 +181,6 @@ func (m *Model) SetAttachmentsLoading(taskID core.TaskID) {
 	m.index = 0
 	m.offset = 0
 	m.detail = 0
-}
-
-// SetReleases replaces the release list, keeping the selected release when it
-// is still present after sorting.
-func (m *Model) SetReleases(releases []release.Detail) {
-	selected := core.ReleaseID(0)
-	if current, ok := m.SelectedRelease(); ok {
-		selected = current.Release.ID
-	}
-	m.releases = releases
-	m.loading = false
-	m.err = nil
-	m.loaded = true
-	m.armed = false
-	m.detail = 0
-	m.index = clamp(m.index, 0, max(0, m.Len()-1))
-	if selected.Valid() {
-		for i, item := range releases {
-			if item.Release.ID == selected {
-				m.index = i
-				break
-			}
-		}
-	}
-	m.ensureVisible()
-}
-
-// SetTasks replaces the task snapshot used to show a release's work set.
-func (m *Model) SetTasks(tasks []task.Task) {
-	m.tasks = tasks
-}
-
-// SetCutArmed marks whether a forced cut is waiting for confirmation.
-func (m *Model) SetCutArmed(armed bool) {
-	m.armed = armed
-}
-
-// CutArmed reports whether a forced cut is waiting for confirmation.
-func (m *Model) CutArmed() bool {
-	return m.armed
-}
-
-// SelectedRelease returns the selected release and its blockers.
-func (m *Model) SelectedRelease() (release.Detail, bool) {
-	if m.kind != KindReleases || m.index < 0 || m.index >= len(m.releases) {
-		return release.Detail{}, false
-	}
-	return m.releases[m.index], true
 }
 
 // AttachmentTask is the task whose files the drawer lists, or zero.
@@ -242,8 +214,6 @@ func (m *Model) Len() int {
 		return len(m.questions)
 	case KindAttachments:
 		return len(m.attachments)
-	case KindReleases:
-		return len(m.releases)
 	default:
 		return 0
 	}
@@ -293,7 +263,6 @@ func (m *Model) moveTo(index int) {
 	next := clamp(index, 0, length-1)
 	if next != m.index {
 		m.detail = 0
-		m.armed = false
 	}
 	m.index = next
 	m.ensureVisible()

@@ -94,7 +94,7 @@ func TestBuildEnrichesAndSorts(t *testing.T) {
 		{ID: core.QuestionID(2), Question: "Project-wide?", Priority: question.PriorityMedium},
 		{
 			ID:       core.QuestionID(1),
-			TaskID:   new(core.TaskID(7)),
+			TaskID:   ptrTaskID(7),
 			Question: "Should claims expire?",
 			Context:  "Audit metadata ages.",
 			Priority: question.PriorityHigh,
@@ -105,14 +105,14 @@ func TestBuildEnrichesAndSorts(t *testing.T) {
 		{
 			ID:        core.AttachmentID(2),
 			ProjectID: core.ProjectID(1),
-			TaskID:    core.TaskID(7),
+			TaskID:    ptrTaskID(7),
 			Filename:  "schema.json",
 			MediaType: "application/json",
 		},
 		{
 			ID:        core.AttachmentID(1),
 			ProjectID: core.ProjectID(1),
-			TaskID:    core.TaskID(7),
+			TaskID:    ptrTaskID(7),
 			Filename:  "mock.png",
 			MediaType: "image/png",
 			Caption:   "A mock of the dashboard.",
@@ -335,3 +335,5 @@ func TestBuildPassesReleaseToQuestionMatcher(t *testing.T) {
 		t.Fatalf("bundle Markdown missing release:\n%s", got.Markdown())
 	}
 }
+
+func ptrTaskID(id core.TaskID) *core.TaskID { return &id }

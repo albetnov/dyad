@@ -314,7 +314,7 @@ func TestLoadErrorState(t *testing.T) {
 	loader := &fakeLoader{loadErr: errors.New("db offline")}
 	options := baseOptions()
 	backend := Backend{Loader: loader, Editor: loader, Catalog: loader}
-	m := New(context.Background(), backend, options)
+	m := docketModel(New(context.Background(), backend, options))
 	m, _ = send(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	m, _ = send(t, m, loadedMsg{err: loader.loadErr})
 
@@ -330,9 +330,15 @@ func TestLoadErrorState(t *testing.T) {
 	}
 
 	_, cmd := send(t, m, keyPress('r'))
-	msg, ok := runCmd(t, cmd).(loadedMsg)
-	if !ok {
-		t.Fatalf("retry returned %T, want loadedMsg", msg)
+	var msg loadedMsg
+	found := false
+	for _, reply := range runCmds(t, cmd) {
+		if load, ok := reply.(loadedMsg); ok {
+			msg, found = load, true
+		}
+	}
+	if !found {
+		t.Fatal("retry did not return a loadedMsg")
 	}
 	if msg.err == nil {
 		t.Fatal("retry did not report the load error")
@@ -525,7 +531,7 @@ func TestRailKeepsYoungClaimsVisible(t *testing.T) {
 	loader := &fakeLoader{project: fixtureProject(), tasks: tasks}
 	options := baseOptions()
 	options.Now = func() time.Time { return baseTime }
-	m := New(context.Background(), Backend{Loader: loader}, options)
+	m := docketModel(New(context.Background(), Backend{Loader: loader}, options))
 	m, _ = send(t, m, tea.WindowSizeMsg{Width: 120, Height: 24})
 	m, _ = send(t, m, loadedMsg{project: fixtureProject(), tasks: tasks})
 

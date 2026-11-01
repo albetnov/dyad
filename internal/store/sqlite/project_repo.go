@@ -23,11 +23,13 @@ func NewProjectRepository(db *gorm.DB) *ProjectRepository {
 var _ project.Repository = (*ProjectRepository)(nil)
 
 // Upsert inserts a project or updates the name of the project at the same root
-// path, then returns the canonical stored project.
+// path, then returns the canonical stored project. The cover description is
+// written only on insert; registration never clobbers authored context.
 func (r *ProjectRepository) Upsert(ctx context.Context, p project.Project) (project.Project, error) {
 	row := projectRow{
-		Name:     p.Name,
-		RootPath: p.RootPath,
+		Name:        p.Name,
+		Description: p.Description,
+		RootPath:    p.RootPath,
 	}
 
 	err := gorm.G[projectRow](r.db, clause.OnConflict{
@@ -52,11 +54,33 @@ func (r *ProjectRepository) ByRootPath(ctx context.Context, rootPath string) (pr
 	return projectFromRow(row), nil
 }
 
+// ByID returns the project with the given identifier.
+func (r *ProjectRepository) ByID(ctx context.Context, id core.ProjectID) (project.Project, error) {
+	row, err := gorm.G[projectRow](r.db).
+		Where("id = ?", int64(id)).
+		First(ctx)
+	if err != nil {
+		return project.Project{}, translateError(err)
+	}
+	return projectFromRow(row), nil
+}
+
+// UpdateDescription replaces the project's Markdown cover text.
+func (r *ProjectRepository) UpdateDescription(ctx context.Context, id core.ProjectID, description string) (project.Project, error) {
+	if _, err := gorm.G[projectRow](r.db).
+		Where("id = ?", int64(id)).
+		Update(ctx, "description", description); err != nil {
+		return project.Project{}, translateError(err)
+	}
+	return r.ByID(ctx, id)
+}
+
 func projectFromRow(row projectRow) project.Project {
 	return project.Project{
-		ID:        core.ProjectID(row.ID),
-		Name:      row.Name,
-		RootPath:  row.RootPath,
-		CreatedAt: row.CreatedAt,
+		ID:          core.ProjectID(row.ID),
+		Name:        row.Name,
+		Description: row.Description,
+		RootPath:    row.RootPath,
+		CreatedAt:   row.CreatedAt,
 	}
 }

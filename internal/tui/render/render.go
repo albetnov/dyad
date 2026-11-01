@@ -413,15 +413,6 @@ func QuestionIDWidth(questions []question.Question) int {
 	return width
 }
 
-// ReleaseIDWidth is the width shared by release IDs in a listing.
-func ReleaseIDWidth(releases []release.Detail) int {
-	width := 0
-	for _, item := range releases {
-		width = max(width, lipgloss.Width(item.Release.ID.String()))
-	}
-	return width
-}
-
 func clamp(value, low, high int) int {
 	if high < low {
 		return low

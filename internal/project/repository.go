@@ -1,6 +1,10 @@
 package project
 
-import "context"
+import (
+	"context"
+
+	"github.com/albetnov/dyad/internal/core"
+)
 
 // Repository persists projects.
 type Repository interface {
@@ -10,4 +14,11 @@ type Repository interface {
 
 	// ByRootPath returns the project registered at an exact root path.
 	ByRootPath(ctx context.Context, rootPath string) (Project, error)
+
+	// ByID returns the project with the given identifier.
+	ByID(ctx context.Context, id core.ProjectID) (Project, error)
+
+	// UpdateDescription replaces the project's Markdown cover text and returns
+	// the canonical stored project.
+	UpdateDescription(ctx context.Context, id core.ProjectID, description string) (Project, error)
 }

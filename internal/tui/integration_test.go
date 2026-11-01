@@ -20,7 +20,7 @@ func TestTeaLifecycleFlow(t *testing.T) {
 	options := baseOptions()
 	options.Agent = task.AgentInfo{Label: "teatest", Harness: "test-harness", Model: "test-model"}
 	backend := Backend{Loader: loader, Editor: loader, Catalog: loader}
-	tm := teatest.NewTestModel(t, New(context.Background(), backend, options), teatest.WithInitialTermSize(100, 30))
+	tm := teatest.NewTestModel(t, docketModel(New(context.Background(), backend, options)), teatest.WithInitialTermSize(100, 30))
 	t.Cleanup(func() { _ = tm.Quit() })
 
 	wait := func(text string) {
@@ -104,4 +104,35 @@ func TestTeaLifecycleFlow(t *testing.T) {
 	if len(loader.unclaims) != 1 || loader.unclaims[0] != 2 {
 		t.Fatalf("Unclaim calls = %+v, want TSK-2", loader.unclaims)
 	}
+}
+
+// TestTeaGlanceFlow drives the routed shell from its shipped home page.
+func TestTeaGlanceFlow(t *testing.T) {
+	loader := newFakeLoader()
+	backend := Backend{Loader: loader, Editor: loader, Catalog: loader, Projects: loader}
+	tm := teatest.NewTestModel(t, New(context.Background(), backend, baseOptions()),
+		teatest.WithInitialTermSize(120, 30))
+	t.Cleanup(func() { _ = tm.Quit() })
+
+	wait := func(text string) {
+		t.Helper()
+		teatest.WaitFor(t, tm.Output(), func(out []byte) bool {
+			return strings.Contains(ansi.Strip(string(out)), text)
+		}, teatest.WithDuration(3*time.Second), teatest.WithCheckInterval(20*time.Millisecond))
+	}
+
+	wait("GLANCE")
+	tm.Type("2")
+	wait("TASKS")
+	tm.Type("1")
+	wait("GLANCE")
+	tm.Type("e")
+	wait("DESCRIBE")
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEscape})
+	wait("GLANCE")
+	tm.Type("R")
+	wait("RELEASES")
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEscape})
+	wait("GLANCE")
+	tm.Type("q")
 }

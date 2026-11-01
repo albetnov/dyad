@@ -20,9 +20,11 @@ import (
 )
 
 type projectOutput struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	RootPath string `json:"root_path"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	RootPath    string `json:"root_path"`
+	CreatedAt   string `json:"created_at"`
 }
 
 type acceptanceCriterionOutput struct {
@@ -146,17 +148,54 @@ type executionBundleOutput struct {
 
 func writeProject(w io.Writer, p project.Project, asJSON bool) error {
 	output := projectOutput{
-		ID:       p.ID.String(),
-		Name:     p.Name,
-		RootPath: p.RootPath,
+		ID:          p.ID.String(),
+		Name:        p.Name,
+		Description: p.Description,
+		RootPath:    p.RootPath,
+		CreatedAt:   p.CreatedAt.UTC().Format(time.RFC3339Nano),
 	}
 
 	if asJSON {
 		return writeJSON(w, output)
 	}
 
-	_, err := fmt.Fprintf(w, "Registered %s (%s) at %s\n", p.Name, p.ID, p.RootPath)
-	return err
+	if _, err := fmt.Fprintf(w, "Registered %s (%s) at %s\n", p.Name, p.ID, p.RootPath); err != nil {
+		return err
+	}
+	if p.Description != "" {
+		if _, err := fmt.Fprintf(w, "\n%s\n", p.Description); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// writeProjectProfile prints the project identity and cover for `project show`
+// and `project describe`.
+func writeProjectProfile(w io.Writer, p project.Project, asJSON bool) error {
+	output := projectOutput{
+		ID:          p.ID.String(),
+		Name:        p.Name,
+		Description: p.Description,
+		RootPath:    p.RootPath,
+		CreatedAt:   p.CreatedAt.UTC().Format(time.RFC3339Nano),
+	}
+	if asJSON {
+		return writeJSON(w, output)
+	}
+
+	if _, err := fmt.Fprintf(w, "%s  %s\n", p.ID, p.Name); err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintf(w, "Root: %s\n", p.RootPath); err != nil {
+		return err
+	}
+	if p.Description != "" {
+		if _, err := fmt.Fprintf(w, "\n%s\n", p.Description); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func writeRelease(w io.Writer, item release.Release, blockers []release.Blocker, asJSON bool) error {
@@ -708,7 +747,7 @@ func claimant(t task.Task) string {
 type attachmentOutput struct {
 	ID        string `json:"id"`
 	ProjectID string `json:"project_id"`
-	TaskID    string `json:"task_id"`
+	TaskID    string `json:"task_id,omitempty"`
 	Filename  string `json:"filename"`
 	Path      string `json:"path"`
 	URI       string `json:"uri"`
@@ -716,6 +755,13 @@ type attachmentOutput struct {
 	Size      int64  `json:"size"`
 	Caption   string `json:"caption,omitempty"`
 	CreatedAt string `json:"created_at"`
+}
+
+func attachmentOwner(a attachment.Attachment) string {
+	if a.TaskID == nil {
+		return "PROJ"
+	}
+	return a.TaskID.String()
 }
 
 type searchResultOutput struct {
@@ -732,7 +778,7 @@ func writeAttachment(w io.Writer, a attachment.Attachment, asJSON bool) error {
 		return writeJSON(w, attachmentToOutput(a))
 	}
 
-	if _, err := fmt.Fprintf(w, "%s  %s  %s  %s  %d bytes\n", a.ID, a.TaskID, a.Filename, a.MediaType, a.Size); err != nil {
+	if _, err := fmt.Fprintf(w, "%s  %s  %s  %s  %d bytes\n", a.ID, attachmentOwner(a), a.Filename, a.MediaType, a.Size); err != nil {
 		return err
 	}
 	if _, err := fmt.Fprintf(w, "Path: %s\n", a.Path); err != nil {
@@ -769,7 +815,7 @@ func writeAttachments(w io.Writer, attachments []attachment.Attachment, asJSON b
 	}
 	for _, item := range attachments {
 		if _, err := fmt.Fprintf(writer, "%s\t%s\t%s\t%d\t%s\n",
-			item.ID, item.TaskID, item.MediaType, item.Size, item.Filename); err != nil {
+			item.ID, attachmentOwner(item), item.MediaType, item.Size, item.Filename); err != nil {
 			return err
 		}
 	}
@@ -777,10 +823,14 @@ func writeAttachments(w io.Writer, attachments []attachment.Attachment, asJSON b
 }
 
 func attachmentToOutput(a attachment.Attachment) attachmentOutput {
+	taskID := ""
+	if a.TaskID != nil {
+		taskID = a.TaskID.String()
+	}
 	return attachmentOutput{
 		ID:        a.ID.String(),
 		ProjectID: a.ProjectID.String(),
-		TaskID:    a.TaskID.String(),
+		TaskID:    taskID,
 		Filename:  a.Filename,
 		Path:      a.Path,
 		URI:       a.URI(),

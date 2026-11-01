@@ -7,7 +7,7 @@ import "time"
 type attachmentRow struct {
 	ID        int64     `gorm:"primaryKey;autoIncrement"`
 	ProjectID int64     `gorm:"not null;index:idx_attachments_project_task,priority:1"`
-	TaskID    int64     `gorm:"not null;index:idx_attachments_project_task,priority:2"`
+	TaskID    *int64    `gorm:"index:idx_attachments_project_task,priority:2"`
 	Filename  string    `gorm:"not null"`
 	Path      string    `gorm:"not null;uniqueIndex:idx_attachments_path"`
 	MediaType string    `gorm:"not null"`

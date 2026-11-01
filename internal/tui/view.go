@@ -17,7 +17,19 @@ func (m Model) bodyLines() []string {
 	if m.form.Modal() {
 		return m.modalBody()
 	}
-	return m.deckBody()
+	return m.pageBody()
+}
+
+// pageBody renders the routed surface without the task modal overlay.
+func (m Model) pageBody() []string {
+	switch m.page {
+	case PageGlance:
+		return m.glance.Content()
+	case PageReleases:
+		return m.releases.Content()
+	default:
+		return m.deckBody()
+	}
 }
 
 // deckBody renders the desk: the two cards side by side, or the one card the
@@ -45,7 +57,7 @@ func (m Model) deckBody() []string {
 // card covers is replaced by the card itself. The header and footer never move.
 func (m Model) modalBody() []string {
 	width, height := m.modalWidth(), m.modalHeight()
-	deck := m.deckBody()
+	deck := m.pageBody()
 	spec := render.CardSpec{
 		Title:   m.form.Title(),
 		Right:   m.form.ModalRight(),

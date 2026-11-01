@@ -42,8 +42,9 @@ func NewService(repo Repository, tasks TaskLookup, clock core.Clock, dir string)
 
 // AddInput describes a file to copy into the attachment store.
 type AddInput struct {
-	ProjectID  core.ProjectID
-	TaskID     core.TaskID
+	ProjectID core.ProjectID
+	// TaskID is the owning task. Nil stores the file for the project itself.
+	TaskID     *core.TaskID
 	SourcePath string
 	Caption    string
 }
@@ -60,9 +61,6 @@ func (s *Service) Add(ctx context.Context, input AddInput) (Attachment, error) {
 	if !input.ProjectID.Valid() {
 		return Attachment{}, fmt.Errorf("%w: project id is required", core.ErrInvalidInput)
 	}
-	if !input.TaskID.Valid() {
-		return Attachment{}, fmt.Errorf("%w: task id is required", core.ErrInvalidInput)
-	}
 	source := strings.TrimSpace(input.SourcePath)
 	if source == "" {
 		return Attachment{}, fmt.Errorf("%w: attachment path is required", core.ErrInvalidInput)
@@ -71,15 +69,20 @@ func (s *Service) Add(ctx context.Context, input AddInput) (Attachment, error) {
 		return Attachment{}, fmt.Errorf("attachment directory is not configured")
 	}
 
-	if s.tasks == nil {
-		return Attachment{}, fmt.Errorf("task lookup is not configured")
-	}
-	owner, err := s.tasks.Get(ctx, input.TaskID)
-	if err != nil {
-		return Attachment{}, fmt.Errorf("load attachment task: %w", err)
-	}
-	if owner.ProjectID != input.ProjectID {
-		return Attachment{}, fmt.Errorf("%w: task %s belongs to another project", core.ErrConflict, input.TaskID)
+	if input.TaskID != nil {
+		if !input.TaskID.Valid() {
+			return Attachment{}, fmt.Errorf("%w: task id is invalid", core.ErrInvalidInput)
+		}
+		if s.tasks == nil {
+			return Attachment{}, fmt.Errorf("task lookup is not configured")
+		}
+		owner, err := s.tasks.Get(ctx, *input.TaskID)
+		if err != nil {
+			return Attachment{}, fmt.Errorf("load attachment task: %w", err)
+		}
+		if owner.ProjectID != input.ProjectID {
+			return Attachment{}, fmt.Errorf("%w: task %s belongs to another project", core.ErrConflict, *input.TaskID)
+		}
 	}
 
 	info, err := os.Stat(source)

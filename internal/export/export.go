@@ -91,7 +91,8 @@ type Snapshot struct {
 // deliberately absent: import re-anchors the project from the working
 // directory.
 type ProjectSnapshot struct {
-	Name string `json:"name"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
 }
 
 // ReleaseSnapshot is one milestone in a snapshot.
@@ -174,8 +175,9 @@ type QuestionSnapshot struct {
 // AttachmentSnapshot is one stored file in a snapshot. File is an
 // archive-relative path and is absent from sanitized JSON exports.
 type AttachmentSnapshot struct {
-	ID        string    `json:"id"`
-	TaskID    string    `json:"task_id"`
+	ID string `json:"id"`
+	// TaskID is absent for project-owned files.
+	TaskID    *string   `json:"task_id,omitempty"`
 	Filename  string    `json:"filename"`
 	MediaType string    `json:"media_type"`
 	Size      int64     `json:"size"`

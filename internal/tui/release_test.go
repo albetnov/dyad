@@ -7,20 +7,14 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-
-	"github.com/albetnov/dyad/internal/tui/drawer"
 )
 
-func TestReleaseDrawerListsAndShowsWorkSet(t *testing.T) {
+func TestReleasePageListsAndShowsWorkSet(t *testing.T) {
 	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
-	m, cmd := send(t, m, keyPress('R'))
-	if m.drawer.Kind() != drawer.KindReleases || m.focus != FocusInspector {
-		t.Fatalf("drawer = %v focus = %v", m.drawer.Kind(), m.focus)
+	m = prepareReleases(t, m)
+	if m.page != PageReleases || m.focus != FocusReleaseList {
+		t.Fatalf("page = %v focus = %v", m.page, m.focus)
 	}
-	if cmd == nil {
-		t.Fatal("opening the release drawer did not request records")
-	}
-	m, _ = send(t, m, runCmd(t, cmd))
 
 	frame := ansi.Strip(m.View().Content)
 	for _, want := range []string{
@@ -28,7 +22,7 @@ func TestReleaseDrawerListsAndShowsWorkSet(t *testing.T) {
 		"TASKS", "TSK-2", "OAuth middleware", "Ready. Enter cuts.",
 	} {
 		if !strings.Contains(frame, want) {
-			t.Fatalf("release drawer is missing %q:\n%s", want, frame)
+			t.Fatalf("release page is missing %q:\n%s", want, frame)
 		}
 	}
 
@@ -41,7 +35,7 @@ func TestReleaseDrawerListsAndShowsWorkSet(t *testing.T) {
 	}
 }
 
-func TestReleaseDrawerCutsCleanRelease(t *testing.T) {
+func TestReleasePageCutsCleanRelease(t *testing.T) {
 	m, loader := sizedLoaded(t, baseOptions(), 80, 24)
 	m = prepareReleases(t, m)
 
@@ -53,18 +47,20 @@ func TestReleaseDrawerCutsCleanRelease(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("successful cut did not request a records reload")
 	}
-	m, _ = send(t, m, runCmd(t, cmd))
+	for _, msg := range runCmds(t, cmd) {
+		m, _ = send(t, m, msg)
+	}
 
 	if len(loader.cuts) != 1 || loader.cuts[0].Force {
 		t.Fatalf("cut calls = %+v, want one unforced cut", loader.cuts)
 	}
 	frame := ansi.Strip(m.View().Content)
 	if !strings.Contains(frame, "CUT") || !strings.Contains(frame, "Cut recorded.") {
-		t.Fatalf("release drawer did not show the cut state:\n%s", frame)
+		t.Fatalf("release page did not show the cut state:\n%s", frame)
 	}
 }
 
-func TestReleaseDrawerArmsAndForcesBlockedCut(t *testing.T) {
+func TestReleasePageArmsAndForcesBlockedCut(t *testing.T) {
 	m, loader := sizedLoaded(t, baseOptions(), 80, 24)
 	m = prepareBlockedRelease(t, m)
 
@@ -72,8 +68,8 @@ func TestReleaseDrawerArmsAndForcesBlockedCut(t *testing.T) {
 	if cmd != nil {
 		t.Fatal("first Enter on a blocked release should only arm the cut")
 	}
-	if !m.drawer.CutArmed() {
-		t.Fatal("drawer is not armed after the first Enter")
+	if !m.releases.CutArmed() {
+		t.Fatal("release page is not armed after the first Enter")
 	}
 	if frame := ansi.Strip(m.View().Content); !strings.Contains(frame, "Forced cut armed.") {
 		t.Fatalf("armed state is not visible:\n%s", frame)
@@ -87,7 +83,9 @@ func TestReleaseDrawerArmsAndForcesBlockedCut(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("forced cut did not request a records reload")
 	}
-	m, _ = send(t, m, runCmd(t, cmd))
+	for _, msg := range runCmds(t, cmd) {
+		m, _ = send(t, m, msg)
+	}
 
 	if len(loader.cuts) != 1 || !loader.cuts[0].Force {
 		t.Fatalf("cut calls = %+v, want one forced cut", loader.cuts)
@@ -100,20 +98,20 @@ func TestReleaseDrawerArmsAndForcesBlockedCut(t *testing.T) {
 	}
 }
 
-func TestReleaseDrawerArmResetsOnMove(t *testing.T) {
+func TestReleasePageArmResetsOnMove(t *testing.T) {
 	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
 	m = prepareArmedRelease(t, m)
-	if !m.drawer.CutArmed() {
-		t.Fatal("drawer is not armed")
+	if !m.releases.CutArmed() {
+		t.Fatal("release page is not armed")
 	}
 
 	m, _ = send(t, m, keyPress('k'))
-	if m.drawer.CutArmed() {
+	if m.releases.CutArmed() {
 		t.Fatal("moving the selection did not disarm the forced cut")
 	}
 }
 
-func TestReleaseDrawerEmptyState(t *testing.T) {
+func TestReleasePageEmptyState(t *testing.T) {
 	m, loader := sizedLoaded(t, baseOptions(), 80, 24)
 	loader.releases = nil
 
@@ -122,15 +120,14 @@ func TestReleaseDrawerEmptyState(t *testing.T) {
 	for _, want := range []string{
 		"No releases declared.",
 		"dyad release declare",
-		"TAG",
 	} {
 		if !strings.Contains(frame, want) {
-			t.Fatalf("empty release drawer is missing %q:\n%s", want, frame)
+			t.Fatalf("empty release page is missing %q:\n%s", want, frame)
 		}
 	}
 }
 
-func TestReleaseDrawerErrorsStayInBanner(t *testing.T) {
+func TestReleasePageErrorsStayInDetail(t *testing.T) {
 	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
 	m = prepareReleases(t, m)
 
@@ -139,6 +136,33 @@ func TestReleaseDrawerErrorsStayInBanner(t *testing.T) {
 		t.Fatal("failed cut returned a command")
 	}
 	if frame := ansi.Strip(m.View().Content); !strings.Contains(frame, "! blocked by critical questions") {
-		t.Fatalf("cut failure is not in the drawer banner:\n%s", frame)
+		t.Fatalf("cut failure is not in the detail card:\n%s", frame)
+	}
+}
+
+func TestReleasePageEscReturnsToOrigin(t *testing.T) {
+	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
+	m = prepareReleases(t, m)
+	m, _ = send(t, m, specialKey(tea.KeyEscape))
+	if m.page != PageDocket || m.focus != FocusTree {
+		t.Fatalf("page = %v focus = %v after escape", m.page, m.focus)
+	}
+}
+
+func TestReleasePageTabTogglesNarrowCard(t *testing.T) {
+	m, _ := sizedLoaded(t, baseOptions(), 60, 24)
+	m = prepareReleases(t, m)
+	if m.focus != FocusReleaseList {
+		t.Fatalf("focus = %v", m.focus)
+	}
+	if frame := ansi.Strip(m.View().Content); !strings.Contains(frame, "RELEASES") || strings.Contains(frame, "Ready. Enter cuts.") {
+		t.Fatalf("narrow page shows the wrong card:\n%s", frame)
+	}
+	m, _ = send(t, m, specialKey(tea.KeyTab))
+	if m.focus != FocusReleaseDetail {
+		t.Fatalf("focus = %v after tab", m.focus)
+	}
+	if frame := ansi.Strip(m.View().Content); !strings.Contains(frame, "Ready. Enter cuts.") {
+		t.Fatalf("narrow detail is not visible:\n%s", frame)
 	}
 }

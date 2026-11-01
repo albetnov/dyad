@@ -8,9 +8,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/albetnov/dyad/internal/release"
 	"github.com/albetnov/dyad/internal/task"
-	"github.com/albetnov/dyad/internal/tui/drawer"
 	"github.com/albetnov/dyad/internal/tui/editor"
 	"github.com/albetnov/dyad/internal/tui/render"
 )
@@ -218,28 +216,26 @@ func (m Model) footerHints() []hint {
 			{keys: "esc", desc: "cancel"},
 		}
 	}
+	if m.page == PageGlance && m.glance.Modal() {
+		hints := make([]hint, 0, 5)
+		for _, item := range m.glance.Hints() {
+			hints = append(hints, hint{keys: item.Keys, desc: item.Desc})
+		}
+		return hints
+	}
 	if !m.loaded || (m.loadErr != nil && m.tree.Len() == 0) {
 		return []hint{
 			{keys: "q", desc: "quit", action: actionQuit},
 			{keys: "r", desc: "refresh", action: actionRefresh},
 		}
 	}
+	if m.page == PageGlance {
+		return m.glanceHints()
+	}
+	if m.page == PageReleases {
+		return m.releasesHints()
+	}
 	if m.drawer.Open() && m.focus == FocusInspector {
-		if m.drawer.Kind() == drawer.KindReleases {
-			hints := []hint{{keys: "j/k", desc: "move"}}
-			if item, ok := m.drawer.SelectedRelease(); ok && item.Release.Status == release.StatusPlanned {
-				action := "cut"
-				if len(item.Blockers) > 0 {
-					action = "force"
-				}
-				hints = append(hints, hint{keys: "enter", desc: action})
-			}
-			return append(hints,
-				hint{keys: "g/G", desc: "ends"},
-				hint{keys: "pgup/dn", desc: "detail"},
-				hint{keys: "esc", desc: "close"},
-			)
-		}
 		return []hint{
 			{keys: "j/k", desc: "move"},
 			{keys: "d", desc: "adrs"},
@@ -260,6 +256,7 @@ func (m Model) footerHints() []hint {
 	if m.focus == FocusInspector {
 		return []hint{
 			{keys: "q", desc: "quit", action: actionQuit},
+			{keys: "1", desc: "glance"},
 			{keys: "tab", desc: paneLabel, action: actionPane},
 			{keys: "j/k", desc: "scroll"},
 			{keys: "f", desc: "files"},
@@ -270,6 +267,7 @@ func (m Model) footerHints() []hint {
 	}
 	return []hint{
 		{keys: "q", desc: "quit", action: actionQuit},
+		{keys: "1", desc: "glance"},
 		{keys: "tab", desc: paneLabel, action: actionPane},
 		{keys: "a", desc: "new"},
 		{keys: "e", desc: "edit"},
@@ -281,7 +279,6 @@ func (m Model) footerHints() []hint {
 		{keys: "/", desc: "search"},
 		{keys: "d", desc: "adrs"},
 		{keys: "Q", desc: "asks"},
-		{keys: "R", desc: "releases"},
 		{keys: "r", desc: "refresh", action: actionRefresh},
 	}
 }
