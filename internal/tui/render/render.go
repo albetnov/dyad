@@ -13,6 +13,7 @@ import (
 
 	"github.com/albetnov/dyad/internal/decision"
 	"github.com/albetnov/dyad/internal/question"
+	"github.com/albetnov/dyad/internal/release"
 	"github.com/albetnov/dyad/internal/search"
 	"github.com/albetnov/dyad/internal/task"
 	"github.com/albetnov/dyad/internal/tui/theme"
@@ -96,6 +97,16 @@ func StatusChip(styles theme.Styles, status task.Status) Span {
 func DecisionChip(styles theme.Styles, status decision.Status) Span {
 	style := styles.ChipMuted
 	if status == decision.StatusProposed {
+		style = styles.ChipAccent
+	}
+	return Chip(strings.ToUpper(status.String()), style)
+}
+
+// ReleaseChip stamps a release status; a planned milestone still asks for a
+// cut, while a cut one is settled.
+func ReleaseChip(styles theme.Styles, status release.Status) Span {
+	style := styles.ChipMuted
+	if status == release.StatusPlanned {
 		style = styles.ChipAccent
 	}
 	return Chip(strings.ToUpper(status.String()), style)
@@ -398,6 +409,15 @@ func QuestionIDWidth(questions []question.Question) int {
 	width := 0
 	for _, q := range questions {
 		width = max(width, lipgloss.Width(q.ID.String()))
+	}
+	return width
+}
+
+// ReleaseIDWidth is the width shared by release IDs in a listing.
+func ReleaseIDWidth(releases []release.Detail) int {
+	width := 0
+	for _, item := range releases {
+		width = max(width, lipgloss.Width(item.Release.ID.String()))
 	}
 	return width
 }

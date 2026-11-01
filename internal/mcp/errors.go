@@ -12,9 +12,9 @@ func toolError(err error) error {
 	case err == nil:
 		return nil
 	case errors.Is(err, core.ErrNotFound):
-		return fmt.Errorf("task not found: %w", err)
+		return fmt.Errorf("record not found: %w", err)
 	case errors.Is(err, core.ErrConflict):
-		return fmt.Errorf("task conflict: %w", err)
+		return fmt.Errorf("record conflict: %w", err)
 	case errors.Is(err, core.ErrInvalidInput):
 		return fmt.Errorf("invalid input: %w", err)
 	case errors.Is(err, core.ErrInvalidTransition):

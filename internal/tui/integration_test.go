@@ -62,6 +62,16 @@ func TestTeaLifecycleFlow(t *testing.T) {
 	wait("DECISIONS")
 	tm.Type("Q")
 	wait("QUESTIONS")
+
+	// Cut a blocked release through its forced-cut confirmation.
+	tm.Type("R")
+	wait("RELEASES")
+	tm.Type("j")
+	wait("BLOCKED")
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	wait("Forced cut armed.")
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	wait("FORCED")
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyEscape})
 
 	// Search the tree.

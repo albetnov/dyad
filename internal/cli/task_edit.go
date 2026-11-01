@@ -15,9 +15,11 @@ func newTaskEditCommand(deps Deps) *cobra.Command {
 		title           string
 		description     string
 		parentValue     string
+		releaseValue    string
 		pathScopes      []string
 		acceptance      []string
 		clearParent     bool
+		clearRelease    bool
 		clearPathScopes bool
 		clearAcceptance bool
 		asJSON          bool
@@ -85,6 +87,25 @@ func newTaskEditCommand(deps Deps) *cobra.Command {
 				input.ClearParent = true
 				changed = true
 			}
+			if clearRelease && cmd.Flags().Changed("release") {
+				return fmt.Errorf("%w: --release and --clear-release cannot be used together", core.ErrInvalidInput)
+			}
+			if cmd.Flags().Changed("release") {
+				releaseID, err := parseOptionalReleaseID(releaseValue)
+				if err != nil {
+					return err
+				}
+				if releaseID == nil {
+					input.ClearRelease = true
+				} else {
+					input.ReleaseID = releaseID
+				}
+				changed = true
+			}
+			if clearRelease {
+				input.ClearRelease = true
+				changed = true
+			}
 			if !changed {
 				return fmt.Errorf("%w: at least one task field or clear flag is required", core.ErrInvalidInput)
 			}
@@ -129,7 +150,9 @@ func newTaskEditCommand(deps Deps) *cobra.Command {
 	cmd.Flags().StringArrayVar(&pathScopes, "path-scope", nil, "relative path scope or glob (repeatable)")
 	cmd.Flags().StringArrayVar(&acceptance, "acceptance", nil, "acceptance criterion text (repeatable)")
 	cmd.Flags().StringVar(&parentValue, "parent", "", "new parent task ID; an empty value clears the parent")
+	cmd.Flags().StringVar(&releaseValue, "release", "", "release milestone ID such as REL-1; an empty value clears the release")
 	cmd.Flags().BoolVar(&clearParent, "clear-parent", false, "remove the parent task")
+	cmd.Flags().BoolVar(&clearRelease, "clear-release", false, "remove the release milestone")
 	cmd.Flags().BoolVar(&clearPathScopes, "clear-path-scopes", false, "remove all path scopes")
 	cmd.Flags().BoolVar(&clearAcceptance, "clear-acceptance", false, "remove all acceptance criteria")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print machine-readable JSON")

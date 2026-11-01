@@ -8,8 +8,9 @@ import (
 
 func newQuestionListCommand(deps Deps) *cobra.Command {
 	var (
-		statusValue string
-		asJSON      bool
+		statusValue  string
+		releaseValue string
+		asJSON       bool
 	)
 
 	cmd := &cobra.Command{
@@ -21,8 +22,12 @@ func newQuestionListCommand(deps Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			releaseID, err := parseOptionalReleaseID(releaseValue)
+			if err != nil {
+				return err
+			}
 
-			questions, err := deps.Questions.List(cmd.Context(), question.ListInput{Status: status})
+			questions, err := deps.Questions.List(cmd.Context(), question.ListInput{Status: status, ReleaseID: releaseID})
 			if err != nil {
 				return err
 			}
@@ -31,6 +36,7 @@ func newQuestionListCommand(deps Deps) *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&statusValue, "status", "", "filter by question status")
+	cmd.Flags().StringVar(&releaseValue, "release", "", "filter by release milestone ID")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print machine-readable JSON")
 
 	return cmd

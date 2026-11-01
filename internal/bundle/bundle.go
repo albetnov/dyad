@@ -25,9 +25,10 @@ type DecisionMatcher interface {
 	Matching(ctx context.Context, projectID core.ProjectID, taskPathScopes []string) ([]decision.Decision, error)
 }
 
-// QuestionMatcher returns open questions relevant to a task and path scopes.
+// QuestionMatcher returns open questions relevant to a task, its release, and
+// path scopes.
 type QuestionMatcher interface {
-	Matching(ctx context.Context, projectID core.ProjectID, taskID core.TaskID, taskPathScopes []string) ([]question.Question, error)
+	Matching(ctx context.Context, projectID core.ProjectID, taskID core.TaskID, taskPathScopes []string, releaseID *core.ReleaseID) ([]question.Question, error)
 }
 
 // AttachmentLister returns the task's stored attachments.
@@ -58,7 +59,7 @@ func Build(ctx context.Context, id core.TaskID, tasks TaskBundler, decisions Dec
 		return Bundle{}, fmt.Errorf("match decisions: %w", err)
 	}
 
-	matchedQuestions, err := questions.Matching(ctx, base.Task.ProjectID, base.Task.ID, base.Task.PathScopes)
+	matchedQuestions, err := questions.Matching(ctx, base.Task.ProjectID, base.Task.ID, base.Task.PathScopes, base.Task.ReleaseID)
 	if err != nil {
 		return Bundle{}, fmt.Errorf("match questions: %w", err)
 	}
@@ -120,6 +121,10 @@ func (b Bundle) Markdown() string {
 			wroteDetail := false
 			if q.TaskID != nil {
 				fmt.Fprintf(&builder, "- Task: %s\n", q.TaskID)
+				wroteDetail = true
+			}
+			if q.ReleaseID != nil {
+				fmt.Fprintf(&builder, "- Release: %s\n", q.ReleaseID)
 				wroteDetail = true
 			}
 			if len(q.PathScopes) > 0 {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/decision"
+	"github.com/albetnov/dyad/internal/release"
 	"github.com/albetnov/dyad/internal/task"
 )
 
@@ -69,6 +70,20 @@ func (r *fakeRepository) Resolve(_ context.Context, id core.QuestionID, decision
 	return q, nil
 }
 
+func (r *fakeRepository) CriticalOpenForRelease(_ context.Context, projectID core.ProjectID, releaseID core.ReleaseID) ([]Question, error) {
+	var questions []Question
+	for _, q := range r.questions {
+		if q.ProjectID != projectID || q.Status != StatusOpen || q.Priority != PriorityCritical {
+			continue
+		}
+		if q.ReleaseID != nil && *q.ReleaseID == releaseID {
+			questions = append(questions, q)
+		}
+	}
+	sort.Slice(questions, func(i, j int) bool { return questions[i].ID < questions[j].ID })
+	return questions, nil
+}
+
 type fakeTasks struct {
 	tasks map[core.TaskID]task.Task
 }
@@ -85,6 +100,18 @@ type fakePromoter struct {
 	input    decision.CreateInput
 	decision decision.Decision
 	err      error
+}
+
+type fakeReleases struct {
+	releases map[core.ReleaseID]release.Release
+}
+
+func (f *fakeReleases) Get(_ context.Context, id core.ReleaseID) (release.Release, error) {
+	found, ok := f.releases[id]
+	if !ok {
+		return release.Release{}, core.ErrNotFound
+	}
+	return found, nil
 }
 
 func (f *fakePromoter) CreateAccepted(_ context.Context, input decision.CreateInput) (decision.Decision, error) {
@@ -107,7 +134,12 @@ func newTestService() (*Service, *fakeRepository, *fakeTasks, *fakePromoter) {
 		Status:    decision.StatusAccepted,
 	}}
 	clock := core.ClockFunc(func() time.Time { return testNow })
-	return NewService(repo, tasks, promoter, clock), repo, tasks, promoter
+	releases := &fakeReleases{releases: map[core.ReleaseID]release.Release{
+		1: {ID: 1, ProjectID: 1, Name: "Release", VersionTag: "v1", Status: release.StatusPlanned},
+		2: {ID: 2, ProjectID: 2, Name: "Other", VersionTag: "v2", Status: release.StatusPlanned},
+		3: {ID: 3, ProjectID: 1, Name: "Later", VersionTag: "v3", Status: release.StatusPlanned},
+	}}
+	return NewService(repo, tasks, releases, promoter, clock), repo, tasks, promoter
 }
 
 func decisionIDPtr(id core.DecisionID) *core.DecisionID {
@@ -272,7 +304,7 @@ func TestMatching(t *testing.T) {
 		t.Fatalf("Resolve(unrelated) error = %v", err)
 	}
 
-	matches, err := service.Matching(context.Background(), 1, 1, []string{"src/auth/*"})
+	matches, err := service.Matching(context.Background(), 1, 1, []string{"src/auth/*"}, nil)
 	if err != nil {
 		t.Fatalf("Matching() error = %v", err)
 	}
@@ -326,4 +358,105 @@ func TestGetAndList(t *testing.T) {
 	if len(filtered) != 0 {
 		t.Fatalf("filtered = %+v", filtered)
 	}
+}
+
+func TestCreateWithReleaseAnchor(t *testing.T) {
+	service, _, _, _ := newTestService()
+
+	created, err := service.Create(context.Background(), CreateInput{
+		ProjectID: 1,
+		ReleaseID: releaseIDPtr(1),
+		Question:  "Ship?",
+		Priority:  PriorityCritical,
+	})
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+	if created.ReleaseID == nil || *created.ReleaseID != 1 {
+		t.Fatalf("ReleaseID = %v, want 1", created.ReleaseID)
+	}
+
+	if _, err := service.Create(context.Background(), CreateInput{
+		ProjectID: 1,
+		ReleaseID: releaseIDPtr(2),
+		Question:  "Cross-project?",
+	}); !errors.Is(err, core.ErrInvalidInput) {
+		t.Fatalf("Create(cross-project release) error = %v, want ErrInvalidInput", err)
+	}
+	if _, err := service.Create(context.Background(), CreateInput{
+		ProjectID: 1,
+		ReleaseID: releaseIDPtr(99),
+		Question:  "Missing?",
+	}); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("Create(missing release) error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestCriticalOpenForRelease(t *testing.T) {
+	service, _, _, _ := newTestService()
+
+	critical, err := service.Create(context.Background(), CreateInput{
+		ProjectID: 1,
+		ReleaseID: releaseIDPtr(1),
+		Question:  "Critical?",
+		Priority:  PriorityCritical,
+	})
+	if err != nil {
+		t.Fatalf("Create(critical) error = %v", err)
+	}
+	if _, err := service.Create(context.Background(), CreateInput{
+		ProjectID: 1,
+		ReleaseID: releaseIDPtr(1),
+		Question:  "High?",
+		Priority:  PriorityHigh,
+	}); err != nil {
+		t.Fatalf("Create(high) error = %v", err)
+	}
+
+	blockers, err := service.CriticalOpenForRelease(context.Background(), 1, 1)
+	if err != nil {
+		t.Fatalf("CriticalOpenForRelease() error = %v", err)
+	}
+	if len(blockers) != 1 || blockers[0].QuestionID != critical.ID || blockers[0].Question != "Critical?" {
+		t.Fatalf("blockers = %+v", blockers)
+	}
+}
+
+func TestMatchingIncludesReleaseQuestions(t *testing.T) {
+	service, _, _, _ := newTestService()
+	releaseQuestion, err := service.Create(context.Background(), CreateInput{
+		ProjectID: 1,
+		ReleaseID: releaseIDPtr(1),
+		Question:  "Release question",
+	})
+	if err != nil {
+		t.Fatalf("Create(release) error = %v", err)
+	}
+	otherReleaseQuestion, err := service.Create(context.Background(), CreateInput{
+		ProjectID: 1,
+		ReleaseID: releaseIDPtr(3),
+		Question:  "Other release question",
+	})
+	if err != nil {
+		t.Fatalf("Create(other release) error = %v", err)
+	}
+
+	matches, err := service.Matching(context.Background(), 1, 1, nil, releaseIDPtr(1))
+	if err != nil {
+		t.Fatalf("Matching() error = %v", err)
+	}
+	found := make(map[core.QuestionID]bool)
+	for _, q := range matches {
+		found[q.ID] = true
+	}
+	if !found[releaseQuestion.ID] {
+		t.Fatalf("release question missing from matches: %+v", matches)
+	}
+	if found[otherReleaseQuestion.ID] {
+		t.Fatalf("other release question matched: %+v", matches)
+	}
+}
+
+func releaseIDPtr(id core.ReleaseID) *core.ReleaseID {
+	return &id
 }

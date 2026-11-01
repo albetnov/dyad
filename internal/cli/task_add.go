@@ -8,11 +8,12 @@ import (
 
 func newTaskAddCommand(deps Deps) *cobra.Command {
 	var (
-		description string
-		parentValue string
-		pathScopes  []string
-		acceptance  []string
-		asJSON      bool
+		description  string
+		parentValue  string
+		releaseValue string
+		pathScopes   []string
+		acceptance   []string
+		asJSON       bool
 	)
 
 	cmd := &cobra.Command{
@@ -25,6 +26,10 @@ func newTaskAddCommand(deps Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			releaseID, err := parseOptionalReleaseID(releaseValue)
+			if err != nil {
+				return err
+			}
 
 			if len(args) == 1 {
 				created, err := deps.Tasks.Add(cmd.Context(), task.AddInput{
@@ -33,6 +38,7 @@ func newTaskAddCommand(deps Deps) *cobra.Command {
 					PathScopes:         pathScopes,
 					AcceptanceCriteria: acceptanceCriteriaFromText(acceptance),
 					ParentID:           parentID,
+					ReleaseID:          releaseID,
 				})
 				if err != nil {
 					return err
@@ -48,6 +54,7 @@ func newTaskAddCommand(deps Deps) *cobra.Command {
 					PathScopes:         pathScopes,
 					AcceptanceCriteria: acceptanceCriteriaFromText(acceptance),
 					ParentID:           parentID,
+					ReleaseID:          releaseID,
 				})
 				results[index] = bulkTaskOutcome{
 					Index: index,
@@ -64,6 +71,7 @@ func newTaskAddCommand(deps Deps) *cobra.Command {
 
 	cmd.Flags().StringVar(&description, "description", "", "task description")
 	cmd.Flags().StringVar(&parentValue, "parent", "", "parent task ID")
+	cmd.Flags().StringVar(&releaseValue, "release", "", "release milestone ID such as REL-1")
 	cmd.Flags().StringArrayVar(&pathScopes, "path-scope", nil, "relative path scope or glob (repeatable)")
 	cmd.Flags().StringArrayVar(&acceptance, "acceptance", nil, "acceptance criterion text (repeatable)")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print machine-readable JSON")

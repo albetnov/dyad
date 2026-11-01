@@ -7,6 +7,7 @@ type questionRow struct {
 	ID                   int64  `gorm:"primaryKey;autoIncrement"`
 	ProjectID            int64  `gorm:"not null;index:idx_questions_project_status,priority:1"`
 	TaskID               *int64 `gorm:"index:idx_questions_task_id"`
+	ReleaseID            *int64 `gorm:"index:idx_questions_release_id"`
 	Question             string `gorm:"not null"`
 	Context              string `gorm:"not null;default:''"`
 	Priority             string `gorm:"not null;index:idx_questions_priority"`

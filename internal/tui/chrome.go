@@ -8,7 +8,9 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/albetnov/dyad/internal/release"
 	"github.com/albetnov/dyad/internal/task"
+	"github.com/albetnov/dyad/internal/tui/drawer"
 	"github.com/albetnov/dyad/internal/tui/editor"
 	"github.com/albetnov/dyad/internal/tui/render"
 )
@@ -194,6 +196,21 @@ func (m Model) footerHints() []hint {
 		}
 	}
 	if m.drawer.Open() && m.focus == FocusInspector {
+		if m.drawer.Kind() == drawer.KindReleases {
+			hints := []hint{{keys: "j/k", desc: "move"}}
+			if item, ok := m.drawer.SelectedRelease(); ok && item.Release.Status == release.StatusPlanned {
+				action := "cut"
+				if len(item.Blockers) > 0 {
+					action = "force"
+				}
+				hints = append(hints, hint{keys: "enter", desc: action})
+			}
+			return append(hints,
+				hint{keys: "g/G", desc: "ends"},
+				hint{keys: "pgup/dn", desc: "detail"},
+				hint{keys: "esc", desc: "close"},
+			)
+		}
 		return []hint{
 			{keys: "j/k", desc: "move"},
 			{keys: "d", desc: "adrs"},
@@ -232,6 +249,7 @@ func (m Model) footerHints() []hint {
 		{keys: "/", desc: "search"},
 		{keys: "d", desc: "adrs"},
 		{keys: "Q", desc: "asks"},
+		{keys: "R", desc: "releases"},
 		{keys: "r", desc: "refresh", action: actionRefresh},
 	}
 }

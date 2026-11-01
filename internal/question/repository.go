@@ -15,4 +15,8 @@ type Repository interface {
 
 	// Resolve atomically marks an open question resolved and links its ADR.
 	Resolve(ctx context.Context, id core.QuestionID, decisionID core.DecisionID, at time.Time) (Question, error)
+
+	// CriticalOpenForRelease returns open critical questions tagged to the
+	// release or anchored to tasks assigned to it.
+	CriticalOpenForRelease(ctx context.Context, projectID core.ProjectID, releaseID core.ReleaseID) ([]Question, error)
 }

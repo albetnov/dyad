@@ -16,6 +16,7 @@ import (
 	"github.com/albetnov/dyad/internal/decision"
 	"github.com/albetnov/dyad/internal/project"
 	"github.com/albetnov/dyad/internal/question"
+	"github.com/albetnov/dyad/internal/release"
 	"github.com/albetnov/dyad/internal/search"
 	"github.com/albetnov/dyad/internal/task"
 	"github.com/albetnov/dyad/internal/tui/editor"
@@ -38,6 +39,8 @@ type fakeLoader struct {
 	details       map[core.TaskID]bundle.Bundle
 	decisions     []decision.Decision
 	questions     []question.Question
+	releases      []release.Detail
+	cuts          []release.CutInput
 	searchResults []search.Result
 	searchErr     error
 	searches      []string
@@ -85,6 +88,38 @@ func (f *fakeLoader) Questions(context.Context) ([]question.Question, error) {
 	defer f.mu.Unlock()
 
 	return f.questions, nil
+}
+
+func (f *fakeLoader) Releases(context.Context) ([]release.Detail, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return slices.Clone(f.releases), nil
+}
+
+func (f *fakeLoader) CutRelease(_ context.Context, input release.CutInput) (release.Release, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.cuts = append(f.cuts, input)
+	for i, item := range f.releases {
+		if item.Release.ID != input.ReleaseID {
+			continue
+		}
+		if item.Release.Status != release.StatusPlanned {
+			return release.Release{}, core.ErrInvalidTransition
+		}
+		if len(item.Blockers) > 0 && !input.Force {
+			return release.Release{}, &release.BlockedError{ReleaseID: input.ReleaseID, Blockers: item.Blockers}
+		}
+		item.Release.Status = release.StatusCut
+		item.Release.Forced = len(item.Blockers) > 0 && input.Force
+		cutAt := fixedNow()
+		item.Release.CutAt = &cutAt
+		f.releases[i] = item
+		return item.Release, nil
+	}
+	return release.Release{}, core.ErrNotFound
 }
 
 func (f *fakeLoader) Search(_ context.Context, query string, limit int) ([]search.Result, error) {
@@ -235,15 +270,19 @@ func fixtureTasks() []task.Task {
 	updated2 := baseTime.Add(36 * time.Minute)
 	updated3 := baseTime.Add(22 * time.Minute)
 	updated4 := baseTime.Add(40 * time.Minute)
+	release1 := core.ReleaseID(1)
+	release2 := core.ReleaseID(2)
+	release3 := core.ReleaseID(3)
 
 	return []task.Task{
 		{ID: 1, ProjectID: 1, Title: "Repo contract and module path", Status: task.StatusDone,
-			CreatedAt: baseTime, UpdatedAt: baseTime.Add(3 * time.Minute)},
+			ReleaseID: &release3, CreatedAt: baseTime, UpdatedAt: baseTime.Add(3 * time.Minute)},
 		{
 			ID:                      2,
 			ProjectID:               1,
 			Title:                   "OAuth middleware",
 			Status:                  task.StatusInProgress,
+			ReleaseID:               &release1,
 			PathScopes:              []string{"src/auth/**", "tests/auth_test.go"},
 			AcceptanceCriteria:      []task.AcceptanceCriterion{{Text: "Unit tests pass", Satisfied: true}, {Text: "Integration test passes"}},
 			CompletionRatio:         &ratio,
@@ -256,11 +295,11 @@ func fixtureTasks() []task.Task {
 			UpdatedAt:               updated2,
 		},
 		{ID: 3, ProjectID: 1, ParentID: &parent, Title: "Route wiring", Status: task.StatusAwaitingReview,
-			ClaimedAt: &claim3, CreatedAt: baseTime.Add(2 * time.Minute), UpdatedAt: updated3},
+			ReleaseID: &release1, ClaimedAt: &claim3, CreatedAt: baseTime.Add(2 * time.Minute), UpdatedAt: updated3},
 		{ID: 4, ProjectID: 1, ParentID: &parent, Title: "FTS search", Status: task.StatusBlocked,
-			ClaimedAt: &claim4, CreatedAt: baseTime.Add(4 * time.Minute), UpdatedAt: updated4},
+			ReleaseID: &release2, ClaimedAt: &claim4, CreatedAt: baseTime.Add(4 * time.Minute), UpdatedAt: updated4},
 		{ID: 5, ProjectID: 1, Title: "TUI shell", Status: task.StatusUnassigned,
-			CreatedAt: baseTime.Add(5 * time.Minute), UpdatedAt: baseTime.Add(5 * time.Minute)},
+			ReleaseID: &release3, CreatedAt: baseTime.Add(5 * time.Minute), UpdatedAt: baseTime.Add(5 * time.Minute)},
 	}
 }
 
@@ -287,6 +326,33 @@ func fixtureDecisions() []decision.Decision {
 			Context:  "Redis is unavailable in the runtime container.",
 			Decision: "Ship rotation in v1.1.",
 		},
+	}
+}
+
+func fixtureReleases() []release.Detail {
+	cutAt := baseTime.Add(6 * time.Minute)
+	return []release.Detail{
+		{Release: release.Release{
+			ID: 1, ProjectID: 1, Name: "OAuth beta", VersionTag: "v1.0.0-beta",
+			GitCommit: "4f2a9c1", GitTag: "v1.0.0-beta", GitRemoteURL: "git@example.com:maneku/app.git",
+			Status: release.StatusPlanned, CreatedAt: baseTime, UpdatedAt: baseTime,
+		}},
+		{
+			Release: release.Release{
+				ID: 2, ProjectID: 1, Name: "Search GA", VersionTag: "v1.1.0",
+				GitCommit: "8b31de0", GitRemoteURL: "git@example.com:maneku/app.git",
+				Status: release.StatusPlanned, CreatedAt: baseTime, UpdatedAt: baseTime,
+			},
+			Blockers: []release.Blocker{
+				{QuestionID: 4, Question: "Ship with the known auth gap?"},
+			},
+		},
+		{Release: release.Release{
+			ID: 3, ProjectID: 1, Name: "Foundation", VersionTag: "v0.9.0",
+			GitCommit: "a71c0d4", GitTag: "v0.9.0", GitRemoteURL: "git@example.com:maneku/app.git",
+			Status: release.StatusCut, Forced: true, CutAt: &cutAt,
+			CreatedAt: baseTime, UpdatedAt: cutAt,
+		}},
 	}
 }
 
@@ -390,6 +456,7 @@ func newFakeLoader() *fakeLoader {
 		details:       fixtureDetail(),
 		decisions:     fixtureDecisions(),
 		questions:     fixtureQuestions(),
+		releases:      fixtureReleases(),
 		searchResults: fixtureSearchResults(),
 	}
 }

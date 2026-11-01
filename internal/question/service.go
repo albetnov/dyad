@@ -8,12 +8,18 @@ import (
 	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/decision"
 	"github.com/albetnov/dyad/internal/pathscope"
+	"github.com/albetnov/dyad/internal/release"
 	"github.com/albetnov/dyad/internal/task"
 )
 
 // TaskLookup resolves task anchors for questions.
 type TaskLookup interface {
 	Get(ctx context.Context, id core.TaskID) (task.Task, error)
+}
+
+// ReleaseLookup resolves release anchors for questions.
+type ReleaseLookup interface {
+	Get(ctx context.Context, id core.ReleaseID) (release.Release, error)
 }
 
 // DecisionPromoter creates accepted ADRs for resolved questions.
@@ -25,22 +31,24 @@ type DecisionPromoter interface {
 type Service struct {
 	repo      Repository
 	tasks     TaskLookup
+	releases  ReleaseLookup
 	decisions DecisionPromoter
 	clock     core.Clock
 }
 
 // NewService constructs a question service.
-func NewService(repo Repository, tasks TaskLookup, decisions DecisionPromoter, clock core.Clock) *Service {
+func NewService(repo Repository, tasks TaskLookup, releases ReleaseLookup, decisions DecisionPromoter, clock core.Clock) *Service {
 	if clock == nil {
 		clock = core.SystemClock{}
 	}
-	return &Service{repo: repo, tasks: tasks, decisions: decisions, clock: clock}
+	return &Service{repo: repo, tasks: tasks, releases: releases, decisions: decisions, clock: clock}
 }
 
 // CreateInput describes a new open question.
 type CreateInput struct {
 	ProjectID  core.ProjectID
 	TaskID     *core.TaskID
+	ReleaseID  *core.ReleaseID
 	PathScopes []string
 	Question   string
 	Context    string
@@ -51,6 +59,7 @@ type CreateInput struct {
 type ListInput struct {
 	ProjectID core.ProjectID
 	Status    *Status
+	ReleaseID *core.ReleaseID
 }
 
 // ResolveInput describes the ADR that resolves a question.
@@ -104,11 +113,27 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (Question, erro
 			return Question{}, fmt.Errorf("%w: task anchor belongs to another project", core.ErrInvalidInput)
 		}
 	}
+	if input.ReleaseID != nil {
+		if !input.ReleaseID.Valid() {
+			return Question{}, fmt.Errorf("%w: release id is invalid", core.ErrInvalidInput)
+		}
+		if s.releases == nil {
+			return Question{}, fmt.Errorf("release lookup is not configured")
+		}
+		anchor, err := s.releases.Get(ctx, *input.ReleaseID)
+		if err != nil {
+			return Question{}, fmt.Errorf("load release anchor: %w", err)
+		}
+		if anchor.ProjectID != input.ProjectID {
+			return Question{}, fmt.Errorf("%w: release anchor belongs to another project", core.ErrInvalidInput)
+		}
+	}
 
 	now := s.clock.Now()
 	created, err := s.repo.Create(ctx, Question{
 		ProjectID:  input.ProjectID,
 		TaskID:     input.TaskID,
+		ReleaseID:  cloneReleaseID(input.ReleaseID),
 		PathScopes: scopes,
 		Question:   text,
 		Context:    strings.TrimSpace(input.Context),
@@ -143,12 +168,25 @@ func (s *Service) List(ctx context.Context, input ListInput) ([]Question, error)
 	if input.Status != nil && !input.Status.Valid() {
 		return nil, fmt.Errorf("%w: invalid question status %q", core.ErrInvalidInput, *input.Status)
 	}
+	if input.ReleaseID != nil && !input.ReleaseID.Valid() {
+		return nil, fmt.Errorf("%w: release id is invalid", core.ErrInvalidInput)
+	}
 
 	questions, err := s.repo.List(ctx, input.ProjectID, input.Status)
 	if err != nil {
 		return nil, fmt.Errorf("list questions: %w", err)
 	}
-	return questions, nil
+	if input.ReleaseID == nil {
+		return questions, nil
+	}
+
+	filtered := make([]Question, 0, len(questions))
+	for _, candidate := range questions {
+		if candidate.ReleaseID != nil && *candidate.ReleaseID == *input.ReleaseID {
+			filtered = append(filtered, candidate)
+		}
+	}
+	return filtered, nil
 }
 
 // Resolve promotes an open question into an accepted ADR and links it back.
@@ -194,8 +232,9 @@ func (s *Service) Resolve(ctx context.Context, input ResolveInput) (Resolution, 
 	return Resolution{Question: resolved, Decision: promoted}, nil
 }
 
-// Matching returns open questions anchored to the task or relevant path scopes.
-func (s *Service) Matching(ctx context.Context, projectID core.ProjectID, taskID core.TaskID, taskPathScopes []string) ([]Question, error) {
+// Matching returns open questions anchored to the task, its release, or
+// relevant path scopes.
+func (s *Service) Matching(ctx context.Context, projectID core.ProjectID, taskID core.TaskID, taskPathScopes []string, releaseID *core.ReleaseID) ([]Question, error) {
 	if !projectID.Valid() {
 		return nil, fmt.Errorf("%w: project id is required", core.ErrInvalidInput)
 	}
@@ -212,7 +251,11 @@ func (s *Service) Matching(ctx context.Context, projectID core.ProjectID, taskID
 			matches = append(matches, candidate)
 			continue
 		}
-		if candidate.TaskID == nil && len(candidate.PathScopes) == 0 {
+		if candidate.ReleaseID != nil && releaseID != nil && *candidate.ReleaseID == *releaseID {
+			matches = append(matches, candidate)
+			continue
+		}
+		if candidate.TaskID == nil && candidate.ReleaseID == nil && len(candidate.PathScopes) == 0 {
 			matches = append(matches, candidate)
 			continue
 		}
@@ -221,4 +264,46 @@ func (s *Service) Matching(ctx context.Context, projectID core.ProjectID, taskID
 		}
 	}
 	return matches, nil
+}
+
+// CriticalOpenForRelease returns open critical questions that block a release
+// cut.
+func (s *Service) CriticalOpenForRelease(ctx context.Context, projectID core.ProjectID, releaseID core.ReleaseID) ([]release.Blocker, error) {
+	if !projectID.Valid() {
+		return nil, fmt.Errorf("%w: project id is required", core.ErrInvalidInput)
+	}
+	if !releaseID.Valid() {
+		return nil, fmt.Errorf("%w: release id is required", core.ErrInvalidInput)
+	}
+
+	questions, err := s.repo.CriticalOpenForRelease(ctx, projectID, releaseID)
+	if err != nil {
+		return nil, fmt.Errorf("find release blockers: %w", err)
+	}
+
+	blockers := make([]release.Blocker, 0, len(questions))
+	for _, q := range questions {
+		blockers = append(blockers, release.Blocker{
+			QuestionID: q.ID,
+			TaskID:     cloneTaskID(q.TaskID),
+			Question:   q.Question,
+		})
+	}
+	return blockers, nil
+}
+
+func cloneReleaseID(value *core.ReleaseID) *core.ReleaseID {
+	if value == nil {
+		return nil
+	}
+	cloned := *value
+	return &cloned
+}
+
+func cloneTaskID(value *core.TaskID) *core.TaskID {
+	if value == nil {
+		return nil
+	}
+	cloned := *value
+	return &cloned
 }

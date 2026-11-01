@@ -11,6 +11,7 @@ import (
 
 	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/decision"
+	"github.com/albetnov/dyad/internal/release"
 )
 
 var testNow = time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
@@ -118,6 +119,12 @@ func (r *fakeRepository) UpdateInfo(_ context.Context, id core.TaskID, update In
 		parentID := *update.ParentID
 		task.ParentID = &parentID
 	}
+	if update.ClearRelease {
+		task.ReleaseID = nil
+	} else if update.ReleaseID != nil {
+		releaseID := *update.ReleaseID
+		task.ReleaseID = &releaseID
+	}
 	task.UpdatedAt = at
 	r.tasks[id] = task
 	return task, nil
@@ -156,6 +163,22 @@ func (f *fakeDecisionLookup) Get(_ context.Context, id core.DecisionID) (decisio
 	return found, nil
 }
 
+type fakeReleaseLookup struct {
+	releases map[core.ReleaseID]release.Release
+	err      error
+}
+
+func (f *fakeReleaseLookup) Get(_ context.Context, id core.ReleaseID) (release.Release, error) {
+	if f.err != nil {
+		return release.Release{}, f.err
+	}
+	found, ok := f.releases[id]
+	if !ok {
+		return release.Release{}, core.ErrNotFound
+	}
+	return found, nil
+}
+
 func newTestService() (*Service, *fakeRepository) {
 	service, repo, _ := newTestServiceWithDecisions()
 	return service, repo
@@ -164,8 +187,12 @@ func newTestService() (*Service, *fakeRepository) {
 func newTestServiceWithDecisions() (*Service, *fakeRepository, *fakeDecisionLookup) {
 	repo := newFakeRepository()
 	decisions := &fakeDecisionLookup{decisions: make(map[core.DecisionID]decision.Decision)}
+	releases := &fakeReleaseLookup{releases: map[core.ReleaseID]release.Release{
+		1: {ID: 1, ProjectID: 1, Name: "Release", VersionTag: "v1", Status: release.StatusPlanned},
+		2: {ID: 2, ProjectID: 2, Name: "Other", VersionTag: "v2", Status: release.StatusPlanned},
+	}}
 	clock := core.ClockFunc(func() time.Time { return testNow })
-	return NewService(repo, decisions, clock), repo, decisions
+	return NewService(repo, decisions, releases, clock), repo, decisions
 }
 
 func addTestTask(t *testing.T, service *Service, projectID core.ProjectID, title string) Task {
@@ -1284,4 +1311,83 @@ func TestBundlePartialTracking(t *testing.T) {
 			t.Fatalf("bundle Markdown missing %q:\n%s", want, markdown)
 		}
 	}
+}
+
+func TestAddWithRelease(t *testing.T) {
+	service, _ := newTestService()
+
+	created, err := service.Add(context.Background(), AddInput{
+		ProjectID: 1,
+		Title:     "Ship release",
+		ReleaseID: releaseIDPtr(1),
+	})
+	if err != nil {
+		t.Fatalf("Add() error = %v", err)
+	}
+	if created.ReleaseID == nil || *created.ReleaseID != 1 {
+		t.Fatalf("ReleaseID = %v, want 1", created.ReleaseID)
+	}
+
+	if _, err := service.Add(context.Background(), AddInput{
+		ProjectID: 1,
+		Title:     "Cross-project release",
+		ReleaseID: releaseIDPtr(2),
+	}); !errors.Is(err, core.ErrInvalidInput) {
+		t.Fatalf("Add(cross-project release) error = %v, want ErrInvalidInput", err)
+	}
+	if _, err := service.Add(context.Background(), AddInput{
+		ProjectID: 1,
+		Title:     "Missing release",
+		ReleaseID: releaseIDPtr(99),
+	}); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("Add(missing release) error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestUpdateInfoReleaseAndListFilter(t *testing.T) {
+	service, _ := newTestService()
+	first := addTestTask(t, service, 1, "First")
+	second := addTestTask(t, service, 1, "Second")
+
+	updated, err := service.UpdateInfo(context.Background(), UpdateInfoInput{
+		TaskID:    first.ID,
+		ReleaseID: releaseIDPtr(1),
+	})
+	if err != nil {
+		t.Fatalf("UpdateInfo(set release) error = %v", err)
+	}
+	if updated.ReleaseID == nil || *updated.ReleaseID != 1 {
+		t.Fatalf("ReleaseID = %v, want 1", updated.ReleaseID)
+	}
+
+	tasks, err := service.List(context.Background(), ListInput{ProjectID: 1, ReleaseID: releaseIDPtr(1)})
+	if err != nil {
+		t.Fatalf("List() error = %v", err)
+	}
+	if len(tasks) != 1 || tasks[0].ID != first.ID {
+		t.Fatalf("List(release) = %+v", tasks)
+	}
+
+	cleared, err := service.UpdateInfo(context.Background(), UpdateInfoInput{
+		TaskID:       second.ID,
+		ClearRelease: true,
+	})
+	if err != nil {
+		t.Fatalf("UpdateInfo(clear release) error = %v", err)
+	}
+	if cleared.ReleaseID != nil {
+		t.Fatalf("cleared ReleaseID = %v, want nil", cleared.ReleaseID)
+	}
+
+	if _, err := service.UpdateInfo(context.Background(), UpdateInfoInput{
+		TaskID:       first.ID,
+		ReleaseID:    releaseIDPtr(1),
+		ClearRelease: true,
+	}); !errors.Is(err, core.ErrInvalidInput) {
+		t.Fatalf("UpdateInfo(conflicting release) error = %v, want ErrInvalidInput", err)
+	}
+}
+
+func releaseIDPtr(id core.ReleaseID) *core.ReleaseID {
+	return &id
 }

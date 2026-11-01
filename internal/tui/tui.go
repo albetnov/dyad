@@ -13,6 +13,7 @@ import (
 	"github.com/albetnov/dyad/internal/decision"
 	"github.com/albetnov/dyad/internal/project"
 	"github.com/albetnov/dyad/internal/question"
+	"github.com/albetnov/dyad/internal/release"
 	"github.com/albetnov/dyad/internal/search"
 	"github.com/albetnov/dyad/internal/task"
 )
@@ -32,10 +33,13 @@ type Editor interface {
 	ClaimTask(ctx context.Context, input task.ClaimInput) (task.Task, error)
 }
 
-// Catalog lists the project's decisions and open questions for the drawers.
+// Catalog lists the project's decisions, questions, and releases for the
+// drawers, and applies the release cut.
 type Catalog interface {
 	Decisions(ctx context.Context) ([]decision.Decision, error)
 	Questions(ctx context.Context) ([]question.Question, error)
+	Releases(ctx context.Context) ([]release.Detail, error)
+	CutRelease(ctx context.Context, input release.CutInput) (release.Release, error)
 	Search(ctx context.Context, query string, limit int) ([]search.Result, error)
 }
 

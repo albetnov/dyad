@@ -155,6 +155,12 @@ func (r *TaskRepository) UpdateInfo(ctx context.Context, id core.TaskID, update 
 		case update.ParentID != nil:
 			columns["parent_id"] = int64(*update.ParentID)
 		}
+		switch {
+		case update.ClearRelease:
+			columns["release_id"] = nil
+		case update.ReleaseID != nil:
+			columns["release_id"] = int64(*update.ReleaseID)
+		}
 
 		result := tx.Model(&taskRow{}).
 			Where("id = ?", int64(id)).
@@ -251,6 +257,7 @@ func taskRowFromTask(t task.Task) taskRow {
 
 		CompletionRatio:         cloneFloat(t.CompletionRatio),
 		PartialReasonDecisionID: cloneDecisionIDValue(t.PartialReasonDecisionID),
+		ReleaseID:               cloneReleaseIDValue(t.ReleaseID),
 	}
 	if t.ParentID != nil {
 		id := int64(*t.ParentID)
@@ -277,6 +284,7 @@ func taskFromRow(row taskRow) task.Task {
 
 		CompletionRatio:         cloneFloat(row.CompletionRatio),
 		PartialReasonDecisionID: decisionIDValue(row.PartialReasonDecisionID),
+		ReleaseID:               releaseIDValue(row.ReleaseID),
 	}
 	if row.ParentID != nil {
 		id := core.TaskID(*row.ParentID)
@@ -329,6 +337,22 @@ func decisionIDValue(value *int64) *core.DecisionID {
 		return nil
 	}
 	cloned := core.DecisionID(*value)
+	return &cloned
+}
+
+func cloneReleaseIDValue(value *core.ReleaseID) *int64 {
+	if value == nil {
+		return nil
+	}
+	cloned := int64(*value)
+	return &cloned
+}
+
+func releaseIDValue(value *int64) *core.ReleaseID {
+	if value == nil {
+		return nil
+	}
+	cloned := core.ReleaseID(*value)
 	return &cloned
 }
 

@@ -7,6 +7,7 @@ import (
 
 	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/decision"
+	"github.com/albetnov/dyad/internal/release"
 )
 
 // DecisionLookup resolves architectural decisions used as partial delivery
@@ -15,19 +16,25 @@ type DecisionLookup interface {
 	Get(ctx context.Context, id core.DecisionID) (decision.Decision, error)
 }
 
+// ReleaseLookup resolves release milestones assigned to tasks.
+type ReleaseLookup interface {
+	Get(ctx context.Context, id core.ReleaseID) (release.Release, error)
+}
+
 // Service implements task use cases.
 type Service struct {
 	repo      Repository
 	decisions DecisionLookup
+	releases  ReleaseLookup
 	clock     core.Clock
 }
 
 // NewService constructs a task service.
-func NewService(repo Repository, decisions DecisionLookup, clock core.Clock) *Service {
+func NewService(repo Repository, decisions DecisionLookup, releases ReleaseLookup, clock core.Clock) *Service {
 	if clock == nil {
 		clock = core.SystemClock{}
 	}
-	return &Service{repo: repo, decisions: decisions, clock: clock}
+	return &Service{repo: repo, decisions: decisions, releases: releases, clock: clock}
 }
 
 // AddInput describes a new task.
@@ -38,12 +45,14 @@ type AddInput struct {
 	Description        string
 	PathScopes         []string
 	AcceptanceCriteria []AcceptanceCriterion
+	ReleaseID          *core.ReleaseID
 }
 
 // ListInput filters tasks in a project.
 type ListInput struct {
 	ProjectID core.ProjectID
 	Status    *Status
+	ReleaseID *core.ReleaseID
 }
 
 // ClaimInput records self-reported ownership metadata.
@@ -75,6 +84,8 @@ type UpdateInfoInput struct {
 	AcceptanceCriteria *[]AcceptanceCriterion
 	ParentID           *core.TaskID
 	ClearParent        bool
+	ReleaseID          *core.ReleaseID
+	ClearRelease       bool
 }
 
 // Add creates an unassigned task.
@@ -100,6 +111,9 @@ func (s *Service) Add(ctx context.Context, input AddInput) (Task, error) {
 	if err := s.validateParent(ctx, input.ProjectID, 0, input.ParentID); err != nil {
 		return Task{}, err
 	}
+	if err := s.validateRelease(ctx, input.ProjectID, input.ReleaseID); err != nil {
+		return Task{}, err
+	}
 
 	now := s.clock.Now()
 	created, err := s.repo.Create(ctx, Task{
@@ -109,6 +123,7 @@ func (s *Service) Add(ctx context.Context, input AddInput) (Task, error) {
 		Description:        strings.TrimSpace(input.Description),
 		PathScopes:         pathScopes,
 		AcceptanceCriteria: acceptanceCriteria,
+		ReleaseID:          cloneReleaseID(input.ReleaseID),
 		Status:             StatusUnassigned,
 		CreatedAt:          now,
 		UpdatedAt:          now,
@@ -127,12 +142,25 @@ func (s *Service) List(ctx context.Context, input ListInput) ([]Task, error) {
 	if input.Status != nil && !input.Status.Valid() {
 		return nil, fmt.Errorf("%w: invalid status %q", core.ErrInvalidInput, *input.Status)
 	}
+	if input.ReleaseID != nil && !input.ReleaseID.Valid() {
+		return nil, fmt.Errorf("%w: release id is invalid", core.ErrInvalidInput)
+	}
 
 	tasks, err := s.repo.List(ctx, input.ProjectID, input.Status)
 	if err != nil {
 		return nil, fmt.Errorf("list tasks: %w", err)
 	}
-	return tasks, nil
+	if input.ReleaseID == nil {
+		return tasks, nil
+	}
+
+	filtered := make([]Task, 0, len(tasks))
+	for _, candidate := range tasks {
+		if candidate.ReleaseID != nil && *candidate.ReleaseID == *input.ReleaseID {
+			filtered = append(filtered, candidate)
+		}
+	}
+	return filtered, nil
 }
 
 // Get returns a single task.
@@ -284,16 +312,22 @@ func (s *Service) UpdateInfo(ctx context.Context, input UpdateInfoInput) (Task, 
 		return Task{}, fmt.Errorf("%w: task id is required", core.ErrInvalidInput)
 	}
 	if input.Title == nil && input.Description == nil && input.PathScopes == nil &&
-		input.AcceptanceCriteria == nil && input.ParentID == nil && !input.ClearParent {
+		input.AcceptanceCriteria == nil && input.ParentID == nil && !input.ClearParent &&
+		input.ReleaseID == nil && !input.ClearRelease {
 		return Task{}, fmt.Errorf("%w: at least one task field is required", core.ErrInvalidInput)
 	}
 	if input.ParentID != nil && input.ClearParent {
 		return Task{}, fmt.Errorf("%w: parent id and clear parent are mutually exclusive", core.ErrInvalidInput)
 	}
+	if input.ReleaseID != nil && input.ClearRelease {
+		return Task{}, fmt.Errorf("%w: release id and clear release are mutually exclusive", core.ErrInvalidInput)
+	}
 
 	update := InfoUpdate{
-		ParentID:    input.ParentID,
-		ClearParent: input.ClearParent,
+		ParentID:     input.ParentID,
+		ClearParent:  input.ClearParent,
+		ReleaseID:    input.ReleaseID,
+		ClearRelease: input.ClearRelease,
 	}
 	if input.Title != nil {
 		title := strings.TrimSpace(*input.Title)
@@ -326,6 +360,9 @@ func (s *Service) UpdateInfo(ctx context.Context, input UpdateInfoInput) (Task, 
 		return Task{}, fmt.Errorf("load task: %w", err)
 	}
 	if err := s.validateParent(ctx, current.ProjectID, current.ID, input.ParentID); err != nil {
+		return Task{}, err
+	}
+	if err := s.validateRelease(ctx, current.ProjectID, input.ReleaseID); err != nil {
 		return Task{}, err
 	}
 
@@ -437,4 +474,34 @@ func normalizeAgent(agent AgentInfo) AgentInfo {
 		Model:     strings.TrimSpace(agent.Model),
 		SessionID: strings.TrimSpace(agent.SessionID),
 	}
+}
+
+// validateRelease ensures a release exists in the task's project.
+func (s *Service) validateRelease(ctx context.Context, projectID core.ProjectID, releaseID *core.ReleaseID) error {
+	if releaseID == nil {
+		return nil
+	}
+	if !releaseID.Valid() {
+		return fmt.Errorf("%w: release id is invalid", core.ErrInvalidInput)
+	}
+	if s.releases == nil {
+		return fmt.Errorf("release lookup is not configured")
+	}
+
+	found, err := s.releases.Get(ctx, *releaseID)
+	if err != nil {
+		return fmt.Errorf("load release %s: %w", *releaseID, err)
+	}
+	if found.ProjectID != projectID {
+		return fmt.Errorf("%w: release %s belongs to another project", core.ErrInvalidInput, *releaseID)
+	}
+	return nil
+}
+
+func cloneReleaseID(value *core.ReleaseID) *core.ReleaseID {
+	if value == nil {
+		return nil
+	}
+	cloned := *value
+	return &cloned
 }

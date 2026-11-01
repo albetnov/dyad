@@ -68,6 +68,9 @@ func (m *Model) document() []string {
 	if parent := m.detail.Parent; parent != nil {
 		lines = append(lines, render.MastheadRow(m.styles, "PARENT", parent.ID.String()+"  "+parent.Title))
 	}
+	if selected.ReleaseID != nil {
+		lines = append(lines, render.MastheadRow(m.styles, "RELEASE", selected.ReleaseID.String()))
+	}
 
 	lines = append(lines, "", m.styles.Rule.Render(strings.Repeat("\u2500", max(1, m.width))), "")
 

@@ -11,6 +11,7 @@ type Question struct {
 	ID         core.QuestionID
 	ProjectID  core.ProjectID
 	TaskID     *core.TaskID
+	ReleaseID  *core.ReleaseID
 	PathScopes []string
 	Question   string
 	Context    string

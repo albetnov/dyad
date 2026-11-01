@@ -16,6 +16,7 @@ import (
 	"github.com/albetnov/dyad/internal/decision"
 	"github.com/albetnov/dyad/internal/project"
 	"github.com/albetnov/dyad/internal/question"
+	"github.com/albetnov/dyad/internal/release"
 	"github.com/albetnov/dyad/internal/search"
 	"github.com/albetnov/dyad/internal/task"
 	"github.com/albetnov/dyad/internal/tui/drawer"
@@ -62,7 +63,14 @@ var spinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "�
 type recordsMsg struct {
 	decisions []decision.Decision
 	questions []question.Question
+	releases  []release.Detail
 	err       error
+}
+
+// releaseCutMsg reports the result of a cut executed in a tea.Cmd.
+type releaseCutMsg struct {
+	release release.Release
+	err     error
 }
 
 // errRecordDrawersUnavailable is reported when the shell has no catalog port.
@@ -212,6 +220,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case recordsMsg:
 		m.applyRecords(msg)
 		return m, nil
+	case releaseCutMsg:
+		cmd := m.applyReleaseCut(msg)
+		return m, cmd
 	case findMsg:
 		cmd := m.applyFind(msg)
 		return m, cmd
@@ -251,6 +262,7 @@ func (m *Model) applyLoaded(msg loadedMsg) tea.Cmd {
 	m.project = msg.project
 	m.tasks = msg.tasks
 	m.tree.SetTasks(msg.tasks)
+	m.drawer.SetTasks(msg.tasks)
 	m.form.SetContext(m.project.ID, m.tasks)
 	if m.pendingSelect.Valid() {
 		pending := m.pendingSelect
@@ -363,6 +375,8 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, m.openDrawer(drawer.KindDecisions)
 	case key.Matches(msg, m.keys.Questions):
 		return m, m.openDrawer(drawer.KindQuestions)
+	case key.Matches(msg, m.keys.Releases):
+		return m, m.openDrawer(drawer.KindReleases)
 	case key.Matches(msg, m.keys.Search):
 		m.startSearch()
 		return m, nil
@@ -373,6 +387,9 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 
 	if m.drawer.Open() && m.focus == FocusInspector {
+		if m.drawer.Kind() == drawer.KindReleases && key.Matches(msg, m.keys.Toggle) {
+			return m, m.cutSelectedRelease()
+		}
 		_ = m.drawer.Update(msg)
 		return m, nil
 	}
@@ -441,6 +458,45 @@ func (m *Model) applyClaim(msg claimMsg) tea.Cmd {
 	return tea.Batch(m.loadCmd(), m.startTicks())
 }
 
+// cutSelectedRelease cuts the selected planned release. Open critical
+// questions arm a forced cut that needs a second Enter.
+func (m *Model) cutSelectedRelease() tea.Cmd {
+	item, ok := m.drawer.SelectedRelease()
+	if !ok || item.Release.Status != release.StatusPlanned {
+		return nil
+	}
+
+	force := len(item.Blockers) > 0
+	if force && !m.drawer.CutArmed() {
+		m.drawer.SetCutArmed(true)
+		return nil
+	}
+	m.drawer.SetCutArmed(false)
+	return m.cutReleaseCmd(item.Release.ID, force)
+}
+
+func (m Model) cutReleaseCmd(id core.ReleaseID, force bool) tea.Cmd {
+	catalog, ctx := m.catalog, m.ctx
+	if catalog == nil {
+		return nil
+	}
+	return func() tea.Msg {
+		cut, err := catalog.CutRelease(ctx, release.CutInput{ReleaseID: id, Force: force})
+		return releaseCutMsg{release: cut, err: err}
+	}
+}
+
+// applyReleaseCut reloads the release list after a successful cut and leaves a
+// failure in the drawer's banner.
+func (m *Model) applyReleaseCut(msg releaseCutMsg) tea.Cmd {
+	if msg.err != nil {
+		m.drawer.SetError(msg.err)
+		return nil
+	}
+	m.drawer.SetCutArmed(false)
+	return m.beginRecords()
+}
+
 // handlePaste inserts pasted text into the active text owner.
 func (m *Model) handlePaste(msg tea.PasteMsg) tea.Cmd {
 	switch {
@@ -486,7 +542,7 @@ func (m *Model) closeDrawer() {
 	m.syncCatalog()
 }
 
-// recordsCmd loads the project's decisions and open questions.
+// recordsCmd loads the project's decisions, open questions, and releases.
 func (m Model) recordsCmd() tea.Cmd {
 	catalog, ctx := m.catalog, m.ctx
 	if catalog == nil {
@@ -498,7 +554,11 @@ func (m Model) recordsCmd() tea.Cmd {
 			return recordsMsg{err: err}
 		}
 		questions, err := catalog.Questions(ctx)
-		return recordsMsg{decisions: decisions, questions: questions, err: err}
+		if err != nil {
+			return recordsMsg{err: err}
+		}
+		releases, err := catalog.Releases(ctx)
+		return recordsMsg{decisions: decisions, questions: questions, releases: releases, err: err}
 	}
 }
 
@@ -518,7 +578,20 @@ func (m *Model) applyRecords(msg recordsMsg) {
 	m.questions = msg.questions
 	slices.SortFunc(m.decisions, func(a, b decision.Decision) int { return cmp.Compare(a.ID, b.ID) })
 	slices.SortFunc(m.questions, func(a, b question.Question) int { return cmp.Compare(a.ID, b.ID) })
+	releases := slices.Clone(msg.releases)
+	slices.SortFunc(releases, func(a, b release.Detail) int {
+		if a.Release.Status != b.Release.Status {
+			if a.Release.Status == release.StatusPlanned {
+				return -1
+			}
+			if b.Release.Status == release.StatusPlanned {
+				return 1
+			}
+		}
+		return cmp.Compare(a.Release.ID, b.Release.ID)
+	})
 	m.drawer.SetRecords(m.decisions, m.questions)
+	m.drawer.SetReleases(releases)
 	m.form.ClampScopePicker()
 	m.syncCatalog()
 }

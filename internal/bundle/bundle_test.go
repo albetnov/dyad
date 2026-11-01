@@ -44,12 +44,14 @@ type fakeQuestionMatcher struct {
 	projectID core.ProjectID
 	taskID    core.TaskID
 	scopes    []string
+	releaseID *core.ReleaseID
 }
 
-func (f *fakeQuestionMatcher) Matching(_ context.Context, projectID core.ProjectID, taskID core.TaskID, taskPathScopes []string) ([]question.Question, error) {
+func (f *fakeQuestionMatcher) Matching(_ context.Context, projectID core.ProjectID, taskID core.TaskID, taskPathScopes []string, releaseID *core.ReleaseID) ([]question.Question, error) {
 	f.projectID = projectID
 	f.taskID = taskID
 	f.scopes = taskPathScopes
+	f.releaseID = releaseID
 	return f.questions, f.err
 }
 
@@ -303,5 +305,33 @@ func TestBuildErrors(t *testing.T) {
 				t.Fatalf("Build() error = %q, want substring %q", err, tt.wantText)
 			}
 		})
+	}
+}
+
+func TestBuildPassesReleaseToQuestionMatcher(t *testing.T) {
+	base := baseTask()
+	releaseID := core.ReleaseID(3)
+	base.Task.ReleaseID = &releaseID
+
+	questions := &fakeQuestionMatcher{}
+	got, err := bundle.Build(
+		context.Background(),
+		core.TaskID(7),
+		&fakeTaskBundler{bundle: base},
+		&fakeDecisionMatcher{},
+		questions,
+		&fakeAttachmentLister{},
+	)
+	if err != nil {
+		t.Fatalf("Build() error = %v", err)
+	}
+	if questions.releaseID == nil || *questions.releaseID != releaseID {
+		t.Fatalf("question matcher release = %v, want %v", questions.releaseID, releaseID)
+	}
+	if got.Task.ReleaseID == nil || *got.Task.ReleaseID != releaseID {
+		t.Fatalf("bundle task release = %v, want %v", got.Task.ReleaseID, releaseID)
+	}
+	if !strings.Contains(got.Markdown(), "- Release: REL-3") {
+		t.Fatalf("bundle Markdown missing release:\n%s", got.Markdown())
 	}
 }

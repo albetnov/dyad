@@ -24,6 +24,8 @@ type InfoUpdate struct {
 	AcceptanceCriteria *[]AcceptanceCriterion
 	ParentID           *core.TaskID
 	ClearParent        bool
+	ReleaseID          *core.ReleaseID
+	ClearRelease       bool
 }
 
 // StatusUpdate is the state applied by a status transition.

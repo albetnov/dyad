@@ -105,6 +105,34 @@ func (r *QuestionRepository) Resolve(ctx context.Context, id core.QuestionID, de
 	return r.Get(ctx, id)
 }
 
+// CriticalOpenForRelease returns open critical questions tagged to the release
+// or anchored to tasks assigned to it.
+func (r *QuestionRepository) CriticalOpenForRelease(ctx context.Context, projectID core.ProjectID, releaseID core.ReleaseID) ([]question.Question, error) {
+	rows, err := gorm.G[questionRow](r.db).
+		Where(
+			"project_id = ? AND status = ? AND priority = ? AND (release_id = ? OR task_id IN (SELECT id FROM tasks WHERE release_id = ?))",
+			int64(projectID),
+			string(question.StatusOpen),
+			string(question.PriorityCritical),
+			int64(releaseID),
+			int64(releaseID),
+		).
+		Order("id ASC").
+		Find(ctx)
+	if err != nil {
+		return nil, translateError(err)
+	}
+
+	questions := make([]question.Question, 0, len(rows))
+	for _, row := range rows {
+		questions = append(questions, questionFromRow(row))
+	}
+	if err := attachQuestionPathScopes(ctx, r.db, questions); err != nil {
+		return nil, translateError(err)
+	}
+	return questions, nil
+}
+
 func questionRowFromQuestion(q question.Question) questionRow {
 	row := questionRow{
 		ID:                   int64(q.ID),
@@ -113,6 +141,7 @@ func questionRowFromQuestion(q question.Question) questionRow {
 		Context:              q.Context,
 		Priority:             string(q.Priority),
 		Status:               string(q.Status),
+		ReleaseID:            cloneReleaseIDValue(q.ReleaseID),
 		ResolutionDecisionID: nil,
 		ResolvedAt:           cloneTime(q.ResolvedAt),
 		CreatedAt:            q.CreatedAt,
@@ -137,6 +166,7 @@ func questionFromRow(row questionRow) question.Question {
 		Context:    row.Context,
 		Priority:   question.Priority(row.Priority),
 		Status:     question.Status(row.Status),
+		ReleaseID:  releaseIDValue(row.ReleaseID),
 		ResolvedAt: cloneTime(row.ResolvedAt),
 		CreatedAt:  row.CreatedAt,
 		UpdatedAt:  row.UpdatedAt,

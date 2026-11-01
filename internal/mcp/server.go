@@ -14,6 +14,7 @@ import (
 	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/decision"
 	"github.com/albetnov/dyad/internal/question"
+	"github.com/albetnov/dyad/internal/release"
 	"github.com/albetnov/dyad/internal/search"
 	"github.com/albetnov/dyad/internal/task"
 )
@@ -28,7 +29,10 @@ list_decisions, get_decision, update_decision_status, and supersede_decision
 for architectural decision records. Use raise_open_question, list_questions,
 get_question, and resolve_open_question for contextual open questions.
 Use search for cross-project full-text search. Use attach_file and
-list_attachments to store files with tasks and include their URIs in bundles.`
+list_attachments to store files with tasks and include their URIs in bundles.
+Use declare_release to plan a milestone, cut_release to cut it after its critical
+open questions are resolved, and get_release to inspect blockers. Assign tasks
+and questions to releases with task/question release fields.`
 
 // Server is Dyad's MCP adapter.
 type Server struct {
@@ -36,6 +40,7 @@ type Server struct {
 	tasks       *task.Service
 	decisions   *decision.Service
 	questions   *question.Service
+	releases    *release.Service
 	attachments *attachment.Service
 	search      *search.Service
 	sessionID   string
@@ -43,12 +48,13 @@ type Server struct {
 }
 
 // New constructs the MCP server and registers its tools.
-func New(projectID core.ProjectID, tasks *task.Service, decisions *decision.Service, questions *question.Service, attachments *attachment.Service, searching *search.Service, logger *slog.Logger) *Server {
+func New(projectID core.ProjectID, tasks *task.Service, decisions *decision.Service, questions *question.Service, releases *release.Service, attachments *attachment.Service, searching *search.Service, logger *slog.Logger) *Server {
 	s := &Server{
 		projectID:   projectID,
 		tasks:       tasks,
 		decisions:   decisions,
 		questions:   questions,
+		releases:    releases,
 		attachments: attachments,
 		search:      searching,
 		sessionID:   newSessionID(),
@@ -174,6 +180,26 @@ func New(projectID core.ProjectID, tasks *task.Service, decisions *decision.Serv
 		Name:        "list_attachments",
 		Description: "List attachments in the current project, optionally limited to one task.",
 	}, s.listAttachments)
+
+	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+		Name:        "declare_release",
+		Description: "Declare a planned release milestone with passive Git metadata. Tasks and questions can then be assigned to it.",
+	}, s.declareRelease)
+
+	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+		Name:        "list_releases",
+		Description: "List release milestones in the current project, optionally filtered by status.",
+	}, s.listReleases)
+
+	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+		Name:        "get_release",
+		Description: "Return one release milestone with its passive Git metadata and open critical question blockers.",
+	}, s.getRelease)
+
+	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+		Name:        "cut_release",
+		Description: "Cut a planned release. Open critical questions tagged to the release or its tasks block the cut unless force is set.",
+	}, s.cutRelease)
 
 	return s
 }

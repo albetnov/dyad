@@ -8,6 +8,8 @@ import (
 
 	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/question"
+	"github.com/albetnov/dyad/internal/release"
+	"github.com/albetnov/dyad/internal/task"
 )
 
 func createTestQuestionRecord(t *testing.T, repo *QuestionRepository, q question.Question) question.Question {
@@ -129,5 +131,69 @@ func TestQuestionRepositoryResolve(t *testing.T) {
 	_, err = repo.Resolve(ctx, core.QuestionID(99), decisionID, resolvedAt)
 	if !errors.Is(err, core.ErrNotFound) {
 		t.Fatalf("missing Resolve() error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestQuestionRepositoryCriticalOpenForRelease(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+	releaseRepo := NewReleaseRepository(db.Gorm)
+	taskRepo := NewTaskRepository(db.Gorm)
+	repo := NewQuestionRepository(db.Gorm)
+
+	releaseID := createTestRelease(t, releaseRepo, release.Release{
+		ProjectID:  1,
+		Name:       "Release",
+		VersionTag: "v1",
+	}).ID
+	otherReleaseID := createTestRelease(t, releaseRepo, release.Release{
+		ProjectID:  1,
+		Name:       "Other",
+		VersionTag: "v2",
+	}).ID
+	taskID := createTestTask(t, taskRepo, task.Task{
+		ProjectID: 1,
+		Title:     "Release task",
+		ReleaseID: &releaseID,
+	}).ID
+
+	direct := createTestQuestionRecord(t, repo, question.Question{
+		ProjectID: 1,
+		ReleaseID: &releaseID,
+		Question:  "Direct blocker",
+		Priority:  question.PriorityCritical,
+	})
+	viaTask := createTestQuestionRecord(t, repo, question.Question{
+		ProjectID: 1,
+		TaskID:    &taskID,
+		Question:  "Task blocker",
+		Priority:  question.PriorityCritical,
+	})
+	createTestQuestionRecord(t, repo, question.Question{
+		ProjectID: 1,
+		ReleaseID: &releaseID,
+		Question:  "High priority",
+		Priority:  question.PriorityHigh,
+	})
+	createTestQuestionRecord(t, repo, question.Question{
+		ProjectID: 1,
+		ReleaseID: &releaseID,
+		Question:  "Resolved blocker",
+		Priority:  question.PriorityCritical,
+		Status:    question.StatusResolved,
+	})
+	createTestQuestionRecord(t, repo, question.Question{
+		ProjectID: 1,
+		ReleaseID: &otherReleaseID,
+		Question:  "Other release blocker",
+		Priority:  question.PriorityCritical,
+	})
+
+	blockers, err := repo.CriticalOpenForRelease(ctx, 1, releaseID)
+	if err != nil {
+		t.Fatalf("CriticalOpenForRelease() error = %v", err)
+	}
+	if len(blockers) != 2 || blockers[0].ID != direct.ID || blockers[1].ID != viaTask.ID {
+		t.Fatalf("blockers = %+v, want [%s %s]", blockers, direct.ID, viaTask.ID)
 	}
 }

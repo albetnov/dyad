@@ -33,6 +33,7 @@ type Deps struct {
 	Tasks       TaskDeps
 	Decisions   DecisionDeps
 	Questions   QuestionDeps
+	Releases    ReleaseDeps
 	Attachments AttachmentDeps
 	Search      SearchDeps
 	MCP         MCPFunc
@@ -85,6 +86,7 @@ func NewRootCommand(deps Deps) *cobra.Command {
 	root.AddCommand(newTaskCommand(deps))
 	root.AddCommand(newDecisionCommand(deps))
 	root.AddCommand(newQuestionCommand(deps))
+	root.AddCommand(newReleaseCommand(deps))
 	root.AddCommand(newAttachmentCommand(deps))
 	root.AddCommand(newSearchCommand(deps))
 	root.AddCommand(newMCPCommand(deps))

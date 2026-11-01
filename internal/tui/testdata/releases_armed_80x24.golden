@@ -1,0 +1,24 @@
+[1;7m [m[1;7mDyad[m[1;7m  [m[7mmaneku[m[1;7m         [m[7;2mupdated 2m ago[m[1;7m  [m[1;7m 1 in flight [m[1;7m  [m[1;7m 2 held [m[1;7m  [m[1;7m 5 records [m[1;7m  [m[7;2mmono[m
+╭─ [1mTASKS[m ──────────────────────╮ ╔═ [1mRELEASES[m ══════════════════════════════ 3 ═╗
+│ ╭─ [1mTSK-1[m ──────────────────╮ │ ║ [2mREL-1  [m[1;7m PLANNED [m  v1.0.0-beta  OAuth beta   ║
+│ │ [2m [m  Repo contrac...[1;7m DONE [m │ │ ║[1;7m▌[m[1;7;2mREL-2  [m[1;7m PLANNED [m[1;7m  v1.1.0  Search GA[m[1;7m BLOCKED[m ║
+│ │ [2munclaimed[m                │ │ ║ [2mREL-3  [m[1;7m CUT [m  v0.9.0  Foundation[1;7m FORCED [m    ║
+│ ╰──────────────────────────╯ │ ║ [2m───────────────────────────────────────────[m ║
+│                              │ ║ [1mREL-2  Search GA[m                            ║
+│ ╭─ [1mTSK-2[m ─── [2mSELF-REPORTED[m ╮ │ ║                                             ║
+│ │ [2m▾[m·[4m [m[4;4mO[m[4;4mA[m[4;4mu[m[4;4mt[m[4;4mh[m[4;4m.[m[4;4m.[m[4;4m.[m[1;7m IN PROGRESS [m │ │ ║ [2mSTATUS  [m  [1;7m PLANNED [m  [2mv1.1.0[m                 ║
+│ │ [2magent-a · omp · deeps...[m │ │ ║ Forced cut armed. Enter again to cut.       ║
+│ ╰──────────────────────────╯ │ ║ [2mBLOCKERS[m                                    ║
+│                              │ ║   Q-4 Ship with the known auth gap?         ║
+│   ╭─ [1mTSK-3[m ─ [2mSELF-REPORTED[m ╮ │ ║ [2mTASKS[m                                       ║
+│   │ [2m [m? Route wi...[1;7m REVIEW [m │ │ ║   TSK-4  FTS search  [2mblocked[m                ║
+│   │ [2munknown[m                │ │ ║ [2mCOMMIT  [m  8b31de0                           ║
+│   ╰────────────────────────╯ │ ║ [2mREMOTE  [m  git@example.com:maneku/app.git    ║
+│                              │ ║                                             ║
+│   ╭─ [1mTSK-4[m ─ [2mSELF-REPORTED[m ╮ │ ║                                             ║
+│   │ [2m [m! FTS search[1;7m BLOCKED [m │ │ ║                                             ║
+│   │ [2munknown[m                │ │ ║                                             ║
+│   ╰────────────────────────╯ │ ║                                             ║
+│                              │ ║                                             ║
+╰──────────────────────────────╯ ╚═════════════════════════════════════════════╝
+ [1mj/k[m [2mmove[m  [1menter[m [2mforce[m  [1mg/G[m [2mends[m  [1mpgup/dn[m [2mdetail[m  [1mesc[m [2mclose[m                     

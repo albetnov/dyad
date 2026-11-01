@@ -32,11 +32,12 @@ One local ledger addressed two ways: a structured MCP/CLI tool surface for agent
 ## Capabilities and Constraints
 
 - Go; Bubble Tea v2, Lipgloss v2, Bubbles v2. SQLite through GORM; single connection; all I/O off the `Update` loop.
-- The TUI shell edits the ledger: task tree, case-file inspector (including the selected task's attachments), a centred modal task form with a boxed textbox, chevron-select parent and scope pickers, and criteria/description textareas, status picker, claim action, decision, question, and attachment drawers, live project-local tree search, a cross-project `Ctrl+F` FIND card, footer hints, mouse, spinner, too-small frame. Writes run in `tea.Cmd` through the feature services; find results are read-only except for opening a current-project task. Attachment upload remains CLI/MCP-only.
+- The TUI shell edits the ledger: task tree, case-file inspector (including the selected task's attachments), a centred modal task form with a boxed textbox, chevron-select parent and scope pickers, and criteria/description textareas, status picker, claim action, decision, question, attachment, and release drawers, live project-local tree search, a cross-project `Ctrl+F` FIND card, footer hints, mouse, spinner, too-small frame. Writes run in `tea.Cmd` through the feature services; find results are read-only except for opening a current-project task. Attachment upload and release declaration remain CLI/MCP-only.
 - Constraints: minimum 60x12; mouse capture on by default with `DYAD_NO_MOUSE=1` off-switch; `NO_COLOR` must keep meaning without color; animation is disabled by `DYAD_NO_MOTION=1`; keyboard reaches every action the mouse reaches.
+- Release milestones are declared and assigned through CLI/MCP. The TUI `RELEASES` drawer browses milestones with their work set, Git metadata, and blockers; `Enter` cuts a clean planned release or arms a forced cut when critical questions remain. Forced cuts are recorded. Git commit, tag, and remote values are caller-supplied; Dyad never runs Git for them.
 - Entry point decided: bare `dyad` opens the TUI when stdout is a TTY; `dyad --help` and every CLI subcommand keep working.
-- Design scope decided: the docket-desk world — case-file cards, stamp chips, one idle meter, one painted header bar — covers the base shell and the editing grammar (the centred task modal and its boxed fields, parent and scope sheets, status picker, record drawers, search strip) that future screens inherit.
-- Open decisions: releases and decision lifecycle changes in the shell; whether attachment upload belongs in the TUI. Cross-project FTS now has an in-shell FIND card, and attachments have an inspector drawer.
+- Design scope decided: the docket-desk world — case-file cards, stamp chips, one idle meter, one painted header bar — covers the base shell and the editing grammar (the centred task modal and its boxed fields, parent and scope sheets, status picker, record and release drawers, search strip) that future screens inherit.
+- Open decisions: decision lifecycle changes in the shell; whether attachment upload belongs in the TUI. Cross-project FTS now has an in-shell FIND card, attachments have an inspector drawer, and releases have a guarded drawer.
 - Platform decided: terminal only. No web or mobile surface is planned.
 
 ## Brand Commitments
@@ -47,10 +48,12 @@ One local ledger addressed two ways: a structured MCP/CLI tool surface for agent
 
 ## Evidence on Hand
 
-- Working shell, editing flows, and fixture data in `internal/tui` (goldens at 120x30, 90x24, 80x24, 60x24, 60x12, and 50x10, including form, drawer, FIND, attachment, and local-search frames); `internal/tui/testdata/*.golden` are the only rendered artifacts.
+- Working shell, editing flows, and fixture data in `internal/tui` (goldens at 120x30, 90x24, 80x24, 60x24, 60x12, and 50x10, including form, drawer, FIND, attachment, release, and local-search frames); `internal/tui/testdata/*.golden` are the only rendered artifacts.
 - Product prose in `README.md` and `AGENTS.md`; the authoritative technical specification is attached to task TSK-38 in the Dyad ledger.
 - Real ledger state lives outside the repository in the user's XDG database.
 - Attachment storage, FTS5 indexing, and cross-project search are covered by service, repository, CLI, MCP, bundle, and inspector tests in `internal/attachment`, `internal/search`, and `internal/store/sqlite`.
+- Release milestones, guarded cuts, critical-question blockers, Git metadata, and task/question associations are covered by service, repository, CLI, and MCP tests in `internal/release`, `internal/question`, `internal/task`, and `internal/store/sqlite`.
+- TUI release goldens pin the planned, blocked, armed, and cut drawer states at 120x30, 80x24, and 60x12, in colour and monochrome; transition tests cover selection-preserving reloads and forced-cut arming.
 - No logo, imagery, brand assets, customers, benchmarks, or press. Future work must not fabricate them.
 
 ## Product Principles

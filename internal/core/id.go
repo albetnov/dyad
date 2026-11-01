@@ -94,6 +94,28 @@ func ParseQuestionID(value string) (QuestionID, error) {
 	return QuestionID(n), nil
 }
 
+// ReleaseID is the typed identifier for a release milestone.
+type ReleaseID int64
+
+// String returns the human-readable release identifier.
+func (id ReleaseID) String() string {
+	return fmt.Sprintf("REL-%d", int64(id))
+}
+
+// Valid reports whether the identifier is positive.
+func (id ReleaseID) Valid() bool {
+	return id > 0
+}
+
+// ParseReleaseID parses "REL-12" or "12".
+func ParseReleaseID(value string) (ReleaseID, error) {
+	n, err := parsePrefixedID(value, "REL")
+	if err != nil {
+		return 0, fmt.Errorf("parse release id: %w", err)
+	}
+	return ReleaseID(n), nil
+}
+
 // AttachmentID is the typed identifier for a stored attachment.
 type AttachmentID int64
 

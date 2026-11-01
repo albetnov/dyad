@@ -21,6 +21,7 @@ type Task struct {
 	Description        string
 	PathScopes         []string
 	AcceptanceCriteria []AcceptanceCriterion
+	ReleaseID          *core.ReleaseID
 	Status             Status
 
 	// CompletionRatio tracks partial delivery between 0.1 and 0.9. It is nil

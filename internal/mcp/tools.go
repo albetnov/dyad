@@ -13,12 +13,14 @@ import (
 	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/decision"
 	"github.com/albetnov/dyad/internal/question"
+	"github.com/albetnov/dyad/internal/release"
 	"github.com/albetnov/dyad/internal/search"
 	"github.com/albetnov/dyad/internal/task"
 )
 
 type listTasksInput struct {
-	Status string `json:"status,omitempty" jsonschema:"optional status filter: unassigned, in_progress, awaiting_review, blocked, done, cancelled"`
+	Status    string `json:"status,omitempty" jsonschema:"optional status filter: unassigned, in_progress, awaiting_review, blocked, done, cancelled"`
+	ReleaseID string `json:"release_id,omitempty" jsonschema:"optional release identifier such as REL-1"`
 }
 
 type listTasksOutput struct {
@@ -71,6 +73,56 @@ type listAttachmentsInput struct {
 
 type listAttachmentsOutput struct {
 	Attachments []attachmentView `json:"attachments" jsonschema:"attachments in the current project"`
+}
+
+type declareReleaseInput struct {
+	Name         string `json:"name" jsonschema:"release name"`
+	VersionTag   string `json:"version_tag" jsonschema:"release version tag such as v1.0.0-beta"`
+	GitCommit    string `json:"git_commit,omitempty" jsonschema:"passive Git commit SHA"`
+	GitTag       string `json:"git_tag,omitempty" jsonschema:"passive Git tag"`
+	GitRemoteURL string `json:"git_remote_url,omitempty" jsonschema:"passive Git remote URL"`
+}
+
+type listReleasesInput struct {
+	Status string `json:"status,omitempty" jsonschema:"optional status filter: planned, cut"`
+}
+
+type listReleasesOutput struct {
+	Releases []releaseView `json:"releases" jsonschema:"releases in the current project"`
+}
+
+type getReleaseInput struct {
+	ReleaseID string `json:"release_id" jsonschema:"release identifier such as REL-1"`
+}
+
+type cutReleaseInput struct {
+	ReleaseID    string  `json:"release_id" jsonschema:"release identifier such as REL-1"`
+	GitCommit    *string `json:"git_commit,omitempty" jsonschema:"passive Git commit SHA; omitted keeps the declared value"`
+	GitTag       *string `json:"git_tag,omitempty" jsonschema:"passive Git tag; omitted keeps the declared value"`
+	GitRemoteURL *string `json:"git_remote_url,omitempty" jsonschema:"passive Git remote URL; omitted keeps the declared value"`
+	Force        bool    `json:"force,omitempty" jsonschema:"cut despite open critical questions and record the override"`
+}
+
+type releaseBlockerView struct {
+	QuestionID string `json:"question_id" jsonschema:"open critical question identifier"`
+	TaskID     string `json:"task_id,omitempty" jsonschema:"task anchor when the question is task-anchored"`
+	Question   string `json:"question" jsonschema:"question text"`
+}
+
+type releaseView struct {
+	ID           string               `json:"id" jsonschema:"release identifier"`
+	ProjectID    string               `json:"project_id" jsonschema:"project identifier"`
+	Name         string               `json:"name" jsonschema:"release name"`
+	VersionTag   string               `json:"version_tag" jsonschema:"release version tag"`
+	Status       string               `json:"status" jsonschema:"release status: planned or cut"`
+	GitCommit    string               `json:"git_commit,omitempty" jsonschema:"passive Git commit SHA"`
+	GitTag       string               `json:"git_tag,omitempty" jsonschema:"passive Git tag"`
+	GitRemoteURL string               `json:"git_remote_url,omitempty" jsonschema:"passive Git remote URL"`
+	Forced       bool                 `json:"forced,omitempty" jsonschema:"whether the cut overrode open critical questions"`
+	CutAt        string               `json:"cut_at,omitempty" jsonschema:"cut timestamp"`
+	Blockers     []releaseBlockerView `json:"blockers,omitempty" jsonschema:"open critical questions that block or were overridden by the cut"`
+	CreatedAt    string               `json:"created_at" jsonschema:"creation timestamp"`
+	UpdatedAt    string               `json:"updated_at" jsonschema:"last update timestamp"`
 }
 
 type attachmentView struct {
@@ -139,12 +191,14 @@ type raiseOpenQuestionInput struct {
 	Question   string   `json:"question" jsonschema:"open question text"`
 	Context    string   `json:"context,omitempty" jsonschema:"background context"`
 	TaskID     string   `json:"task_id,omitempty" jsonschema:"optional task anchor such as TSK-1"`
+	ReleaseID  string   `json:"release_id,omitempty" jsonschema:"optional release anchor such as REL-1"`
 	PathScopes []string `json:"path_scopes,omitempty" jsonschema:"relative path scopes or globs"`
 	Priority   string   `json:"priority,omitempty" jsonschema:"priority: low, medium, high, critical"`
 }
 
 type listQuestionsInput struct {
-	Status string `json:"status,omitempty" jsonschema:"optional status filter: open, resolved"`
+	Status    string `json:"status,omitempty" jsonschema:"optional status filter: open, resolved"`
+	ReleaseID string `json:"release_id,omitempty" jsonschema:"optional release identifier such as REL-1"`
 }
 
 type listQuestionsOutput struct {
@@ -170,6 +224,7 @@ type questionView struct {
 	ID                   string   `json:"id" jsonschema:"question identifier"`
 	ProjectID            string   `json:"project_id" jsonschema:"project identifier"`
 	TaskID               string   `json:"task_id,omitempty" jsonschema:"task anchor"`
+	ReleaseID            string   `json:"release_id,omitempty" jsonschema:"release anchor"`
 	PathScopes           []string `json:"path_scopes" jsonschema:"relative path scopes or globs"`
 	Question             string   `json:"question" jsonschema:"question text"`
 	Context              string   `json:"context,omitempty" jsonschema:"background context"`
@@ -197,6 +252,7 @@ type createTaskInput struct {
 	Title              string                     `json:"title" jsonschema:"task title"`
 	Description        string                     `json:"description,omitempty" jsonschema:"task description"`
 	ParentID           string                     `json:"parent_id,omitempty" jsonschema:"optional parent task identifier such as TSK-1"`
+	ReleaseID          string                     `json:"release_id,omitempty" jsonschema:"optional release milestone identifier such as REL-1"`
 	PathScopes         []string                   `json:"path_scopes,omitempty" jsonschema:"relative path scopes or globs"`
 	AcceptanceCriteria []acceptanceCriterionInput `json:"acceptance_criteria,omitempty" jsonschema:"structured acceptance criteria"`
 }
@@ -206,9 +262,11 @@ type updateTaskInput struct {
 	Title                   *string                     `json:"title,omitempty" jsonschema:"new task title"`
 	Description             *string                     `json:"description,omitempty" jsonschema:"new task description; empty string clears it"`
 	ParentID                *string                     `json:"parent_id,omitempty" jsonschema:"new parent task identifier; empty string clears the parent"`
+	ReleaseID               *string                     `json:"release_id,omitempty" jsonschema:"new release milestone identifier; empty string clears the release"`
 	PathScopes              *[]string                   `json:"path_scopes,omitempty" jsonschema:"replacement relative path scopes or globs"`
 	AcceptanceCriteria      *[]acceptanceCriterionInput `json:"acceptance_criteria,omitempty" jsonschema:"replacement acceptance criteria"`
 	ClearParent             bool                        `json:"clear_parent,omitempty" jsonschema:"clear the parent task; cannot be combined with a non-empty parent_id"`
+	ClearRelease            bool                        `json:"clear_release,omitempty" jsonschema:"clear the release milestone; cannot be combined with a non-empty release_id"`
 	ClearPathScopes         bool                        `json:"clear_path_scopes,omitempty" jsonschema:"clear all path scopes; cannot be combined with path_scopes"`
 	ClearAcceptanceCriteria bool                        `json:"clear_acceptance_criteria,omitempty" jsonschema:"clear all acceptance criteria; cannot be combined with acceptance_criteria"`
 }
@@ -263,6 +321,7 @@ type taskView struct {
 	ID                      string                    `json:"id" jsonschema:"task identifier"`
 	ProjectID               string                    `json:"project_id" jsonschema:"project identifier"`
 	ParentID                string                    `json:"parent_id,omitempty" jsonschema:"parent task identifier"`
+	ReleaseID               string                    `json:"release_id,omitempty" jsonschema:"release milestone identifier"`
 	Title                   string                    `json:"title" jsonschema:"task title"`
 	Description             string                    `json:"description,omitempty" jsonschema:"task description"`
 	PathScopes              []string                  `json:"path_scopes" jsonschema:"relative path scopes or globs"`
@@ -289,6 +348,14 @@ func (s *Server) createTask(ctx context.Context, _ *mcpgo.CallToolRequest, input
 		}
 		parentID = &parsed
 	}
+	var releaseID *core.ReleaseID
+	if strings.TrimSpace(input.ReleaseID) != "" {
+		parsed, err := core.ParseReleaseID(input.ReleaseID)
+		if err != nil {
+			return nil, taskView{}, toolError(err)
+		}
+		releaseID = &parsed
+	}
 
 	created, err := s.tasks.Add(ctx, task.AddInput{
 		ProjectID:          s.projectID,
@@ -297,6 +364,7 @@ func (s *Server) createTask(ctx context.Context, _ *mcpgo.CallToolRequest, input
 		Description:        input.Description,
 		PathScopes:         input.PathScopes,
 		AcceptanceCriteria: acceptanceCriteriaFromInput(input.AcceptanceCriteria),
+		ReleaseID:          releaseID,
 	})
 	if err != nil {
 		return nil, taskView{}, toolError(err)
@@ -335,11 +403,12 @@ func updateInfoInput(input updateTaskInput) (task.UpdateInfoInput, error) {
 	}
 
 	update := task.UpdateInfoInput{
-		TaskID:      taskID,
-		Title:       input.Title,
-		Description: input.Description,
-		PathScopes:  input.PathScopes,
-		ClearParent: input.ClearParent,
+		TaskID:       taskID,
+		Title:        input.Title,
+		Description:  input.Description,
+		PathScopes:   input.PathScopes,
+		ClearParent:  input.ClearParent,
+		ClearRelease: input.ClearRelease,
 	}
 	if input.ParentID != nil {
 		if strings.TrimSpace(*input.ParentID) == "" {
@@ -353,6 +422,20 @@ func updateInfoInput(input updateTaskInput) (task.UpdateInfoInput, error) {
 				return task.UpdateInfoInput{}, err
 			}
 			update.ParentID = &parsed
+		}
+	}
+	if input.ReleaseID != nil {
+		if strings.TrimSpace(*input.ReleaseID) == "" {
+			update.ClearRelease = true
+		} else {
+			if input.ClearRelease {
+				return task.UpdateInfoInput{}, fmt.Errorf("%w: release id and clear release are mutually exclusive", core.ErrInvalidInput)
+			}
+			parsed, err := core.ParseReleaseID(*input.ReleaseID)
+			if err != nil {
+				return task.UpdateInfoInput{}, err
+			}
+			update.ReleaseID = &parsed
 		}
 	}
 	if input.ClearPathScopes {
@@ -406,6 +489,15 @@ func (s *Server) createTasks(ctx context.Context, _ *mcpgo.CallToolRequest, inpu
 			}
 			parentID = &parsed
 		}
+		var releaseID *core.ReleaseID
+		if strings.TrimSpace(item.ReleaseID) != "" {
+			parsed, err := core.ParseReleaseID(item.ReleaseID)
+			if err != nil {
+				results[index].Error = toolError(err).Error()
+				continue
+			}
+			releaseID = &parsed
+		}
 
 		created, err := s.tasks.Add(ctx, task.AddInput{
 			ProjectID:          s.projectID,
@@ -414,6 +506,7 @@ func (s *Server) createTasks(ctx context.Context, _ *mcpgo.CallToolRequest, inpu
 			Description:        item.Description,
 			PathScopes:         item.PathScopes,
 			AcceptanceCriteria: acceptanceCriteriaFromInput(item.AcceptanceCriteria),
+			ReleaseID:          releaseID,
 		})
 		if err != nil {
 			results[index].Error = toolError(err).Error()
@@ -491,10 +584,19 @@ func (s *Server) listTasks(ctx context.Context, _ *mcpgo.CallToolRequest, input 
 		}
 		status = &parsed
 	}
+	var releaseID *core.ReleaseID
+	if strings.TrimSpace(input.ReleaseID) != "" {
+		parsed, err := core.ParseReleaseID(input.ReleaseID)
+		if err != nil {
+			return nil, listTasksOutput{}, toolError(err)
+		}
+		releaseID = &parsed
+	}
 
 	tasks, err := s.tasks.List(ctx, task.ListInput{
 		ProjectID: s.projectID,
 		Status:    status,
+		ReleaseID: releaseID,
 	})
 	if err != nil {
 		return nil, listTasksOutput{}, toolError(err)
@@ -704,10 +806,19 @@ func (s *Server) raiseOpenQuestion(ctx context.Context, _ *mcpgo.CallToolRequest
 		}
 		priority = parsed
 	}
+	var releaseID *core.ReleaseID
+	if strings.TrimSpace(input.ReleaseID) != "" {
+		parsed, err := core.ParseReleaseID(input.ReleaseID)
+		if err != nil {
+			return nil, questionView{}, toolError(err)
+		}
+		releaseID = &parsed
+	}
 
 	created, err := s.questions.Create(ctx, question.CreateInput{
 		ProjectID:  s.projectID,
 		TaskID:     taskID,
+		ReleaseID:  releaseID,
 		PathScopes: input.PathScopes,
 		Question:   input.Question,
 		Context:    input.Context,
@@ -728,10 +839,19 @@ func (s *Server) listQuestions(ctx context.Context, _ *mcpgo.CallToolRequest, in
 		}
 		status = &parsed
 	}
+	var releaseID *core.ReleaseID
+	if strings.TrimSpace(input.ReleaseID) != "" {
+		parsed, err := core.ParseReleaseID(input.ReleaseID)
+		if err != nil {
+			return nil, listQuestionsOutput{}, toolError(err)
+		}
+		releaseID = &parsed
+	}
 
 	questions, err := s.questions.List(ctx, question.ListInput{
 		ProjectID: s.projectID,
 		Status:    status,
+		ReleaseID: releaseID,
 	})
 	if err != nil {
 		return nil, listQuestionsOutput{}, toolError(err)
@@ -850,6 +970,116 @@ func (s *Server) listAttachments(ctx context.Context, _ *mcpgo.CallToolRequest, 
 	return nil, listAttachmentsOutput{Attachments: views}, nil
 }
 
+func (s *Server) declareRelease(ctx context.Context, _ *mcpgo.CallToolRequest, input declareReleaseInput) (*mcpgo.CallToolResult, releaseView, error) {
+	created, err := s.releases.Declare(ctx, release.DeclareInput{
+		ProjectID:    s.projectID,
+		Name:         input.Name,
+		VersionTag:   input.VersionTag,
+		GitCommit:    input.GitCommit,
+		GitTag:       input.GitTag,
+		GitRemoteURL: input.GitRemoteURL,
+	})
+	if err != nil {
+		return nil, releaseView{}, toolError(err)
+	}
+	return nil, newReleaseView(created, nil), nil
+}
+
+func (s *Server) listReleases(ctx context.Context, _ *mcpgo.CallToolRequest, input listReleasesInput) (*mcpgo.CallToolResult, listReleasesOutput, error) {
+	var status *release.Status
+	if strings.TrimSpace(input.Status) != "" {
+		parsed, err := release.ParseStatus(input.Status)
+		if err != nil {
+			return nil, listReleasesOutput{}, toolError(err)
+		}
+		status = &parsed
+	}
+
+	releases, err := s.releases.List(ctx, release.ListInput{
+		ProjectID: s.projectID,
+		Status:    status,
+	})
+	if err != nil {
+		return nil, listReleasesOutput{}, toolError(err)
+	}
+
+	views := make([]releaseView, 0, len(releases))
+	for _, item := range releases {
+		views = append(views, newReleaseView(item, nil))
+	}
+	return nil, listReleasesOutput{Releases: views}, nil
+}
+
+func (s *Server) getRelease(ctx context.Context, _ *mcpgo.CallToolRequest, input getReleaseInput) (*mcpgo.CallToolResult, releaseView, error) {
+	releaseID, err := core.ParseReleaseID(input.ReleaseID)
+	if err != nil {
+		return nil, releaseView{}, toolError(err)
+	}
+
+	found, err := s.releases.Get(ctx, releaseID)
+	if err != nil {
+		return nil, releaseView{}, toolError(err)
+	}
+	blockers, err := s.releases.Blockers(ctx, releaseID)
+	if err != nil {
+		return nil, releaseView{}, toolError(err)
+	}
+	return nil, newReleaseView(found, blockers), nil
+}
+
+func (s *Server) cutRelease(ctx context.Context, _ *mcpgo.CallToolRequest, input cutReleaseInput) (*mcpgo.CallToolResult, releaseView, error) {
+	releaseID, err := core.ParseReleaseID(input.ReleaseID)
+	if err != nil {
+		return nil, releaseView{}, toolError(err)
+	}
+
+	cut, err := s.releases.Cut(ctx, release.CutInput{
+		ReleaseID:    releaseID,
+		GitCommit:    input.GitCommit,
+		GitTag:       input.GitTag,
+		GitRemoteURL: input.GitRemoteURL,
+		Force:        input.Force,
+	})
+	if err != nil {
+		return nil, releaseView{}, toolError(err)
+	}
+	blockers, err := s.releases.Blockers(ctx, releaseID)
+	if err != nil {
+		return nil, releaseView{}, toolError(err)
+	}
+	return nil, newReleaseView(cut, blockers), nil
+}
+
+func newReleaseView(item release.Release, blockers []release.Blocker) releaseView {
+	view := releaseView{
+		ID:           item.ID.String(),
+		ProjectID:    item.ProjectID.String(),
+		Name:         item.Name,
+		VersionTag:   item.VersionTag,
+		Status:       item.Status.String(),
+		GitCommit:    item.GitCommit,
+		GitTag:       item.GitTag,
+		GitRemoteURL: item.GitRemoteURL,
+		Forced:       item.Forced,
+		CreatedAt:    item.CreatedAt.UTC().Format(time.RFC3339Nano),
+		UpdatedAt:    item.UpdatedAt.UTC().Format(time.RFC3339Nano),
+	}
+	if item.CutAt != nil {
+		view.CutAt = item.CutAt.UTC().Format(time.RFC3339Nano)
+	}
+	for _, blocker := range blockers {
+		converted := releaseBlockerView{
+			QuestionID: blocker.QuestionID.String(),
+			Question:   blocker.Question,
+		}
+		if blocker.TaskID != nil {
+			converted.TaskID = blocker.TaskID.String()
+		}
+		view.Blockers = append(view.Blockers, converted)
+	}
+	return view
+}
+
 func newAttachmentView(a attachment.Attachment) attachmentView {
 	return attachmentView{
 		ID:        a.ID.String(),
@@ -879,6 +1109,9 @@ func newQuestionView(q question.Question) questionView {
 	}
 	if q.TaskID != nil {
 		view.TaskID = q.TaskID.String()
+	}
+	if q.ReleaseID != nil {
+		view.ReleaseID = q.ReleaseID.String()
 	}
 	if q.ResolutionDecisionID != nil {
 		view.ResolutionDecisionID = q.ResolutionDecisionID.String()
@@ -981,6 +1214,9 @@ func newTaskView(t task.Task) taskView {
 	}
 	if t.ParentID != nil {
 		view.ParentID = t.ParentID.String()
+	}
+	if t.ReleaseID != nil {
+		view.ReleaseID = t.ReleaseID.String()
 	}
 	if t.ClaimedAt != nil {
 		view.ClaimedAt = t.ClaimedAt.UTC().Format(time.RFC3339Nano)

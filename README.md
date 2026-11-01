@@ -24,7 +24,7 @@ Traditional project management tools (Jira, Linear, Trello) were built for human
 
 ### 🖥️ 1. Terminal Flight Deck (TUI)
 
-Vim-keybinding navigable interface (`h`/`j`/`k`/`l`) to review the task tree and inspect a task's status, claim metadata, path scopes, acceptance criteria, attachments, accepted decisions, and open questions directly in your terminal. Create and edit tasks in a form, transition and claim them from the inspector, open decision, question, and attachment drawers, filter the tree as you type, and find context across every registered project with `Ctrl+F`.
+Vim-keybinding navigable interface (`h`/`j`/`k`/`l`) to review the task tree and inspect a task's status, claim metadata, path scopes, acceptance criteria, attachments, accepted decisions, and open questions directly in your terminal. Create and edit tasks in a form, transition and claim them from the inspector, open decision, question, attachment, and release drawers, filter the tree as you type, find context across every registered project with `Ctrl+F`, and cut planned milestones from the `RELEASES` drawer.
 
 ### 🛡️ 2. Immutable Decision Logs (ADRs)
 
@@ -44,7 +44,7 @@ Copy specs, schemas, and mockups into the central attachment store. Text specs a
 
 ### 📦 6. Passive Release Management & Context Portability
 
-Track development phases and tag tasks against releases (`v1.0.0-beta`) alongside `git_commit` hashes and `git_remote_url` references. Use `dyad export` and `dyad import` to bundle context snapshots into `.dyadpack` archives for seamless sharing.
+Declare milestones (`v1.0.0-beta`), assign tasks and questions to them, and record `git_commit`, `git_tag`, and `git_remote_url` values supplied by your own Git context. Cutting a release is guarded: open critical questions tagged to the milestone or anchored to its tasks stop the cut unless you explicitly force it. Use `dyad export` and `dyad import` to bundle context snapshots into `.dyadpack` archives for seamless sharing.
 
 ## 📂 Architecture & Storage
 
@@ -154,10 +154,24 @@ dyad decision supersede DEC-1 --by DEC-2
 # Park contextual questions and resolve them into ADRs
 dyad question add --question "Should tokens rotate?" --context "Security review" \
   --task TSK-1 --path-scope "src/auth/**" --priority high
+dyad question add --question "Ship with the auth gap?" --release REL-1 --priority critical
 dyad question list --status open
+dyad question list --release REL-1
 dyad question show Q-1
 dyad question resolve Q-1 --decision "Rotate refresh tokens" \
   --consequences "Requires token storage"
+
+# Declare, inspect, and cut release milestones
+dyad release declare --name "First release" --version v1.0.0-beta \
+  --git-commit "$(git rev-parse HEAD)" --git-tag v1.0.0-beta \
+  --git-remote "$(git remote get-url origin)"
+dyad release list
+dyad release show REL-1
+dyad task add "Ship the release" --release REL-1
+dyad release cut REL-1 --git-commit "$(git rev-parse HEAD)"
+
+# Force a cut while open critical questions remain, recording the override
+dyad release cut REL-1 --force
 
 ```
 
@@ -165,7 +179,9 @@ Path scopes are relative to the project root and may include globs. Acceptance c
 
 Decision content is immutable after creation. Lifecycle commands change only status and supersession links; a proposed decision can be accepted or rejected, and an accepted decision can be superseded by another accepted decision.
 
-Open questions can be anchored to a task, path scopes, or both. Resolving a question creates and accepts an ADR automatically, then links the question to that decision.
+Open questions can be anchored to a task, release, path scopes, or any combination. Resolving a question creates and accepts an ADR automatically, then links the question to that decision.
+
+Releases move from `planned` to `cut`. `release cut` refuses while an open critical question is tagged to the release or anchored to a task assigned to it; `--force` overrides the guardrail and records the forced cut. Git metadata is caller-supplied; Dyad never runs Git for it.
 
 Add `--json` to any task command for machine-readable output. Bulk commands return per-item results and allow partial success; delete processes IDs in input order.
 
@@ -211,6 +227,7 @@ The TUI needs a terminal of at least 60x12; below that it shows a "terminal too 
 | `s` | Choose an allowed status transition and an optional summary |
 | `c` | Claim the selected task as the configured self-reported identity |
 | `d` / `Q` | Toggle the decisions or questions drawer |
+| `R` | Toggle the `RELEASES` drawer; `Enter` cuts the selected planned release, arming a forced cut when critical questions block it |
 | `/` | Filter the current tree by task ID or title; `Enter` applies, `Esc` clears |
 | `Ctrl+F` | Open the cross-project `FIND` card: search tasks, ADRs, questions, and attachments across all registered projects |
 | `f` | Open the `ATTACHMENTS` drawer for the selected task |
@@ -227,6 +244,8 @@ The TUI needs a terminal of at least 60x12; below that it shows a "terminal too 
 The `FIND` card ranks FTS5 matches across every registered project. Results show the project, record family, ID, title, and the matched snippet; `Enter` opens a task in the current project, while results from other projects stay read-only. `/` remains the project-local tree filter, and `dyad search` exposes the same index to scripts and agents.
 
 The `ATTACHMENTS` drawer lists the selected task's files with their family, ID, filename, media type, size, caption, URI, and stored path. Uploads remain deliberate CLI/MCP actions (`dyad attachment add TSK-n PATH`), and an empty drawer prints that command for the selected task.
+
+The `RELEASES` drawer lists planned milestones first, with their version, work set, Git metadata, and critical-question blockers. `Enter` cuts a clean planned release immediately. When blockers remain, the first `Enter` arms a forced cut and the second records it; moving the selection disarms it. Release creation and metadata edits remain CLI/MCP actions.
 
 Pipe `dyad tui` through a non-terminal and it exits with an error instead of drawing a broken frame.
 
@@ -263,12 +282,12 @@ Navigate to **MCP Settings** and add a new stdio server:
 
 | MCP Tool | Description & Agent Protocol |
 | --- | --- |
-| `list_tasks` | Lists tasks in the resolved project, optionally filtered by status. |
+| `list_tasks` | Lists tasks in the resolved project, optionally filtered by status or release. |
 | `get_task_execution_bundle` | Returns a prompt-ready task bundle with metadata, context, claim data, parent, direct children, matching accepted ADRs, open questions, and attachments with their URIs. |
-| `create_task` | Creates an unassigned task with optional parent, path scopes, and acceptance criteria. |
+| `create_task` | Creates an unassigned task with optional parent, release, path scopes, and acceptance criteria. |
 | `create_tasks` | Creates multiple tasks with optional per-item context and returns one result per item. |
 | `claim_task` | Records self-reported claimant metadata for an `agent_id`. Duplicate claims are allowed and do not block updates. |
-| `update_task` | Updates title, description, parent, path scopes, or acceptance criteria without changing lifecycle status or claim data. |
+| `update_task` | Updates title, description, parent, release, path scopes, or acceptance criteria without changing lifecycle status or claim data. |
 | `update_tasks` | Applies per-item metadata and context updates and returns one result per item. |
 | `update_task_status` | Advances task status and records a summary. Partial delivery sets `completion_ratio` (0.1–0.9) and must link an accepted `partial_reason_decision_id`; terminal statuses clear partial tracking. Claim identity is not an authorization gate. |
 | `delete_task` | Deletes a leaf task. Tasks with children must be reparented or deleted first. |
@@ -278,21 +297,21 @@ Navigate to **MCP Settings** and add a new stdio server:
 | `get_decision` | Returns one decision record by ID. |
 | `update_decision_status` | Accepts or rejects a proposed decision. |
 | `supersede_decision` | Marks an accepted decision as superseded by another accepted decision. |
-| `raise_open_question` | Creates an open question anchored to a task or path scopes with priority and context. |
-| `list_questions` | Lists questions in the resolved project, optionally filtered by status. |
+| `raise_open_question` | Creates an open question anchored to a task, release, or path scopes with priority and context. |
+| `list_questions` | Lists questions in the resolved project, optionally filtered by status or release. |
 | `get_question` | Returns one question record by ID. |
 | `resolve_open_question` | Resolves a question into an accepted ADR and links both records. |
 | `search` | Searches tasks, decisions, questions, and attachments across all registered projects with FTS5; optional `kind`, `project_id`, and `limit`. |
 | `attach_file` | Copies a local file into the central attachment store, links it to a task, and indexes text content or the supplied caption. |
 | `list_attachments` | Lists attachments in the resolved project, optionally limited to one task. |
+| `declare_release` | Declares a planned release with `name`, `version_tag`, and passive `git_commit`, `git_tag`, and `git_remote_url` metadata. |
+| `list_releases` | Lists release milestones in the resolved project, optionally filtered by status. |
+| `get_release` | Returns one release with Git metadata and the open critical questions that block its cut. |
+| `cut_release` | Cuts a planned release. Open critical questions tagged to the release or its tasks reject the cut unless `force` is set. |
 
 Bulk tools allow partial success. Inspect each result's `error` field rather than relying on a single tool-level failure.
 
-### Planned tools
-
-| MCP Tool | Description & Agent Protocol |
-| --- | --- |
-| `declare_release` | Registers a milestone release with Git commit metadata. |
+Release assignment is available on `create_task`, `create_tasks`, and `update_task` (`release_id`, `clear_release`), and on `raise_open_question` (`release_id`). The TUI `RELEASES` drawer provides the same inspection and guarded cut; creation and metadata edits stay on the CLI or MCP.
 
 ## 📦 Context Portability (`export` / `import`)
 

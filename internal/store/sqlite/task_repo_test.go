@@ -570,3 +570,34 @@ func TestTaskRepositoryHasChildren(t *testing.T) {
 		t.Fatal("HasChildren(missing) = true, want false")
 	}
 }
+
+func TestTaskRepositoryReleaseAssociation(t *testing.T) {
+	db := openTestDB(t)
+	repo := NewTaskRepository(db.Gorm)
+	releaseID := core.ReleaseID(4)
+
+	created := createTestTask(t, repo, task.Task{
+		ProjectID: 1,
+		Title:     "Assigned",
+		ReleaseID: &releaseID,
+	})
+	if created.ReleaseID == nil || *created.ReleaseID != releaseID {
+		t.Fatalf("created ReleaseID = %v, want %v", created.ReleaseID, releaseID)
+	}
+
+	got, err := repo.Get(context.Background(), created.ID)
+	if err != nil {
+		t.Fatalf("Get() error = %v", err)
+	}
+	if got.ReleaseID == nil || *got.ReleaseID != releaseID {
+		t.Fatalf("Get() ReleaseID = %v, want %v", got.ReleaseID, releaseID)
+	}
+
+	cleared, err := repo.UpdateInfo(context.Background(), created.ID, task.InfoUpdate{ClearRelease: true}, testNow.Add(time.Minute))
+	if err != nil {
+		t.Fatalf("UpdateInfo(clear) error = %v", err)
+	}
+	if cleared.ReleaseID != nil {
+		t.Fatalf("cleared ReleaseID = %v, want nil", cleared.ReleaseID)
+	}
+}

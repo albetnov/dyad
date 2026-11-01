@@ -17,6 +17,7 @@ import (
 	"github.com/albetnov/dyad/internal/decision"
 	"github.com/albetnov/dyad/internal/project"
 	"github.com/albetnov/dyad/internal/question"
+	"github.com/albetnov/dyad/internal/release"
 	"github.com/albetnov/dyad/internal/search"
 	"github.com/albetnov/dyad/internal/store/sqlite"
 	"github.com/albetnov/dyad/internal/task"
@@ -53,8 +54,10 @@ func newTestServer(t *testing.T) (*Server, *task.Service) {
 	}
 
 	decisionService := decision.NewService(sqlite.NewDecisionRepository(db.Gorm), testClock())
-	service := task.NewService(sqlite.NewTaskRepository(db.Gorm), decisionService, testClock())
-	questionService := question.NewService(sqlite.NewQuestionRepository(db.Gorm), service, decisionService, testClock())
+	releaseRepo := sqlite.NewReleaseRepository(db.Gorm)
+	service := task.NewService(sqlite.NewTaskRepository(db.Gorm), decisionService, releaseRepo, testClock())
+	questionService := question.NewService(sqlite.NewQuestionRepository(db.Gorm), service, releaseRepo, decisionService, testClock())
+	releaseService := release.NewService(releaseRepo, questionService, testClock())
 	attachmentService := attachment.NewService(
 		sqlite.NewAttachmentRepository(db.Gorm),
 		service,
@@ -62,7 +65,7 @@ func newTestServer(t *testing.T) (*Server, *task.Service) {
 		filepath.Join(t.TempDir(), "attachments"),
 	)
 	searchService := search.NewService(sqlite.NewSearchRepository(db.Gorm))
-	return New(core.ProjectID(1), service, decisionService, questionService, attachmentService, searchService, nil), service
+	return New(core.ProjectID(1), service, decisionService, questionService, releaseService, attachmentService, searchService, nil), service
 }
 
 func connectTestClient(t *testing.T, server *Server) *mcpgo.ClientSession {
@@ -151,6 +154,7 @@ func TestServerListsTools(t *testing.T) {
 		"update_decision_status", "supersede_decision",
 		"raise_open_question", "list_questions", "get_question", "resolve_open_question",
 		"search", "attach_file", "list_attachments",
+		"declare_release", "list_releases", "get_release", "cut_release",
 	} {
 		if !names[name] {
 			t.Fatalf("tool %q not registered; got %+v", name, names)
@@ -1090,5 +1094,87 @@ func TestSearchAndAttachmentTools(t *testing.T) {
 	})
 	if len(tasksOnly.Results) != 1 || tasksOnly.Results[0].ID != created.ID.String() {
 		t.Fatalf("search tasks = %+v", tasksOnly)
+	}
+}
+
+func TestReleaseToolsGuardCriticalQuestions(t *testing.T) {
+	server, _ := newTestServer(t)
+	session := connectTestClient(t, server)
+
+	declared := callTool[releaseView](t, session, "declare_release", map[string]any{
+		"name":           "First release",
+		"version_tag":    "v1.0.0-beta",
+		"git_commit":     "abc123",
+		"git_tag":        "v1.0.0-beta",
+		"git_remote_url": "https://example.com/team/repo.git",
+	})
+	if declared.Status != "planned" || declared.ID == "" {
+		t.Fatalf("declared = %+v", declared)
+	}
+	if declared.GitCommit != "abc123" || declared.GitTag != "v1.0.0-beta" {
+		t.Fatalf("declared Git metadata = %+v", declared)
+	}
+
+	task := callTool[taskView](t, session, "create_task", map[string]any{
+		"title":      "Ship release",
+		"release_id": declared.ID,
+	})
+	if task.ReleaseID != declared.ID {
+		t.Fatalf("task release_id = %q, want %q", task.ReleaseID, declared.ID)
+	}
+
+	question := callTool[questionView](t, session, "raise_open_question", map[string]any{
+		"question":   "Ship with the known auth gap?",
+		"release_id": declared.ID,
+		"priority":   "critical",
+	})
+	if question.ReleaseID != declared.ID {
+		t.Fatalf("question release_id = %q, want %q", question.ReleaseID, declared.ID)
+	}
+
+	shown := callTool[releaseView](t, session, "get_release", map[string]any{"release_id": declared.ID})
+	if len(shown.Blockers) != 1 || shown.Blockers[0].QuestionID != question.ID {
+		t.Fatalf("blockers = %+v, want question %s", shown.Blockers, question.ID)
+	}
+
+	result, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
+		Name:      "cut_release",
+		Arguments: map[string]any{"release_id": declared.ID},
+	})
+	if err != nil {
+		t.Fatalf("CallTool(cut_release) protocol error = %v", err)
+	}
+	if !result.IsError || !strings.Contains(toolText(t, result), "conflict") {
+		t.Fatalf("cut_release error = %q, want conflict", toolText(t, result))
+	}
+
+	cut := callTool[releaseView](t, session, "cut_release", map[string]any{
+		"release_id": declared.ID,
+		"force":      true,
+		"git_commit": "new-sha",
+	})
+	if cut.Status != "cut" || !cut.Forced {
+		t.Fatalf("cut = %+v", cut)
+	}
+	if cut.GitCommit != "new-sha" || cut.CutAt == "" {
+		t.Fatalf("cut Git metadata = %+v", cut)
+	}
+	if len(cut.Blockers) != 1 || cut.Blockers[0].QuestionID != question.ID {
+		t.Fatalf("cut blockers = %+v", cut.Blockers)
+	}
+
+	listed := callTool[listReleasesOutput](t, session, "list_releases", map[string]any{"status": "cut"})
+	if len(listed.Releases) != 1 || listed.Releases[0].ID != declared.ID {
+		t.Fatalf("list_releases = %+v", listed.Releases)
+	}
+
+	tasks := callTool[listTasksOutput](t, session, "list_tasks", map[string]any{"release_id": declared.ID})
+	if len(tasks.Tasks) != 1 || tasks.Tasks[0].ID != task.ID {
+		t.Fatalf("list_tasks release filter = %+v", tasks.Tasks)
+	}
+
+	questions := callTool[listQuestionsOutput](t, session, "list_questions", map[string]any{"release_id": declared.ID})
+	if len(questions.Questions) != 1 || questions.Questions[0].ID != question.ID {
+		t.Fatalf("list_questions release filter = %+v", questions.Questions)
 	}
 }

@@ -5,20 +5,20 @@
 ║ │ [2munclaimed[m                │ ║ │ [2mCLAIM   [m  agent-a · omp · deepseek-v4.1-... │
 ║ ╰──────────────────────────╯ ║ │           [2m[SELF-REPORTED][m                   │
 ║                              ║ │ [2mWINDOW  [m  claimed 42m ago · moved 6m ago    │
-║ [1;7m╭─ [m[1;7mTSK-2[m[1;7m ─── [m[1;7;2mSELF-REPORTED[m[1;7m ╮[m ║ │                                             │
-║[1;7m▌[m[1;7m│[m[1;7m [m[1;7;2m▾[m[1;7m·[m[1;7m OAuth...[m[1;7m IN PROGRESS [m[1;7m [m[1;7m│[m ║ │ [2m───────────────────────────────────────────[m │
-║ [1;7m│[m[1;7m [m[1;7;2magent-a · omp · deeps...[m[1;7m[m[1;7m [m[1;7m│[m ║ │                                             │
-║ [1;7m╰──────────────────────────╯[m ║ │ [2mPATH SCOPES[m                                 │
-║                              ║ │   src/auth/**                               │
-║   ╭─ [1mTSK-3[m ─ [2mSELF-REPORTED[m ╮ ║ │   tests/auth_test.go                        │
-║   │ [2m [m? Route wi...[1;7m REVIEW [m │ ║ │                                             │
-║   │ [2munknown[m                │ ║ │ [2mACCEPTANCE CRITERIA[m                         │
-║   ╰────────────────────────╯ ║ │   [x] Unit tests pass                       │
-║                              ║ │   [ ] Integration test passes               │
-║   ╭─ [1mTSK-4[m ─ [2mSELF-REPORTED[m ╮ ║ │                                             │
-║   │ [2m [m! FTS search[1;7m BLOCKED [m │ ║ │ [2mDECISIONS[m                                   │
-║   │ [2munknown[m                │ ║ │   DEC-1  Use WAL mode                       │
-║   ╰────────────────────────╯ ║ │   DEC-3  Defer refresh token rotation       │
-║                              ║ │                                             │
+║ [1;7m╭─ [m[1;7mTSK-2[m[1;7m ─── [m[1;7;2mSELF-REPORTED[m[1;7m ╮[m ║ │ [2mRELEASE [m  REL-1                             │
+║[1;7m▌[m[1;7m│[m[1;7m [m[1;7;2m▾[m[1;7m·[m[1;7m OAuth...[m[1;7m IN PROGRESS [m[1;7m [m[1;7m│[m ║ │                                             │
+║ [1;7m│[m[1;7m [m[1;7;2magent-a · omp · deeps...[m[1;7m[m[1;7m [m[1;7m│[m ║ │ [2m───────────────────────────────────────────[m │
+║ [1;7m╰──────────────────────────╯[m ║ │                                             │
+║                              ║ │ [2mPATH SCOPES[m                                 │
+║   ╭─ [1mTSK-3[m ─ [2mSELF-REPORTED[m ╮ ║ │   src/auth/**                               │
+║   │ [2m [m? Route wi...[1;7m REVIEW [m │ ║ │   tests/auth_test.go                        │
+║   │ [2munknown[m                │ ║ │                                             │
+║   ╰────────────────────────╯ ║ │ [2mACCEPTANCE CRITERIA[m                         │
+║                              ║ │   [x] Unit tests pass                       │
+║   ╭─ [1mTSK-4[m ─ [2mSELF-REPORTED[m ╮ ║ │   [ ] Integration test passes               │
+║   │ [2m [m! FTS search[1;7m BLOCKED [m │ ║ │                                             │
+║   │ [2munknown[m                │ ║ │ [2mDECISIONS[m                                   │
+║   ╰────────────────────────╯ ║ │   DEC-1  Use WAL mode                       │
+║                              ║ │   DEC-3  Defer refresh token rotation       │
 ╚══════════════════════════════╝ ╰─────────────────────────────────────────────╯
  [1mq[m [2mquit[m  [1mtab[m [2mpane[m  [1ma[m [2mnew[m  [1me[m [2medit[m  [1ms[m [2mstatus[m  [1mc[m [2mclaim[m  [1mf[m [2mfiles[m  [1mctrl+f[m [2mfind[m       

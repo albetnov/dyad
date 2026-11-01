@@ -34,6 +34,7 @@ type taskRow struct {
 
 	CompletionRatio         *float64
 	PartialReasonDecisionID *int64
+	ReleaseID               *int64 `gorm:"index:idx_tasks_release_id"`
 }
 
 func (taskRow) TableName() string {

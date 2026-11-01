@@ -21,6 +21,7 @@ import (
 	dyadmcp "github.com/albetnov/dyad/internal/mcp"
 	"github.com/albetnov/dyad/internal/project"
 	"github.com/albetnov/dyad/internal/question"
+	"github.com/albetnov/dyad/internal/release"
 	"github.com/albetnov/dyad/internal/search"
 	"github.com/albetnov/dyad/internal/store/sqlite"
 	"github.com/albetnov/dyad/internal/task"
@@ -87,6 +88,13 @@ func (a *App) Run(ctx context.Context, args []string) error {
 			List:    a.listQuestions,
 			Get:     a.getQuestion,
 			Resolve: a.resolveQuestion,
+		},
+		Releases: cli.ReleaseDeps{
+			Declare:  a.declareRelease,
+			List:     a.listReleases,
+			Get:      a.getRelease,
+			Blockers: a.releaseBlockers,
+			Cut:      a.cutRelease,
 		},
 		Attachments: cli.AttachmentDeps{
 			Add:  a.attachFile,
@@ -324,6 +332,68 @@ func (a *App) resolveQuestion(ctx context.Context, input question.ResolveInput) 
 	return a.questionService(db).Resolve(ctx, input)
 }
 
+func (a *App) declareRelease(ctx context.Context, input release.DeclareInput) (release.Release, error) {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return release.Release{}, err
+	}
+	defer db.Close()
+
+	currentProject, err := a.resolveProject(ctx, db)
+	if err != nil {
+		return release.Release{}, err
+	}
+	input.ProjectID = currentProject.ID
+
+	return a.releaseService(db).Declare(ctx, input)
+}
+
+func (a *App) listReleases(ctx context.Context, input release.ListInput) ([]release.Release, error) {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+
+	currentProject, err := a.resolveProject(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	input.ProjectID = currentProject.ID
+
+	return a.releaseService(db).List(ctx, input)
+}
+
+func (a *App) getRelease(ctx context.Context, id core.ReleaseID) (release.Release, error) {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return release.Release{}, err
+	}
+	defer db.Close()
+
+	return a.releaseService(db).Get(ctx, id)
+}
+
+func (a *App) releaseBlockers(ctx context.Context, id core.ReleaseID) ([]release.Blocker, error) {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+
+	return a.releaseService(db).Blockers(ctx, id)
+}
+
+func (a *App) cutRelease(ctx context.Context, input release.CutInput) (release.Release, error) {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return release.Release{}, err
+	}
+	defer db.Close()
+
+	return a.releaseService(db).Cut(ctx, input)
+}
+
 func (a *App) attachFile(ctx context.Context, input attachment.AddInput) (attachment.Attachment, error) {
 	db, err := a.openDB(ctx)
 	if err != nil {
@@ -377,7 +447,7 @@ func (a *App) searchRecords(ctx context.Context, input search.Input) ([]search.R
 }
 
 func (a *App) taskService(db *sqlite.DB) *task.Service {
-	return task.NewService(sqlite.NewTaskRepository(db.Gorm), a.decisionService(db), a.clock)
+	return task.NewService(sqlite.NewTaskRepository(db.Gorm), a.decisionService(db), a.releaseRepo(db), a.clock)
 }
 
 func (a *App) decisionService(db *sqlite.DB) *decision.Service {
@@ -385,7 +455,21 @@ func (a *App) decisionService(db *sqlite.DB) *decision.Service {
 }
 
 func (a *App) questionService(db *sqlite.DB) *question.Service {
-	return question.NewService(sqlite.NewQuestionRepository(db.Gorm), a.taskService(db), a.decisionService(db), a.clock)
+	return question.NewService(
+		sqlite.NewQuestionRepository(db.Gorm),
+		a.taskService(db),
+		a.releaseRepo(db),
+		a.decisionService(db),
+		a.clock,
+	)
+}
+
+func (a *App) releaseRepo(db *sqlite.DB) *sqlite.ReleaseRepository {
+	return sqlite.NewReleaseRepository(db.Gorm)
+}
+
+func (a *App) releaseService(db *sqlite.DB) *release.Service {
+	return release.NewService(a.releaseRepo(db), a.questionService(db), a.clock)
 }
 
 func (a *App) attachmentService(db *sqlite.DB) *attachment.Service {
@@ -448,6 +532,7 @@ func (a *App) runMCPTransport(ctx context.Context, transport mcpgo.Transport) er
 		taskService,
 		decisionService,
 		questionService,
+		a.releaseService(db),
 		a.attachmentService(db),
 		a.searchService(db),
 		logger,
@@ -477,6 +562,7 @@ func (a *App) runTUI(ctx context.Context) error {
 		tasks:       a.taskService(db),
 		decisions:   a.decisionService(db),
 		questions:   a.questionService(db),
+		releases:    a.releaseService(db),
 		attachments: a.attachmentService(db),
 		searching:   a.searchService(db),
 	}
@@ -516,6 +602,7 @@ type tuiLoader struct {
 	tasks       *task.Service
 	decisions   *decision.Service
 	questions   *question.Service
+	releases    *release.Service
 	attachments *attachment.Service
 	searching   *search.Service
 }
@@ -542,6 +629,16 @@ func (l tuiLoader) Decisions(ctx context.Context) ([]decision.Decision, error) {
 // Questions lists every question in the current project for its drawer.
 func (l tuiLoader) Questions(ctx context.Context) ([]question.Question, error) {
 	return l.questions.List(ctx, question.ListInput{ProjectID: l.current.ID})
+}
+
+// Releases lists every release with the blockers that affect its cut.
+func (l tuiLoader) Releases(ctx context.Context) ([]release.Detail, error) {
+	return l.releases.Details(ctx, l.current.ID)
+}
+
+// CutRelease applies the drawer's cut or forced cut.
+func (l tuiLoader) CutRelease(ctx context.Context, input release.CutInput) (release.Release, error) {
+	return l.releases.Cut(ctx, input)
 }
 
 // Search runs the cross-project full-text query behind the finder.

@@ -14,6 +14,7 @@ import (
 	"github.com/albetnov/dyad/internal/decision"
 	"github.com/albetnov/dyad/internal/project"
 	"github.com/albetnov/dyad/internal/question"
+	"github.com/albetnov/dyad/internal/release"
 	"github.com/albetnov/dyad/internal/search"
 	"github.com/albetnov/dyad/internal/task"
 )
@@ -37,6 +38,7 @@ type taskOutput struct {
 	Description             string                      `json:"description,omitempty"`
 	PathScopes              []string                    `json:"path_scopes"`
 	AcceptanceCriteria      []acceptanceCriterionOutput `json:"acceptance_criteria"`
+	ReleaseID               string                      `json:"release_id,omitempty"`
 	Status                  string                      `json:"status"`
 	ClaimedBy               string                      `json:"claimed_by,omitempty"`
 	ClaimedByHarness        string                      `json:"claimed_by_harness,omitempty"`
@@ -72,6 +74,7 @@ type questionOutput struct {
 	ID                   string   `json:"id"`
 	ProjectID            string   `json:"project_id"`
 	TaskID               string   `json:"task_id,omitempty"`
+	ReleaseID            string   `json:"release_id,omitempty"`
 	PathScopes           []string `json:"path_scopes"`
 	Question             string   `json:"question"`
 	Context              string   `json:"context,omitempty"`
@@ -91,6 +94,28 @@ type questionResolutionOutput struct {
 type deleteTaskOutput struct {
 	ID      string `json:"id"`
 	Deleted bool   `json:"deleted"`
+}
+
+type releaseBlockerOutput struct {
+	QuestionID string `json:"question_id"`
+	TaskID     string `json:"task_id,omitempty"`
+	Question   string `json:"question"`
+}
+
+type releaseOutput struct {
+	ID           string                 `json:"id"`
+	ProjectID    string                 `json:"project_id"`
+	Name         string                 `json:"name"`
+	VersionTag   string                 `json:"version_tag"`
+	Status       string                 `json:"status"`
+	GitCommit    string                 `json:"git_commit,omitempty"`
+	GitTag       string                 `json:"git_tag,omitempty"`
+	GitRemoteURL string                 `json:"git_remote_url,omitempty"`
+	Forced       bool                   `json:"forced,omitempty"`
+	CutAt        string                 `json:"cut_at,omitempty"`
+	Blockers     []releaseBlockerOutput `json:"blockers,omitempty"`
+	CreatedAt    string                 `json:"created_at"`
+	UpdatedAt    string                 `json:"updated_at"`
 }
 
 type bulkTaskOutput struct {
@@ -132,6 +157,108 @@ func writeProject(w io.Writer, p project.Project, asJSON bool) error {
 
 	_, err := fmt.Fprintf(w, "Registered %s (%s) at %s\n", p.Name, p.ID, p.RootPath)
 	return err
+}
+
+func writeRelease(w io.Writer, item release.Release, blockers []release.Blocker, asJSON bool) error {
+	if asJSON {
+		return writeJSON(w, releaseToOutput(item, blockers))
+	}
+
+	if _, err := fmt.Fprintf(w, "%s  %s  %s  %s\n", item.ID, item.Status, item.VersionTag, item.Name); err != nil {
+		return err
+	}
+	if item.GitCommit != "" {
+		if _, err := fmt.Fprintf(w, "Git commit: %s\n", item.GitCommit); err != nil {
+			return err
+		}
+	}
+	if item.GitTag != "" {
+		if _, err := fmt.Fprintf(w, "Git tag: %s\n", item.GitTag); err != nil {
+			return err
+		}
+	}
+	if item.GitRemoteURL != "" {
+		if _, err := fmt.Fprintf(w, "Git remote: %s\n", item.GitRemoteURL); err != nil {
+			return err
+		}
+	}
+	if item.Forced {
+		if _, err := fmt.Fprintln(w, "Forced: yes, cut overrode open critical questions"); err != nil {
+			return err
+		}
+	}
+	if item.CutAt != nil {
+		if _, err := fmt.Fprintf(w, "Cut: %s\n", item.CutAt.UTC().Format(time.RFC3339Nano)); err != nil {
+			return err
+		}
+	}
+	if len(blockers) > 0 {
+		if _, err := fmt.Fprintf(w, "Blocked by %d open critical question(s):\n", len(blockers)); err != nil {
+			return err
+		}
+		for _, blocker := range blockers {
+			if _, err := fmt.Fprintf(w, "- %s %s\n", blocker.QuestionID, blocker.Question); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func writeReleases(w io.Writer, releases []release.Release, asJSON bool) error {
+	if asJSON {
+		outputs := make([]releaseOutput, 0, len(releases))
+		for _, item := range releases {
+			outputs = append(outputs, releaseToOutput(item, nil))
+		}
+		return writeJSON(w, outputs)
+	}
+
+	if len(releases) == 0 {
+		_, err := fmt.Fprintln(w, "No releases.")
+		return err
+	}
+
+	writer := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	if _, err := fmt.Fprintln(writer, "ID\tSTATUS\tVERSION\tNAME"); err != nil {
+		return err
+	}
+	for _, item := range releases {
+		if _, err := fmt.Fprintf(writer, "%s\t%s\t%s\t%s\n", item.ID, item.Status, item.VersionTag, item.Name); err != nil {
+			return err
+		}
+	}
+	return writer.Flush()
+}
+
+func releaseToOutput(item release.Release, blockers []release.Blocker) releaseOutput {
+	output := releaseOutput{
+		ID:           item.ID.String(),
+		ProjectID:    item.ProjectID.String(),
+		Name:         item.Name,
+		VersionTag:   item.VersionTag,
+		Status:       item.Status.String(),
+		GitCommit:    item.GitCommit,
+		GitTag:       item.GitTag,
+		GitRemoteURL: item.GitRemoteURL,
+		Forced:       item.Forced,
+		CreatedAt:    item.CreatedAt.UTC().Format(time.RFC3339Nano),
+		UpdatedAt:    item.UpdatedAt.UTC().Format(time.RFC3339Nano),
+	}
+	if item.CutAt != nil {
+		output.CutAt = item.CutAt.UTC().Format(time.RFC3339Nano)
+	}
+	for _, blocker := range blockers {
+		converted := releaseBlockerOutput{
+			QuestionID: blocker.QuestionID.String(),
+			Question:   blocker.Question,
+		}
+		if blocker.TaskID != nil {
+			converted.TaskID = blocker.TaskID.String()
+		}
+		output.Blockers = append(output.Blockers, converted)
+	}
+	return output
 }
 
 func writeTask(w io.Writer, t task.Task, asJSON bool) error {
@@ -310,6 +437,11 @@ func writeQuestion(w io.Writer, q question.Question, asJSON bool) error {
 			return err
 		}
 	}
+	if q.ReleaseID != nil {
+		if _, err := fmt.Fprintf(w, "Release: %s\n", q.ReleaseID); err != nil {
+			return err
+		}
+	}
 	if q.Context != "" {
 		if _, err := fmt.Fprintf(w, "Context: %s\n", q.Context); err != nil {
 			return err
@@ -346,7 +478,7 @@ func writeQuestions(w io.Writer, questions []question.Question, asJSON bool) err
 	}
 
 	writer := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	if _, err := fmt.Fprintln(writer, "ID\tSTATUS\tPRIORITY\tTASK\tQUESTION"); err != nil {
+	if _, err := fmt.Fprintln(writer, "ID\tSTATUS\tPRIORITY\tTASK\tRELEASE\tQUESTION"); err != nil {
 		return err
 	}
 	for _, q := range questions {
@@ -354,7 +486,11 @@ func writeQuestions(w io.Writer, questions []question.Question, asJSON bool) err
 		if q.TaskID != nil {
 			taskID = q.TaskID.String()
 		}
-		if _, err := fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\n", q.ID, q.Status, q.Priority, taskID, q.Question); err != nil {
+		releaseID := "-"
+		if q.ReleaseID != nil {
+			releaseID = q.ReleaseID.String()
+		}
+		if _, err := fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\t%s\n", q.ID, q.Status, q.Priority, taskID, releaseID, q.Question); err != nil {
 			return err
 		}
 	}
@@ -387,6 +523,9 @@ func questionToOutput(q question.Question) questionOutput {
 	}
 	if q.TaskID != nil {
 		output.TaskID = q.TaskID.String()
+	}
+	if q.ReleaseID != nil {
+		output.ReleaseID = q.ReleaseID.String()
 	}
 	if q.ResolutionDecisionID != nil {
 		output.ResolutionDecisionID = q.ResolutionDecisionID.String()
@@ -527,6 +666,9 @@ func taskToOutput(t task.Task) taskOutput {
 	}
 	if t.ParentID != nil {
 		output.ParentID = t.ParentID.String()
+	}
+	if t.ReleaseID != nil {
+		output.ReleaseID = t.ReleaseID.String()
 	}
 	if t.ClaimedBy != nil {
 		output.ClaimedBy = *t.ClaimedBy

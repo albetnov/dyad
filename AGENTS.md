@@ -67,8 +67,9 @@ internal/
   project/       # feature: model, service, repository port
   task/          # feature: model, status machine, service, repository port
   decision/      # feature: ADR model, lifecycle, service, repository port
-  question/      # feature: open question model, resolution, service, repository port
-  attachment/    # feature: central file storage, metadata, and text indexing
+  question/       # feature: open question model, resolution, service, repository port
+  release/        # feature: release milestones, guarded cut, passive Git metadata
+  attachment/     # feature: central file storage, metadata, and text indexing
   search/        # feature: FTS cross-project queries
   store/
     sqlite/      # adapter: GORM row models, AutoMigrate, repository implementations
@@ -80,7 +81,6 @@ internal/
 Future features follow the same shape:
 
 ```text
-internal/release/      # milestones and release metadata (upcoming)
 internal/export/       # snapshot export and import (upcoming)
 ```
 
@@ -106,10 +106,12 @@ cmd/dyad
          ├── internal/mcp
          ├── internal/tui
          ├── internal/project ──> internal/core
-         ├── internal/task ─────> internal/core
+         ├── internal/task ─────> internal/core, internal/release
+         ├── internal/question ──> internal/task, internal/release, internal/core
+         ├── internal/release ──> internal/core
          ├── internal/attachment ──> internal/task, internal/core
          ├── internal/search ───> internal/core
-         └── internal/store/sqlite ──> internal/project, internal/task, internal/decision, internal/question, internal/attachment, internal/search, internal/core
+         └── internal/store/sqlite ──> internal/project, internal/task, internal/decision, internal/question, internal/release, internal/attachment, internal/search, internal/core
 ```
 
 - `internal/core` imports only the standard library.
@@ -182,7 +184,7 @@ own subpackage:
 - `tree/` — task rows, selection, collapse, search filter, idle rail;
 - `inspector/` — selected record detail and eased scrolling;
 - `editor/` — task forms and the parent/scope pickers;
-- `drawer/` — decision, question, and attachment drawers;
+- `drawer/` — decision, question, attachment, and release drawers;
 - `finder/` — cross-project FIND card, query, ranked results, and match detail;
 - `keys/`, `theme/`, `render/` — shared bindings, tokens, rendering.
 

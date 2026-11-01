@@ -7,8 +7,11 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/albetnov/dyad/internal/attachment"
+	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/decision"
 	"github.com/albetnov/dyad/internal/question"
+	"github.com/albetnov/dyad/internal/release"
+	"github.com/albetnov/dyad/internal/task"
 	"github.com/albetnov/dyad/internal/tui/render"
 )
 
@@ -70,6 +73,8 @@ func (m *Model) Title() string {
 		return "QUESTIONS"
 	case KindAttachments:
 		return "ATTACHMENTS"
+	case KindReleases:
+		return "RELEASES"
 	default:
 		return "RECORD"
 	}
@@ -152,6 +157,25 @@ func (m *Model) listLines(width int) []string {
 			lines = append(lines, m.row(width, i == m.index, spans...))
 		}
 		return lines
+	case KindReleases:
+		lines := make([]string, 0, len(m.releases))
+		idWidth := render.ReleaseIDWidth(m.releases)
+		for i, item := range m.releases {
+			r := item.Release
+			spans := []render.Span{
+				{Text: fmt.Sprintf("%-*s  ", idWidth, r.ID.String()), Style: m.styles.Muted},
+				render.ReleaseChip(m.styles, r.Status),
+				{Text: "  " + r.VersionTag + "  " + r.Name},
+			}
+			if r.Status == release.StatusPlanned && len(item.Blockers) > 0 {
+				spans = append(spans, render.Chip("BLOCKED", m.styles.ChipHeld))
+			}
+			if r.Forced {
+				spans = append(spans, render.Chip("FORCED", m.styles.ChipAccent))
+			}
+			lines = append(lines, m.row(width, i == m.index, spans...))
+		}
+		return lines
 	default:
 		return nil
 	}
@@ -159,6 +183,16 @@ func (m *Model) listLines(width int) []string {
 
 // emptyLines teaches the surface when a list holds nothing yet.
 func (m *Model) emptyLines() []string {
+	if m.kind == KindReleases {
+		lines := []string{
+			m.styles.Ink.Render("No releases declared."),
+			"",
+		}
+		for _, line := range render.Wrap("dyad release declare --name NAME --version TAG", m.width) {
+			lines = append(lines, m.styles.Muted.Render(line))
+		}
+		return lines
+	}
 	if m.kind != KindAttachments {
 		return []string{m.styles.Muted.Render("No records yet.")}
 	}
@@ -208,6 +242,11 @@ func (m *Model) detailLines(width int) []string {
 			return nil
 		}
 		return m.attachmentDetail(m.attachments[m.index], width)
+	case KindReleases:
+		if m.index < 0 || m.index >= len(m.releases) {
+			return nil
+		}
+		return m.releaseDetail(m.releases[m.index], width)
 	default:
 		return nil
 	}
@@ -244,6 +283,89 @@ func (m *Model) attachmentDetail(a attachment.Attachment, width int) []string {
 	lines = append(lines, m.detailText("URI", a.URI(), width)...)
 	lines = append(lines, m.detailText("PATH", a.Path, width)...)
 	return lines
+}
+
+func (m *Model) releaseDetail(item release.Detail, width int) []string {
+	r := item.Release
+	lines := []string{m.styles.Ink.Render(r.ID.String() + "  " + r.Name), ""}
+	lines = append(lines, m.detailStampValue("STATUS", render.ReleaseChip(m.styles, r.Status), r.VersionTag))
+	if r.Forced {
+		lines = append(lines, m.detailStamp("OVERRIDE", render.Chip("FORCED", m.styles.ChipAccent)))
+	}
+
+	switch {
+	case r.Status == release.StatusCut:
+		lines = append(lines, m.styles.Muted.Render("Cut recorded."))
+	case len(item.Blockers) > 0 && m.armed:
+		lines = append(lines, m.styles.Held.Render("Forced cut armed. Enter again to cut."))
+	case len(item.Blockers) > 0:
+		lines = append(lines, m.styles.Held.Render("Blocked. Enter arms a forced cut."))
+	default:
+		lines = append(lines, m.styles.Accent.Render("Ready. Enter cuts."))
+	}
+
+	if len(item.Blockers) > 0 {
+		lines = append(lines, m.styles.Muted.Render("BLOCKERS"))
+		for _, blocker := range item.Blockers {
+			for i, line := range render.Wrap(blocker.QuestionID.String()+"  "+blocker.Question, max(1, width-2)) {
+				if i == 0 {
+					lines = append(lines, "  "+m.styles.Held.Render(line))
+					continue
+				}
+				lines = append(lines, "  "+line)
+			}
+		}
+	} else if r.Status == release.StatusPlanned {
+		lines = append(lines, m.detailText("BLOCKERS", "none", width)...)
+	}
+
+	tasks := m.releaseTasks(r.ID)
+	if len(tasks) > 0 {
+		lines = append(lines, m.styles.Muted.Render("TASKS"))
+		idWidth := 0
+		for _, t := range tasks {
+			idWidth = max(idWidth, len(t.ID.String()))
+		}
+		for _, t := range tasks {
+			lines = append(lines, fmt.Sprintf("  %-*s  %s  %s",
+				idWidth, t.ID.String(), t.Title, m.styles.Muted.Render(t.Status.String())))
+		}
+	} else {
+		lines = append(lines, m.detailText("TASKS", "none", width)...)
+	}
+
+	lines = append(lines, m.detailText("COMMIT", r.GitCommit, width)...)
+	lines = append(lines, m.detailText("TAG", r.GitTag, width)...)
+	lines = append(lines, m.detailText("REMOTE", r.GitRemoteURL, width)...)
+	if r.CutAt != nil {
+		lines = append(lines, m.detailText("CUT", r.CutAt.UTC().Format("2006-01-02 15:04"), width)...)
+	}
+	return lines
+}
+
+// releaseTasks returns the tasks assigned to a release, ordered by task ID.
+func (m *Model) releaseTasks(id core.ReleaseID) []task.Task {
+	tasks := make([]task.Task, 0)
+	for _, t := range m.tasks {
+		if t.ReleaseID != nil && *t.ReleaseID == id {
+			tasks = append(tasks, t)
+		}
+	}
+	return tasks
+}
+
+// detailStamp renders a labelled chip in the detail half.
+func (m *Model) detailStamp(label string, chip render.Span) string {
+	return m.styles.Muted.Render(fmt.Sprintf("%-*s", render.LabelWidth, label)) + "  " + chip.Render()
+}
+
+// detailStampValue renders a labelled chip followed by a muted value.
+func (m *Model) detailStampValue(label string, chip render.Span, value string) string {
+	line := m.detailStamp(label, chip)
+	if strings.TrimSpace(value) == "" {
+		return line
+	}
+	return line + "  " + m.styles.Muted.Render(value)
 }
 
 // detailText wraps a labelled value into the drawer's label column.

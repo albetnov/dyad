@@ -23,6 +23,9 @@ func (b ExecutionBundle) Markdown() string {
 	if b.Parent != nil {
 		fmt.Fprintf(&builder, "- Parent: %s — %s (%s)\n", b.Parent.ID, b.Parent.Title, b.Parent.Status)
 	}
+	if b.Task.ReleaseID != nil {
+		fmt.Fprintf(&builder, "- Release: %s\n", b.Task.ReleaseID)
+	}
 	if claim := claimSummary(b.Task); claim != "" {
 		fmt.Fprintf(&builder, "- Claimed by: %s\n", claim)
 	}

@@ -119,6 +119,49 @@ func prepareDecisions(t *testing.T, m Model) Model {
 	return m
 }
 
+// prepareReleases opens the releases drawer on its first planned milestone.
+func prepareReleases(t *testing.T, m Model) Model {
+	t.Helper()
+	m, cmd := send(t, m, keyPress('R'))
+	if cmd == nil {
+		t.Fatal("release drawer did not load records")
+	}
+	m, _ = send(t, m, runCmd(t, cmd))
+	return m
+}
+
+// prepareBlockedRelease selects the planned release with a critical blocker.
+func prepareBlockedRelease(t *testing.T, m Model) Model {
+	t.Helper()
+	m = prepareReleases(t, m)
+	m, _ = send(t, m, keyPress('j'))
+	return m
+}
+
+// prepareArmedRelease arms the forced cut on the blocked release.
+func prepareArmedRelease(t *testing.T, m Model) Model {
+	t.Helper()
+	m = prepareBlockedRelease(t, m)
+	m, _ = send(t, m, specialKey(tea.KeyEnter))
+	return m
+}
+
+// prepareCutRelease cuts the clean planned release and reloads the drawer.
+func prepareCutRelease(t *testing.T, m Model) Model {
+	t.Helper()
+	m = prepareReleases(t, m)
+	m, cmd := send(t, m, specialKey(tea.KeyEnter))
+	if cmd == nil {
+		t.Fatal("release cut returned no command")
+	}
+	m, cmd = send(t, m, runCmd(t, cmd))
+	if cmd == nil {
+		t.Fatal("release cut did not request a records reload")
+	}
+	m, _ = send(t, m, runCmd(t, cmd))
+	return m
+}
+
 func frameCases() []frameCase {
 	return []frameCase{
 		{name: "wide_120x30", width: 120, height: 30},
@@ -229,6 +272,13 @@ func frameCases() []frameCase {
 			},
 		},
 		{name: "drawer_decisions_120x30", width: 120, height: 30, prepare: prepareDecisions},
+		{name: "releases_120x30", width: 120, height: 30, prepare: prepareReleases},
+		{name: "releases_80x24", width: 80, height: 24, prepare: prepareReleases},
+		{name: "releases_60x12", width: 60, height: 12, prepare: prepareReleases},
+		{name: "releases_blocked_80x24", width: 80, height: 24, prepare: prepareBlockedRelease},
+		{name: "releases_armed_80x24", width: 80, height: 24, prepare: prepareArmedRelease},
+		{name: "releases_cut_80x24", width: 80, height: 24, prepare: prepareCutRelease},
+		{name: "color_releases_80x24", width: 80, height: 24, color: true, prepare: prepareReleases},
 		{name: "finder_120x30", width: 120, height: 30, prepare: prepareFinder},
 		{name: "finder_empty_80x24", width: 80, height: 24, prepare: prepareFinderEmpty},
 		{name: "finder_no_matches_80x24", width: 80, height: 24, prepare: prepareFinderNoMatches},
