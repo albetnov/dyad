@@ -12,15 +12,14 @@ import (
 )
 
 const (
-	// tileRows is the height of one task tile: top edge, title, claim, bottom
-	// edge. tileGap separates consecutive tiles, and yields when it would cost
-	// a whole tile. maxTileInset caps how far a nested tile steps in, and
-	// minTileWidth stops the frame before the ID and claim mark lose their
-	// room.
-	tileRows     = 4
-	tileGap      = 1
-	maxTileInset = 8
-	minTileWidth = 24
+	// tileCompactRows is a tile without the folio row: top edge, title, claim,
+	// bottom edge. tileFolioRows adds the folio row with the record's fields.
+	// maxTileInset caps how far a nested tile steps in, and minTileWidth stops
+	// the frame before the ID and claim mark lose their room.
+	tileCompactRows = 4
+	tileFolioRows   = 5
+	maxTileInset    = 8
+	minTileWidth    = 24
 
 	// railFloor is the shortest delay the idle meter normalises against.
 	railFloor = 15 * time.Minute
@@ -51,6 +50,15 @@ type Model struct {
 	tasks     []task.Task
 	rows      []Row
 	collapsed map[core.TaskID]bool
+	expanded  map[core.TaskID]bool
+
+	filter      filterSet
+	filtering   bool
+	facetMode   facet
+	facetOpen   bool
+	facetCursor int
+	matched     int
+	self        string
 
 	selected int
 	offset   int
@@ -73,6 +81,7 @@ func New(styles theme.Styles, binds keys.Map, now func() time.Time) Model {
 		keys:      binds,
 		now:       now,
 		collapsed: make(map[core.TaskID]bool),
+		expanded:  make(map[core.TaskID]bool),
 		selected:  -1,
 	}
 }
@@ -92,7 +101,28 @@ func (m *Model) SetLoadState(loaded bool, err error) {
 // the selected task when it is still visible.
 func (m *Model) SetTasks(tasks []task.Task) {
 	m.tasks = tasks
+	m.pruneFilters()
 	m.rebuild()
+}
+
+// pruneFilters drops release values the ledger no longer offers, so a deleted
+// milestone cannot leave the tree filtered to nothing.
+func (m *Model) pruneFilters() {
+	if len(m.filter.releases) == 0 {
+		return
+	}
+	offered := make(map[string]bool, len(m.filter.releases))
+	for _, option := range facetOptions(facetRelease, m.tasks) {
+		offered[option.key] = true
+	}
+	for key := range m.filter.releases {
+		if !offered[key] {
+			delete(m.filter.releases, key)
+		}
+	}
+	if len(m.filter.releases) == 0 {
+		m.filter.releases = nil
+	}
 }
 
 // SetFocus records whether the tree owns the keyboard.
@@ -106,6 +136,15 @@ func (m *Model) SetGeometry(contentWidth, rows, railWidth int) {
 	m.height = rows
 	m.railWidth = railWidth
 	m.ensureVisible()
+}
+
+// tileRows is the height of one tile at the current card size. The folio row
+// yields when keeping it would cost the floor its two-tile view.
+func (m *Model) tileRows() int {
+	if max(0, m.height-m.StripRows()) >= 2*tileFolioRows {
+		return tileFolioRows
+	}
+	return tileCompactRows
 }
 
 // Rows returns the visible rows in depth-first order.
@@ -141,7 +180,41 @@ func (m *Model) SelectedID() core.TaskID {
 
 // Collapsed reports whether a task's children are hidden.
 func (m *Model) Collapsed(id core.TaskID) bool {
+	for _, t := range m.tasks {
+		if t.ID == id {
+			return m.collapsedNow(t)
+		}
+	}
 	return m.collapsed[id]
+}
+
+// collapsedNow reports whether a task's children are hidden. A finished task
+// starts folded so a completed subtree does not crowd the open work; an
+// explicit expansion reopens it until the user folds it again.
+func (m *Model) collapsedNow(t task.Task) bool {
+	if m.collapsed[t.ID] {
+		return true
+	}
+	return defaultCollapsed(t) && !m.expanded[t.ID]
+}
+
+// defaultCollapsed reports whether a task's children start hidden.
+func defaultCollapsed(t task.Task) bool {
+	return t.Status == task.StatusDone
+}
+
+// expand reveals the task's children.
+func (m *Model) expand(t task.Task) {
+	delete(m.collapsed, t.ID)
+	if defaultCollapsed(t) {
+		m.expanded[t.ID] = true
+	}
+}
+
+// collapse hides the task's children.
+func (m *Model) collapse(id core.TaskID) {
+	m.collapsed[id] = true
+	delete(m.expanded, id)
 }
 
 // Offset is the first visible row.
@@ -197,7 +270,11 @@ func (m *Model) Toggle() bool {
 	if !current.HasChildren {
 		return false
 	}
-	m.collapsed[current.Task.ID] = !m.collapsed[current.Task.ID]
+	if m.collapsedNow(current.Task) {
+		m.expand(current.Task)
+	} else {
+		m.collapse(current.Task.ID)
+	}
 	m.rebuild()
 	return true
 }
@@ -209,8 +286,8 @@ func (m *Model) Fold() bool {
 		return false
 	}
 	current := m.rows[m.selected]
-	if current.HasChildren && !m.collapsed[current.Task.ID] {
-		m.collapsed[current.Task.ID] = true
+	if current.HasChildren && !m.collapsedNow(current.Task) {
+		m.collapse(current.Task.ID)
 		m.rebuild()
 		return true
 	}
@@ -232,8 +309,8 @@ func (m *Model) Unfold() bool {
 		return false
 	}
 	current := m.rows[m.selected]
-	if current.HasChildren && m.collapsed[current.Task.ID] {
-		delete(m.collapsed, current.Task.ID)
+	if current.HasChildren && m.collapsedNow(current.Task) {
+		m.expand(current.Task)
 		m.rebuild()
 		return true
 	}
@@ -256,8 +333,12 @@ func (m *Model) ExpandAncestors(id core.TaskID) {
 		if !ok || t.ParentID == nil {
 			break
 		}
-		delete(m.collapsed, *t.ParentID)
-		id = *t.ParentID
+		parent, ok := byID[*t.ParentID]
+		if !ok {
+			break
+		}
+		m.expand(parent)
+		id = parent.ID
 	}
 	m.rebuild()
 }
@@ -266,11 +347,15 @@ func (m *Model) ExpandAncestors(id core.TaskID) {
 // keeping the selected task when it is still visible.
 func (m *Model) rebuild() {
 	previous := m.SelectedID()
-	visible := m.tasks
-	collapsed := m.collapsed
-	if m.query != "" {
-		visible = filter(m.tasks, m.query)
-		collapsed = nil
+	visible := filter(m.tasks, m.query)
+	if m.filter.active() {
+		visible, m.matched = filterTasks(visible, m.filter, m.self, m.nowTime())
+	} else {
+		m.matched = len(visible)
+	}
+	var collapsed func(task.Task) bool
+	if m.query == "" && !m.filter.active() {
+		collapsed = m.collapsedNow
 	}
 	m.rows = flatten(visible, collapsed)
 	m.selected = selectRow(m.rows, previous, m.selected)

@@ -17,6 +17,10 @@ func (m *Model) Update(msg tea.Msg) tea.Cmd {
 		m.rebuild()
 		return nil
 	case tea.KeyPressMsg:
+		if m.filtering {
+			m.filterKey(msg)
+			return nil
+		}
 		if m.editing {
 			m.searchKey(msg)
 			return nil
@@ -48,6 +52,8 @@ func (m *Model) navKey(msg tea.KeyPressMsg) {
 	case key.Matches(msg, m.keys.Back):
 		if m.query != "" {
 			m.ResetSearch()
+		} else if m.filter.active() {
+			m.ClearFilters()
 		}
 	}
 }

@@ -20,7 +20,7 @@ func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	if m.form.Open() || m.tree.Editing() || m.finder.IsOpen() || m.glance.Modal() {
+	if m.form.Open() || m.tree.Editing() || m.tree.FilterOpen() || m.finder.IsOpen() || m.glance.Modal() {
 		return m, nil
 	}
 	switch m.page {
@@ -34,10 +34,9 @@ func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 		m.focus = FocusTree
 		m.tree.Select(index)
 		rows := m.tree.Rows()
-		_, pitch := m.tree.Tiles()
-		line := msg.Y - 2 - m.tree.StripRows()
 		markX := 4 + 2*rows[index].Depth
-		if line%pitch == 1 && (msg.X == markX || msg.X == markX+1) && rows[index].HasChildren {
+		if title, ok := m.tree.TitleLine(index); ok &&
+			msg.Y-2 == title && (msg.X == markX || msg.X == markX+1) && rows[index].HasChildren {
 			m.tree.Toggle()
 		}
 		m.trackSelection(true)
@@ -57,7 +56,7 @@ func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 
 // handleMouseWheel moves the tree selection or scrolls the inspector.
 func (m Model) handleMouseWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
-	if !m.options.Mouse || m.tooSmall() || m.form.Open() || m.tree.Editing() || m.glance.Modal() {
+	if !m.options.Mouse || m.tooSmall() || m.form.Open() || m.tree.Editing() || m.tree.FilterOpen() || m.glance.Modal() {
 		return m, nil
 	}
 

@@ -218,6 +218,7 @@ func New(ctx context.Context, backend Backend, options Options) Model {
 		refreshing:     true,
 	}
 	m.glance.SetPorts(backend.Projects, backend.Projects)
+	m.tree.SetSelf(options.Agent.Label)
 	if backend.Catalog == nil {
 		m.glance.SetCatalog(nil, nil, errGlanceRecordsUnavailable)
 		m.glance.SetFiles(nil, errGlanceRecordsUnavailable)
@@ -414,6 +415,9 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.tree.Editing() {
 		return m, m.searchKey(msg)
 	}
+	if m.tree.FilterOpen() {
+		return m, m.treeKey(msg)
+	}
 	if m.form.Open() {
 		return m, m.formUpdate(msg)
 	}
@@ -483,6 +487,9 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, m.openDrawer(drawer.KindQuestions)
 	case key.Matches(msg, m.keys.Search):
 		m.startSearch()
+		return m, nil
+	case key.Matches(msg, m.keys.Filter):
+		m.startFilter()
 		return m, nil
 	case key.Matches(msg, m.keys.Find):
 		return m, m.startFinder()
@@ -751,6 +758,17 @@ func (m *Model) startSearch() {
 	m.closeDrawer()
 	m.inspect.SetActionError("")
 	m.tree.StartSearch()
+	m.focus = FocusTree
+	m.relayout()
+}
+
+// startFilter gives the tree card to the filter. The filter keeps the tiles'
+// state behind it, so closing the card returns to the same selection.
+func (m *Model) startFilter() {
+	m.finder.Close()
+	m.closeDrawer()
+	m.inspect.SetActionError("")
+	m.tree.OpenFilter()
 	m.focus = FocusTree
 	m.relayout()
 }

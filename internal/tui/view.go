@@ -105,13 +105,17 @@ func (m Model) deckFocused(f Focus) bool {
 
 // treeCard is the task file: rows on the left, the idle meter on the right.
 func (m Model) treeCard() (render.CardSpec, []string) {
+	title, right := "TASKS", m.tree.RailLabel()
+	if m.tree.FilterOpen() {
+		title, right = m.tree.FilterTitle(), m.tree.FilterRight()
+	}
 	spec := render.CardSpec{
-		Title:   "TASKS",
+		Title:   title,
 		Focused: m.deckFocused(FocusTree),
 		Width:   m.treeWidth,
 		Height:  m.bodyHeight(),
 		Marker:  m.tree.Marker(),
-		Right:   m.tree.RailLabel(),
+		Right:   right,
 	}
 	return spec, m.tree.Content()
 }

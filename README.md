@@ -248,7 +248,7 @@ dyad tui
 dyad --help
 ```
 
-The TUI needs a terminal of at least 60x12; below that it shows a "terminal too small" message. Wide terminals show the task tree and inspector side by side; narrower ones show one pane at a time, toggled with `Tab`.
+The TUI needs a terminal of at least 60x12; below that it shows a "terminal too small" message. Wide terminals show the task tree and inspector side by side; narrower ones show one pane at a time, toggled with `Tab`. A parent task that is `done` starts folded so finished work stays out of the way; every other status starts expanded, and unfolding a done parent keeps it open until you fold it again. Each task tile carries a folio row with the record's real fields — acceptance progress, partial delivery, release, scope count — and its last movement; the row yields at the 60x12 floor so two tiles still fit.
 
 | Keys | Action |
 | --- | --- |
@@ -268,6 +268,7 @@ The TUI needs a terminal of at least 60x12; below that it shows a "terminal too 
 | `d` / `Q` | Toggle the decisions or questions drawer |
 | `R` | Toggle the `RELEASES` drawer; `Enter` cuts the selected planned release, arming a forced cut when critical questions block it |
 | `/` | Filter the current tree by task ID or title; `Enter` applies, `Esc` clears |
+| `F` | Open the `FILTER` card for status, owner, release, and criteria facets; values toggle live, `x` clears, `Esc` closes (then clears) |
 | `Ctrl+F` | Open the cross-project `FIND` card: search tasks, ADRs, questions, and attachments across all registered projects |
 | `f` | Open the `ATTACHMENTS` drawer for the selected task |
 | `r` | Reload the project |

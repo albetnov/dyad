@@ -552,7 +552,7 @@ func TestRailKeepsYoungClaimsVisible(t *testing.T) {
 }
 
 func TestNarrowTreeShowsStateStamps(t *testing.T) {
-	m, _ := sizedLoaded(t, baseOptions(), 60, 30)
+	m, _ := sizedLoaded(t, baseOptions(), 60, 36)
 	frame := ansi.Strip(m.View().Content)
 	for _, want := range []string{"DONE", "IN PROGRESS", "REVIEW", "BLOCKED", "OPEN"} {
 		if !strings.Contains(frame, want) {

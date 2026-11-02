@@ -1,6 +1,7 @@
 package tree
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -20,8 +21,20 @@ func (m *Model) Content() []string {
 
 func (m *Model) lines(width, rows int) []string {
 	lines := make([]string, 0, rows)
+	if m.filtering {
+		lines = append(lines, m.filterCard(width)...)
+		for len(lines) < rows {
+			lines = append(lines, "")
+		}
+		return lines[:min(len(lines), rows)]
+	}
 	if m.StripRows() > 0 {
-		lines = append(lines, m.searchStrip(width))
+		if m.editing || m.query != "" {
+			lines = append(lines, m.searchStrip(width))
+		}
+		if m.filter.active() {
+			lines = append(lines, m.filterStrip(width))
+		}
 	}
 
 	switch {
@@ -34,27 +47,38 @@ func (m *Model) lines(width, rows int) []string {
 			m.styles.Muted.Render("r retry"),
 		)
 	case len(m.rows) == 0:
-		if m.query != "" {
+		switch {
+		case m.query != "" && m.filter.active():
+			lines = append(lines,
+				m.styles.Muted.Render("No tasks match /"+m.query+" and the filters."),
+				"",
+				m.styles.Muted.Render("F adjusts the filters · esc clears"),
+			)
+		case m.query != "":
 			lines = append(lines,
 				m.styles.Muted.Render("No tasks match /"+m.query+"."),
 				"",
 				m.styles.Muted.Render("esc clears the filter"),
 			)
-			break
+		case m.filter.active():
+			lines = append(lines,
+				m.styles.Muted.Render("No tasks match."),
+				"",
+				m.styles.Muted.Render("F adjusts · esc clears"),
+			)
+		default:
+			lines = append(lines,
+				"No tasks in this project.",
+				"",
+				m.styles.Muted.Render(`Create one with: dyad task add "Title"`),
+			)
 		}
-		lines = append(lines,
-			"No tasks in this project.",
-			"",
-			m.styles.Muted.Render(`Create one with: dyad task add "Title"`),
-		)
 	default:
-		visible, pitch := m.Tiles()
-		end := min(len(m.rows), m.offset+visible)
-		for i := m.offset; i < end; i++ {
-			if i > m.offset && pitch > tileRows {
+		for _, slot := range m.layout() {
+			for len(lines) < slot.Top {
 				lines = append(lines, "")
 			}
-			lines = append(lines, m.tile(i, width)...)
+			lines = append(lines, m.tile(slot.Index, width)...)
 		}
 	}
 	for len(lines) < rows {
@@ -66,22 +90,38 @@ func (m *Model) lines(width, rows int) []string {
 // Marker is the content row carrying the selected tile's tab, or -1 when the
 // selected tile is not on screen or the card is unfocused.
 func (m *Model) Marker() int {
-	if !m.focused || m.selected < 0 {
+	if !m.focused {
 		return -1
 	}
-	visible, pitch := m.Tiles()
-	if m.selected < m.offset || m.selected >= m.offset+visible {
+	if m.filtering {
+		if !m.facetOpen {
+			return int(m.facetMode)
+		}
+		options := facetOptions(m.facetMode, m.tasks)
+		if len(options) == 0 {
+			return -1
+		}
+		start := facetWindow(m.facetCursor, len(options))
+		return m.facetCursor - start
+	}
+	if m.selected < 0 {
 		return -1
 	}
 	if offset, _ := tileDepth(m.rows[m.selected].Depth, m.width); offset > 0 {
 		// A nested tile draws the tab in its own indent, next to the frame.
 		return -1
 	}
-	row := m.StripRows() + (m.selected-m.offset)*pitch + 1
-	if row >= m.height {
-		return -1
+	for _, slot := range m.layout() {
+		if slot.Index != m.selected {
+			continue
+		}
+		row := m.StripRows() + slot.Top + 1
+		if row >= m.height {
+			return -1
+		}
+		return row
 	}
-	return row
+	return -1
 }
 
 // RailLabel is the card's right-edge label for the idle meter, or empty when
@@ -93,41 +133,108 @@ func (m *Model) RailLabel() string {
 	return "IDLE 0 \u00b7 " + render.FormatSpan(m.railSpan())
 }
 
-// StripRows is the number of task rows the search strip takes.
+// StripRows is the number of task rows the search and filter strips take.
 func (m *Model) StripRows() int {
-	if m.editing || m.query != "" {
-		return 1
+	if m.filtering {
+		return 0
 	}
-	return 0
+	rows := 0
+	if m.editing || m.query != "" {
+		rows++
+	}
+	if m.filter.active() {
+		rows++
+	}
+	return rows
+}
+
+// TileSlot is one visible tile's top content row, after the search and filter
+// strips.
+type TileSlot struct {
+	Index int
+	Top   int
+}
+
+// layout places the visible tiles in the card's content rows. When the list
+// continues past the window, the leftover rows are dealt into the separators so
+// the last tile meets the card's bottom edge; when the list ends inside the
+// window, the separators stay at most one row and the rest is left empty.
+func (m *Model) layout() []TileSlot {
+	height := m.tileRows()
+	rows := max(0, m.height-m.StripRows())
+	remaining := len(m.rows) - m.offset
+	if rows <= 0 || remaining <= 0 {
+		return nil
+	}
+	count := rows / height
+	if count == 0 {
+		count = 1
+	}
+	count = min(count, remaining)
+	slack := max(0, rows-count*height)
+	gaps := count - 1
+	extra := make([]int, gaps)
+	if gaps > 0 && slack > 0 {
+		spread := slack
+		if m.offset+count >= len(m.rows) {
+			// The list ends here; keep the one-row rhythm and leave the rest.
+			spread = min(slack, gaps)
+		}
+		for i := range gaps {
+			// Deal the rows from the middle out so a single leftover row does
+			// not always land on the last separator.
+			extra[i] = ((i+1)*spread+gaps/2)/gaps - (i*spread+gaps/2)/gaps
+		}
+	}
+	slots := make([]TileSlot, 0, count)
+	top := 0
+	for i := range count {
+		slots = append(slots, TileSlot{Index: m.offset + i, Top: top})
+		if i < gaps {
+			top += height + extra[i]
+		}
+	}
+	return slots
 }
 
 // Tiles reports how many complete tiles the card shows and the pitch between
-// their top edges. The gap between tiles yields when keeping it would hide a
-// whole task.
+// the first two. The pitch can vary by a row when the list overflows and the
+// leftover rows are dealt into the separators.
 func (m *Model) Tiles() (count, pitch int) {
-	rows := max(0, m.height-m.StripRows())
-	if withGap := (rows + tileGap) / (tileRows + tileGap); withGap >= 2 {
-		return withGap, tileRows + tileGap
+	slots := m.layout()
+	if len(slots) < 2 {
+		return max(1, len(slots)), m.tileRows()
 	}
-	return max(1, rows/tileRows), tileRows
+	return len(slots), slots[1].Top - slots[0].Top
+}
+
+// TitleLine is the content row of a visible tile's title row.
+func (m *Model) TitleLine(index int) (int, bool) {
+	for _, slot := range m.layout() {
+		if slot.Index == index {
+			return m.StripRows() + slot.Top + 1, true
+		}
+	}
+	return 0, false
 }
 
 // RowAt maps content-relative cells to the task tile they belong to. Clicks on
 // the gap between tiles belong to no row.
 func (m *Model) RowAt(_, y int) (int, bool) {
+	if m.filtering {
+		return 0, false
+	}
 	line := y - m.StripRows()
 	if line < 0 {
 		return 0, false
 	}
-	visible, pitch := m.Tiles()
-	index := m.offset + line/pitch
-	if index < 0 || index >= len(m.rows) || index >= m.offset+visible {
-		return 0, false
+	height := m.tileRows()
+	for _, slot := range m.layout() {
+		if line >= slot.Top && line < slot.Top+height {
+			return slot.Index, true
+		}
 	}
-	if line%pitch >= tileRows {
-		return 0, false
-	}
-	return index, true
+	return 0, false
 }
 
 // HasOpenClaims reports whether any record carries a claim window worth
@@ -156,8 +263,11 @@ func (m *Model) tile(index, width int) []string {
 		m.tileTop(tileWidth, base, edge, id, r.Task),
 		m.tileTitle(index, tileWidth, content, base, edge, title),
 		m.tileClaim(index, tileWidth, content, base, edge),
-		m.tileBottom(tileWidth, base, edge),
 	}
+	if m.tileRows() == tileFolioRows {
+		lines = append(lines, m.tileFolio(index, tileWidth, content, base, edge))
+	}
+	lines = append(lines, m.tileBottom(tileWidth, base, edge))
 	prefix := strings.Repeat(" ", offset)
 	for i := range lines {
 		lines[i] = prefix + lines[i]
@@ -242,7 +352,7 @@ func (m *Model) tileTitle(index, width, indentWidth int, base, edge, title lipgl
 	disclosure := " "
 	if r.HasChildren {
 		disclosure = "\u25be"
-		if m.collapsed[r.Task.ID] {
+		if m.collapsedNow(r.Task) {
 			disclosure = "\u25b8"
 		}
 	}
@@ -316,6 +426,68 @@ func (m *Model) tileMeter(r Row, cells int, base lipgloss.Style) (string, int) {
 		width += 1 + lipgloss.Width(delay)
 	}
 	return block, width
+}
+
+// tileFolio draws the record's other facts — acceptance progress, partial
+// delivery, release, and scope breadth — with last movement right-aligned so
+// recency survives truncation.
+func (m *Model) tileFolio(index, width, indentWidth int, base, edge lipgloss.Style) string {
+	t := m.rows[index].Task
+	inner := max(1, width-4)
+	moved := ""
+	if !t.UpdatedAt.IsZero() {
+		moved = "MOVED " + render.FormatSpan(max(0, m.nowTime().Sub(t.UpdatedAt)))
+	}
+	rightWidth := lipgloss.Width(moved)
+	gap := 0
+	if moved != "" {
+		gap = 1
+	}
+	leftRoom := max(0, inner-rightWidth-gap)
+	indentWidth = min(indentWidth, leftRoom)
+	remaining := leftRoom - indentWidth
+	spans := []render.Span{{Text: strings.Repeat(" ", indentWidth)}}
+	add := func(text string, style lipgloss.Style) {
+		if remaining <= 0 {
+			return
+		}
+		if len(spans) > 1 {
+			text = "\u00b7" + text
+		}
+		if lipgloss.Width(text) > remaining {
+			return
+		}
+		spans = append(spans, render.Span{Text: text, Style: style})
+		remaining -= lipgloss.Width(text)
+	}
+	if t.CompletionRatio != nil {
+		add(fmt.Sprintf("PARTIAL %.0f%%", *t.CompletionRatio*100), m.styles.Accent)
+	}
+	if n := len(t.AcceptanceCriteria); n > 0 {
+		satisfied := 0
+		for _, criterion := range t.AcceptanceCriteria {
+			if criterion.Satisfied {
+				satisfied++
+			}
+		}
+		add(fmt.Sprintf("ACCEPT %d/%d", satisfied, n), m.styles.TileMuted)
+	}
+	if t.ReleaseNumber != nil {
+		add(t.ReleaseNumber.String(), m.styles.TileMuted)
+	}
+	if scopes := len(t.PathScopes); scopes > 0 {
+		label := "SCOPES"
+		if scopes == 1 {
+			label = "SCOPE"
+		}
+		add(fmt.Sprintf("%d %s", scopes, label), m.styles.TileMuted)
+	}
+	left := render.Spans(leftRoom, base, spans...)
+	row := left
+	if moved != "" {
+		row += base.Render(strings.Repeat(" ", gap)) + m.styles.TileMuted.Inherit(base).Render(moved)
+	}
+	return m.tileFrame(width, base, edge, row)
 }
 
 // tileBottom closes the tile frame.

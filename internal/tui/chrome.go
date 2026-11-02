@@ -137,6 +137,21 @@ func (m Model) footerHints() []hint {
 			{keys: "enter", desc: "open task"},
 			{keys: "esc", desc: "close"},
 		}
+	case m.tree.FilterSheet():
+		return []hint{
+			{keys: "j/k", desc: "move"},
+			{keys: "space", desc: "toggle"},
+			{keys: "x", desc: "clear facet"},
+			{keys: "h", desc: "back"},
+			{keys: "esc", desc: "close"},
+		}
+	case m.tree.FilterOpen():
+		return []hint{
+			{keys: "j/k", desc: "facet"},
+			{keys: "enter", desc: "open"},
+			{keys: "x", desc: "clear all"},
+			{keys: "esc", desc: "close"},
+		}
 	case m.tree.Editing():
 		return []hint{
 			{keys: "enter", desc: "apply"},
@@ -277,6 +292,7 @@ func (m Model) footerHints() []hint {
 		{keys: "f", desc: "files"},
 		{keys: "ctrl+f", desc: "find"},
 		{keys: "/", desc: "search"},
+		{keys: "F", desc: "filter"},
 		{keys: "d", desc: "adrs"},
 		{keys: "Q", desc: "asks"},
 		{keys: "r", desc: "refresh", action: actionRefresh},

@@ -679,3 +679,21 @@ func TestTaskCommandsValidateFlags(t *testing.T) {
 		})
 	}
 }
+
+func TestAcceptanceCriteriaFromText(t *testing.T) {
+	got := acceptanceCriteriaFromText([]string{"plain", "[x] checked", "[ ] unchecked", "  [X] upper  "})
+	want := []task.AcceptanceCriterion{
+		{Text: "plain"},
+		{Text: "checked", Satisfied: true},
+		{Text: "unchecked"},
+		{Text: "upper", Satisfied: true},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("criteria = %+v, want %+v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("criterion %d = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+}

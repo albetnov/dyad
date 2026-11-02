@@ -98,7 +98,19 @@ func parseRequiredStatus(value string) (task.Status, error) {
 func acceptanceCriteriaFromText(values []string) []task.AcceptanceCriterion {
 	criteria := make([]task.AcceptanceCriterion, 0, len(values))
 	for _, value := range values {
-		criteria = append(criteria, task.AcceptanceCriterion{Text: value})
+		text := strings.TrimSpace(value)
+		satisfied := false
+		switch {
+		case strings.HasPrefix(strings.ToLower(text), "[x]"):
+			satisfied = true
+			text = strings.TrimSpace(text[3:])
+		case strings.HasPrefix(text, "[ ]"):
+			text = strings.TrimSpace(text[3:])
+		}
+		if text == "" {
+			continue
+		}
+		criteria = append(criteria, task.AcceptanceCriterion{Text: text, Satisfied: satisfied})
 	}
 	return criteria
 }

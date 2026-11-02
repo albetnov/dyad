@@ -80,19 +80,31 @@ func filter(tasks []task.Task, query string) []task.Task {
 		return tasks
 	}
 
-	byID := make(map[core.TaskID]task.Task, len(tasks))
-	for _, t := range tasks {
-		byID[t.ID] = t
-	}
-
 	keep := make(map[core.TaskID]bool, len(tasks))
 	for _, t := range tasks {
 		matches := strings.Contains(strings.ToLower(t.Number.String()), query) ||
 			strings.Contains(strings.ToLower(t.Title), query)
-		if !matches {
+		if matches {
+			keep[t.ID] = true
+		}
+	}
+	return withAncestors(tasks, keep)
+}
+
+// withAncestors adds the ancestors of every kept task so a match still sits in
+// its branch, and returns the tasks in their original order.
+func withAncestors(tasks []task.Task, keep map[core.TaskID]bool) []task.Task {
+	if len(keep) == 0 {
+		return nil
+	}
+	byID := make(map[core.TaskID]task.Task, len(tasks))
+	for _, t := range tasks {
+		byID[t.ID] = t
+	}
+	for _, t := range tasks {
+		if !keep[t.ID] {
 			continue
 		}
-		keep[t.ID] = true
 		parent := t.ParentID
 		for range len(tasks) {
 			if parent == nil {

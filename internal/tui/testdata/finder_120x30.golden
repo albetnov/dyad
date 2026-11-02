@@ -3,28 +3,28 @@
 │ ╭─ [1mTSK-1[m ──────────────────────────────────╮ │ ║ [1m> [moauth[7m [m                                                            ║
 │ │ [2m [m  Repo contract and module path  [1;7m DONE [m │ │ ║[1;7m▌[m[1;7m TASK [m[1;7;2m  maneku[m[1;7;2m  TSK-2[m[1;7m  OAuth middleware[m[1;7m                            [m ║
 │ │ [2munclaimed[m                                │ │ ║ [1;7m FILE [m[2m  maneku[m[2m  ATT-1[m  oauth.md                                     ║
-│ ╰──────────────────────────────────────────╯ │ ║ [1;7m TASK [m[2m  atlas[m[2m  TSK-12[m  OAuth callback                               ║
-│                                              │ ║ [2m───────────────────────────────────────────────────────────────────[m ║
+│ │ [2mREL-3[m                          [2mMOVED 39m[m │ │ ║ [1;7m TASK [m[2m  atlas[m[2m  TSK-12[m  OAuth callback                               ║
+│ ╰──────────────────────────────────────────╯ │ ║ [2m───────────────────────────────────────────────────────────────────[m ║
 │ ╭─ [1mTSK-2[m ─────────────────── [2mSELF-REPORTED[m ╮ │ ║ [2mPROJECT [m  maneku  PROJ-1                                            ║
 │ │ [2m▾[m·[4m [m[4;4mO[m[4;4mA[m[4;4mu[m[4;4mt[m[4;4mh[m[4m [m[4;4mm[m[4;4mi[m[4;4md[m[4;4md[m[4;4ml[m[4;4me[m[4;4mw[m[4;4ma[m[4;4mr[m[4;4me[m        [1;7m IN PROGRESS [m │ │ ║ [2mMATCH   [m  [OAuth] middleware rotates refresh tokens in the gateway. ║
 │ │ [2magent-a · omp · deepsee...[m ━━━        [2m6m[m │ │ ║ [2mTITLE   [m  OAuth middleware                                          ║
-│ ╰──────────────────────────────────────────╯ │ ║ [2mKIND    [m  TASK                                                      ║
+│ │ [1mPARTIAL 60%[m[2m·ACCEPT 1/2[m[2m·REL-1[m    [2mMOVED 6m[m │ │ ║ [2mKIND    [m  TASK                                                      ║
+│ ╰──────────────────────────────────────────╯ │ ║                                                                     ║
 │                                              │ ║                                                                     ║
 │   ╭─ [1mTSK-3[m ───────────────── [2mSELF-REPORTED[m ╮ │ ║                                                                     ║
 │   │ [2m [m? Route wiring               [1;7m REVIEW [m │ │ ║                                                                     ║
 │   │ [2munknown[m                 ━━━━━━━━━━ [2m20m[m │ │ ║                                                                     ║
+│   │ [2mREL-1[m                        [2mMOVED 20m[m │ │ ║                                                                     ║
 │   ╰────────────────────────────────────────╯ │ ║                                                                     ║
-│                                              │ ║                                                                     ║
 │   ╭─ [1mTSK-4[m ───────────────── [2mSELF-REPORTED[m ╮ │ ║                                                                     ║
 │   │ [2m [m! FTS search                [1;7m BLOCKED [m │ │ ║                                                                     ║
 │   │ [2munknown[m                  ━━         [2m2m[m │ │ ║                                                                     ║
+│   │ [2mREL-2[m                         [2mMOVED 2m[m │ │ ║                                                                     ║
 │   ╰────────────────────────────────────────╯ │ ║                                                                     ║
-│                                              │ ║                                                                     ║
 │ ╭─ [1mTSK-5[m ──────────────────────────────────╮ │ ║                                                                     ║
 │ │ [2m [m  TUI shell                      [1;7m OPEN [m │ │ ║                                                                     ║
 │ │ [2munclaimed[m                                │ │ ║                                                                     ║
+│ │ [2mREL-3[m                          [2mMOVED 37m[m │ │ ║                                                                     ║
 │ ╰──────────────────────────────────────────╯ │ ║                                                                     ║
-│                                              │ ║                                                                     ║
-│                                              │ ║                                                                     ║
 ╰──────────────────────────────────────────────╯ ╚═════════════════════════════════════════════════════════════════════╝
  [1mtype[m [2mfind[m  [1m↑/↓[m [2mmove[m  [1menter[m [2mopen task[m  [1mesc[m [2mclose[m                                                                        

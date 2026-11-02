@@ -10,8 +10,9 @@ import (
 
 // flatten returns the visible rows of the task tree in depth-first order. Roots
 // are tasks without a parent, and tasks whose parent is absent from tasks are
-// treated as roots so no task is ever dropped.
-func flatten(tasks []task.Task, collapsed map[core.TaskID]bool) []Row {
+// treated as roots so no task is ever dropped. A nil collapsed keeps every
+// parent expanded.
+func flatten(tasks []task.Task, collapsed func(task.Task) bool) []Row {
 	known := make(map[core.TaskID]bool, len(tasks))
 	for _, t := range tasks {
 		known[t.ID] = true
@@ -38,7 +39,7 @@ func flatten(tasks []task.Task, collapsed map[core.TaskID]bool) []Row {
 	walk = func(t task.Task, depth int) {
 		kids := children[t.ID]
 		rows = append(rows, Row{Task: t, Depth: depth, HasChildren: len(kids) > 0})
-		if collapsed[t.ID] {
+		if collapsed != nil && collapsed(t) {
 			return
 		}
 		for _, kid := range kids {

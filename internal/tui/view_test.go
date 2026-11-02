@@ -400,7 +400,55 @@ func frameCases() []frameCase {
 				return m
 			},
 		},
+		{name: "filter_80x24", width: 80, height: 24, prepare: prepareFilterCard},
+		{name: "filter_120x30", width: 120, height: 30, prepare: prepareFilterCard},
+		{name: "filter_60x12", width: 60, height: 12, prepare: prepareFilterCard},
+		{name: "filter_sheet_60x12", width: 60, height: 12, prepare: prepareFilterSheet},
+		{name: "filter_active_60x12", width: 60, height: 12, prepare: prepareFilterApplied},
+		{name: "filter_sheet_80x24", width: 80, height: 24, prepare: prepareFilterSheet},
+		{name: "filter_active_120x30", width: 120, height: 30, prepare: prepareFilterApplied},
+		{name: "filter_active_80x24", width: 80, height: 24, prepare: prepareFilterApplied},
+		{name: "filter_empty_80x24", width: 80, height: 24, prepare: prepareFilterEmpty},
+		{name: "color_filter_80x24", width: 80, height: 24, color: true, prepare: prepareFilterCard},
+		{name: "color_filter_active_80x24", width: 80, height: 24, color: true, prepare: prepareFilterApplied},
 	}
+}
+
+// prepareFilterCard opens the filter card.
+func prepareFilterCard(t *testing.T, m Model) Model {
+	t.Helper()
+	m, _ = send(t, m, keyPress('F'))
+	return m
+}
+
+// prepareFilterSheet opens the owner facet inside the filter card.
+func prepareFilterSheet(t *testing.T, m Model) Model {
+	t.Helper()
+	m = prepareFilterCard(t, m)
+	m, _ = send(t, m, keyPress('j'))
+	m, _ = send(t, m, specialKey(tea.KeyEnter))
+	return m
+}
+
+// prepareFilterApplied filters to unclaimed work and closes the card.
+func prepareFilterApplied(t *testing.T, m Model) Model {
+	t.Helper()
+	m = prepareFilterSheet(t, m)
+	m, _ = send(t, m, specialKey(tea.KeySpace))
+	m, _ = send(t, m, keyPress('F'))
+	return m
+}
+
+// prepareFilterEmpty filters to the local claim and closes the card, leaving no
+// matching record in the fixture.
+func prepareFilterEmpty(t *testing.T, m Model) Model {
+	t.Helper()
+	m = prepareFilterSheet(t, m)
+	m, _ = send(t, m, keyPress('j'))
+	m, _ = send(t, m, keyPress('j'))
+	m, _ = send(t, m, specialKey(tea.KeySpace))
+	m, _ = send(t, m, keyPress('F'))
+	return m
 }
 
 // buildFrameCase builds the shared fixture state for a golden frame.
