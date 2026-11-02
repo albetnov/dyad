@@ -1003,7 +1003,11 @@ func (l tuiLoader) PreviewAttachment(ctx context.Context, id core.AttachmentID) 
 
 // OpenAttachment reveals a stored file in the desktop file manager.
 func (l tuiLoader) OpenAttachment(ctx context.Context, item attachment.Attachment) error {
-	return openAttachmentInSystem(ctx, item.Path)
+	path, err := l.attachments.FinalPath(ctx, item.ID)
+	if err != nil {
+		return err
+	}
+	return openAttachmentInSystem(ctx, path)
 }
 
 // Releases lists every release with the blockers that affect its cut.

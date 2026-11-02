@@ -2,7 +2,9 @@ package attachment
 
 import (
 	"context"
+	"fmt"
 	"os"
+	"strings"
 
 	"github.com/albetnov/dyad/internal/core"
 )
@@ -88,6 +90,53 @@ func (s *Service) pruneFinalCaches(ctx context.Context, item Attachment, keep co
 		}
 		s.dropFinal(other.Path)
 	}
+}
+
+// FinalPath returns a path whose file holds the revision's complete bytes. A
+// full copy returns its stored payload. A current delta is materialized and its
+// final cache is written when needed. A superseded delta has no final cache and
+// returns ErrConflict.
+func (s *Service) FinalPath(ctx context.Context, id core.AttachmentID) (string, error) {
+	if !id.Valid() {
+		return "", fmt.Errorf("%w: attachment id is required", core.ErrInvalidInput)
+	}
+	if strings.TrimSpace(s.dir) == "" {
+		return "", fmt.Errorf("attachment directory is not configured")
+	}
+	item, err := s.Get(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	if !item.IsDelta() {
+		return item.Path, nil
+	}
+	if item.Superseded() {
+		return "", fmt.Errorf("%w: attachment %s is superseded and has no final cache", core.ErrConflict, item.ID)
+	}
+
+	content, err := s.materializeChain(ctx, item)
+	if err != nil {
+		return "", err
+	}
+	if int64(len(content)) != item.Size {
+		return "", fmt.Errorf("attachment %s: read %d bytes, recorded %d", item.ID, len(content), item.Size)
+	}
+	s.cacheFinal(ctx, item, content)
+
+	rel, err := relativePath(s.dir, item.Path+finalSuffix)
+	if err != nil {
+		return "", fmt.Errorf("attachment %s: %w", item.ID, err)
+	}
+	root, err := os.OpenRoot(s.dir)
+	if err != nil {
+		return "", fmt.Errorf("open attachment store: %w", err)
+	}
+	defer root.Close()
+	info, err := root.Stat(rel)
+	if err != nil || !info.Mode().IsRegular() || info.Size() != item.Size {
+		return "", fmt.Errorf("attachment %s: final content is unavailable", item.ID)
+	}
+	return item.Path + finalSuffix, nil
 }
 
 // writeFinal atomically stores content as the final cache for a stored payload.

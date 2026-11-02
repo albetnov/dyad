@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/albetnov/dyad/internal/core"
 )
 
 func TestReadCachesCurrentDeltaRevision(t *testing.T) {
@@ -217,6 +219,84 @@ func TestSupersedeDropsOlderFinalCache(t *testing.T) {
 	}
 	if _, err := os.Stat(first.Path + finalSuffix); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("older chain final cache still exists: %v", err)
+	}
+}
+
+func TestFinalPathMaterializesCurrentDelta(t *testing.T) {
+	dir := t.TempDir()
+	service := newTextService(t, dir, &fakeRepository{})
+
+	base := strings.Repeat("stable line for the cache test\n", 40)
+	first, err := service.Add(context.Background(), AddInput{
+		ProjectID:  1,
+		TaskID:     ptrTaskID(7),
+		SourcePath: writeTestFile(t, dir, "spec.md", base),
+	})
+	if err != nil {
+		t.Fatalf("Add() error = %v", err)
+	}
+	updated := strings.Replace(base, "stable line", "revised line", 1)
+	second, err := service.Update(context.Background(), UpdateInput{
+		ID:         first.ID,
+		SourcePath: writeTestFile(t, dir, "spec-v2.md", updated),
+	})
+	if err != nil {
+		t.Fatalf("Update() error = %v", err)
+	}
+
+	path, err := service.FinalPath(context.Background(), second.ID)
+	if err != nil {
+		t.Fatalf("FinalPath() error = %v", err)
+	}
+	if want := second.Path + finalSuffix; path != want {
+		t.Fatalf("FinalPath() = %q, want %q", path, want)
+	}
+	cached, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read final path: %v", err)
+	}
+	if string(cached) != updated {
+		t.Fatalf("final path content = %q, want %q", cached, updated)
+	}
+
+	fullPath, err := service.FinalPath(context.Background(), first.ID)
+	if err != nil {
+		t.Fatalf("FinalPath(full) error = %v", err)
+	}
+	if fullPath != first.Path {
+		t.Fatalf("FinalPath(full) = %q, want %q", fullPath, first.Path)
+	}
+}
+
+func TestFinalPathRejectsSupersededDelta(t *testing.T) {
+	dir := t.TempDir()
+	service := newTextService(t, dir, &fakeRepository{})
+
+	base := strings.Repeat("stable line for the cache test\n", 40)
+	first, err := service.Add(context.Background(), AddInput{
+		ProjectID:  1,
+		TaskID:     ptrTaskID(7),
+		SourcePath: writeTestFile(t, dir, "spec.md", base),
+	})
+	if err != nil {
+		t.Fatalf("Add() error = %v", err)
+	}
+	second, err := service.Update(context.Background(), UpdateInput{
+		ID:         first.ID,
+		SourcePath: writeTestFile(t, dir, "spec-v2.md", strings.Replace(base, "stable line", "second line", 1)),
+	})
+	if err != nil {
+		t.Fatalf("Update(second) error = %v", err)
+	}
+	if _, err := service.Update(context.Background(), UpdateInput{
+		ID:         second.ID,
+		SourcePath: writeTestFile(t, dir, "spec-v3.md", strings.Replace(base, "stable line", "third line", 1)),
+	}); err != nil {
+		t.Fatalf("Update(third) error = %v", err)
+	}
+
+	if _, err := service.FinalPath(context.Background(), second.ID); !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("FinalPath(superseded) error = %v, want ErrConflict", err)
 	}
 }
 
