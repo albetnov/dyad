@@ -13,7 +13,7 @@ import (
 
 func TestTUIDeleteLeafTask(t *testing.T) {
 	m, loader := sizedLoaded(t, baseOptions(), 80, 24)
-	m, _ = send(t, m, keyPress('D'))
+	m = leader(t, m, 't', 'd')
 	if m.form.Kind() != editor.KindDelete {
 		t.Fatalf("D opened %v, want the delete card", m.form.Kind())
 	}
@@ -57,7 +57,7 @@ func TestTUIDeleteLeafTask(t *testing.T) {
 func TestTUIDeleteBlockedByChildren(t *testing.T) {
 	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
 	m, _ = send(t, m, keyPress('j'))
-	m, _ = send(t, m, keyPress('D'))
+	m = leader(t, m, 't', 'd')
 	if m.form.Kind() != editor.KindDelete {
 		t.Fatalf("D opened %v, want the delete card", m.form.Kind())
 	}
@@ -86,7 +86,7 @@ func TestTUIDeleteFailureStaysInCard(t *testing.T) {
 	m, loader := sizedLoaded(t, baseOptions(), 80, 24)
 	loader.deleteErr = errors.New("delete failed")
 
-	m, _ = send(t, m, keyPress('D'))
+	m = leader(t, m, 't', 'd')
 	m, _ = send(t, m, specialKey(tea.KeyEnter))
 	m, cmd := send(t, m, specialKey(tea.KeyEnter))
 	msg := runCmd(t, cmd).(editor.DeletedMsg)

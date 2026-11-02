@@ -79,19 +79,6 @@ func (m *Model) handleGlanceKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case key.Matches(msg, m.keys.Toggle):
 		return m.openGlanceSelection()
-	case key.Matches(msg, m.keys.New):
-		if m.glance.Focus() == uiglance.KindFiles {
-			if m.project.ID.Valid() {
-				m.glance.OpenAddFile()
-			}
-			return nil
-		}
-		return m.openNewForm()
-	case key.Matches(msg, m.keys.Edit):
-		if m.project.ID.Valid() {
-			m.glance.OpenProfile(m.project)
-		}
-		return nil
 	case key.Matches(msg, m.keys.Search):
 		cmd := m.goPage(PageDocket)
 		m.startSearch()
@@ -194,24 +181,10 @@ func (m *Model) openTaskAttachment(taskID core.TaskID, attachmentID core.Attachm
 // glanceHints is the Glance footer.
 func (m Model) glanceHints() []hint {
 	return []hint{
-		{keys: "q", desc: "quit", action: actionQuit},
-		{keys: "2", desc: "tasks"},
-		{keys: "tab", desc: "queue"},
-		{keys: "j/k", desc: "move"},
+		{keys: "space", desc: "keys"},
+		{keys: "?", desc: "all keys"},
 		{keys: "enter", desc: "open"},
-		{keys: "e", desc: "describe"},
-		{keys: "a", desc: m.glanceAddLabel()},
-		{keys: "R", desc: "releases"},
-		{keys: "ctrl+f", desc: "find"},
-		{keys: "/", desc: "search"},
-		{keys: "r", desc: "refresh", action: actionRefresh},
+		{keys: "tab", desc: "queue"},
+		{keys: "q", desc: "quit", action: actionQuit},
 	}
-}
-
-// glanceAddLabel names the add action for the focused queue.
-func (m Model) glanceAddLabel() string {
-	if m.glance.Focus() == uiglance.KindFiles {
-		return "add file"
-	}
-	return "new"
 }

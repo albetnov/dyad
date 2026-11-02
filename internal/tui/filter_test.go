@@ -12,7 +12,7 @@ import (
 
 func TestFilterCardFlow(t *testing.T) {
 	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
-	m, _ = send(t, m, keyPress('F'))
+	m = leader(t, m, 'v', 'f')
 
 	frame := ansi.Strip(m.View().Content)
 	for _, want := range []string{"FILTER", "STATUS", "OWNER", "RELEASE", "CRITERIA", "5/5"} {
@@ -32,9 +32,11 @@ func TestFilterCardFlow(t *testing.T) {
 		t.Fatalf("rows under unclaimed = %d, want 2", got)
 	}
 
-	m, _ = send(t, m, keyPress('F'))
+	// The owner sheet is open: Esc returns to the facet list, then closes it.
+	m, _ = send(t, m, specialKey(tea.KeyEscape))
+	m, _ = send(t, m, specialKey(tea.KeyEscape))
 	frame = ansi.Strip(m.View().Content)
-	if !strings.Contains(frame, "F  owner unclaimed") {
+	if !strings.Contains(frame, "FILTER  owner unclaimed") {
 		t.Fatalf("filter strip does not name the owner facet:\n%s", frame)
 	}
 	if !strings.Contains(frame, "2/5") {
@@ -52,7 +54,7 @@ func TestFilterCardFlow(t *testing.T) {
 
 func TestFilterSheetHints(t *testing.T) {
 	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
-	m, _ = send(t, m, keyPress('F'))
+	m = leader(t, m, 'v', 'f')
 	if line, _ := m.footerLayout(); !strings.Contains(line, "enter open") {
 		t.Fatalf("filter card footer = %q", line)
 	}
@@ -67,7 +69,7 @@ func TestFilterMineUsesAgentLabel(t *testing.T) {
 	options.Agent = task.AgentInfo{Label: "agent-a", Harness: "omp"}
 	m, _ := sizedLoaded(t, options, 80, 24)
 
-	m, _ = send(t, m, keyPress('F'))
+	m = leader(t, m, 'v', 'f')
 	m, _ = send(t, m, keyPress('j'))
 	m, _ = send(t, m, specialKey(tea.KeyEnter))
 	for range 2 {
@@ -85,7 +87,7 @@ func TestFilterMineUsesAgentLabel(t *testing.T) {
 
 func TestFilterCardIgnoresTileKeys(t *testing.T) {
 	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
-	m, _ = send(t, m, keyPress('F'))
+	m = leader(t, m, 'v', 'f')
 	before := m.tree.SelectedID()
 
 	// New and status act on the selected task, not while the filter owns the

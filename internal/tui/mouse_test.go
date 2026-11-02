@@ -82,11 +82,18 @@ func TestMouseClickFooterQuit(t *testing.T) {
 	m, _ := sizedLoaded(t, mouseOptions(), 80, 24)
 
 	_, spans := m.footerLayout()
-	if len(spans) == 0 || spans[0].action != actionQuit {
-		t.Fatalf("footer spans = %+v, want a quit hint first", spans)
+	quit := -1
+	for i, span := range spans {
+		if span.action == actionQuit {
+			quit = i
+			break
+		}
+	}
+	if quit < 0 {
+		t.Fatalf("footer spans = %+v, want a quit hint", spans)
 	}
 
-	_, cmd := send(t, m, click(spans[0].start, m.height-1))
+	_, cmd := send(t, m, click(spans[quit].start, m.height-1))
 	if _, ok := runCmd(t, cmd).(tea.QuitMsg); !ok {
 		t.Fatal("footer quit click did not quit")
 	}
@@ -123,7 +130,7 @@ func TestMouseWheelInspectorScrolls(t *testing.T) {
 
 func TestMouseWheelNavigatesDrawer(t *testing.T) {
 	m, _ := sizedLoaded(t, mouseOptions(), 80, 24)
-	m, cmd := send(t, m, keyPress('d'))
+	m, cmd := leaderCmd(t, m, 'd')
 	m, _ = send(t, m, runCmd(t, cmd))
 
 	m, _ = send(t, m, wheel(tea.MouseWheelDown, m.treeWidth+3, 2+8))
@@ -134,7 +141,7 @@ func TestMouseWheelNavigatesDrawer(t *testing.T) {
 
 func TestMouseIgnoredWhileEditing(t *testing.T) {
 	m, _ := sizedLoaded(t, mouseOptions(), 80, 24)
-	m, _ = send(t, m, keyPress('a'))
+	m = leader(t, m, 't', 'n')
 
 	before := m.tree.SelectedID()
 	m, _ = send(t, m, click(5, 4))

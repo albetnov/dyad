@@ -182,7 +182,7 @@ func TestFilterStripAndCard(t *testing.T) {
 
 	strip := m.filterStrip(56)
 	plain := ansi.Strip(strip)
-	if !strings.Contains(plain, "F  status active") {
+	if !strings.Contains(plain, "FILTER  status active") {
 		t.Fatalf("filter strip = %q", plain)
 	}
 	if !strings.Contains(plain, "1/4") {
@@ -230,9 +230,9 @@ func TestFilterCardKeysToggleAndClear(t *testing.T) {
 	if m.facetOpen {
 		t.Fatal("escape did not leave the sheet")
 	}
-	m.Update(keyMsg('F'))
+	m.Update(specialKeyMsg(tea.KeyEscape))
 	if m.FilterOpen() {
-		t.Fatal("F did not close the filter card")
+		t.Fatal("escape did not close the filter card")
 	}
 }
 

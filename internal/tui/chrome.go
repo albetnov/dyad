@@ -102,6 +102,9 @@ func (m Model) headerSegments() []string {
 }
 
 func (m Model) footer() string {
+	if m.keymap.IsOpen() && !m.keymap.Full() {
+		return render.PadRight(m.keymap.Line(m.width), m.width)
+	}
 	line, _ := m.footerLayout()
 	if len(line) == 0 {
 		return strings.Repeat(" ", m.width)
@@ -130,6 +133,12 @@ func (m Model) footerRendered() string {
 // narrow widths.
 func (m Model) footerHints() []hint {
 	switch {
+	case m.keymap.Full():
+		return []hint{
+			{keys: "j/k", desc: "scroll"},
+			{keys: "pgup/dn", desc: "page"},
+			{keys: "esc", desc: "close"},
+		}
 	case m.finder.IsOpen():
 		return []hint{
 			{keys: "type", desc: "find"},
@@ -252,9 +261,8 @@ func (m Model) footerHints() []hint {
 	}
 	if m.drawer.Open() && m.focus == FocusInspector {
 		return []hint{
+			{keys: "space", desc: "keys"},
 			{keys: "j/k", desc: "move"},
-			{keys: "d", desc: "adrs"},
-			{keys: "Q", desc: "asks"},
 			{keys: "g/G", desc: "ends"},
 			{keys: "pgup/dn", desc: "detail"},
 			{keys: "esc", desc: "close"},
@@ -270,32 +278,19 @@ func (m Model) footerHints() []hint {
 	}
 	if m.focus == FocusInspector {
 		return []hint{
-			{keys: "q", desc: "quit", action: actionQuit},
-			{keys: "1", desc: "glance"},
+			{keys: "space", desc: "keys"},
+			{keys: "?", desc: "all keys"},
 			{keys: "tab", desc: paneLabel, action: actionPane},
 			{keys: "j/k", desc: "scroll"},
-			{keys: "f", desc: "files"},
-			{keys: "U", desc: "unclaim"},
-			{keys: "D", desc: "delete"},
-			{keys: "r", desc: "refresh", action: actionRefresh},
+			{keys: "q", desc: "quit", action: actionQuit},
 		}
 	}
 	return []hint{
-		{keys: "q", desc: "quit", action: actionQuit},
-		{keys: "1", desc: "glance"},
-		{keys: "tab", desc: paneLabel, action: actionPane},
-		{keys: "a", desc: "new"},
-		{keys: "e", desc: "edit"},
-		{keys: "s", desc: "status"},
-		{keys: "c", desc: "claim"},
-		{keys: "D", desc: "delete"},
-		{keys: "f", desc: "files"},
-		{keys: "ctrl+f", desc: "find"},
+		{keys: "space", desc: "keys"},
+		{keys: "?", desc: "all keys"},
 		{keys: "/", desc: "search"},
-		{keys: "F", desc: "filter"},
-		{keys: "d", desc: "adrs"},
-		{keys: "Q", desc: "asks"},
-		{keys: "r", desc: "refresh", action: actionRefresh},
+		{keys: "tab", desc: paneLabel, action: actionPane},
+		{keys: "q", desc: "quit", action: actionQuit},
 	}
 }
 
@@ -316,6 +311,9 @@ func (m Model) fittedHints() []hint {
 // actionable hints. The line includes the single leading space the footer
 // draws.
 func (m Model) footerLayout() (string, []hintSpan) {
+	if m.keymap.IsOpen() && !m.keymap.Full() {
+		return m.keymap.Line(m.width), nil
+	}
 	line, spans := layoutHints(m.fittedHints())
 	if lipgloss.Width(line) > m.width {
 		return ansi.Truncate(line, m.width, ""), nil

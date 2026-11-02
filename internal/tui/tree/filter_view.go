@@ -35,7 +35,7 @@ func (m *Model) filterStrip(width int) string {
 	summary := m.filterSummary()
 	summary = ansi.Truncate(summary, max(0, leftWidth-3), "\u2026")
 	left := render.Spans(leftWidth, base,
-		render.Span{Text: "F", Style: m.styles.Accent},
+		render.Span{Text: "FILTER", Style: m.styles.Accent},
 		render.Span{Text: "  " + summary, Style: m.styles.Muted},
 	)
 	return left + base.Render(" ") + m.styles.Muted.Render(right)

@@ -133,7 +133,7 @@ func TestSearchDoesNotStealTextKeys(t *testing.T) {
 
 func TestDecisionDrawerListsAndNavigates(t *testing.T) {
 	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
-	m, cmd := send(t, m, keyPress('d'))
+	m, cmd := leaderCmd(t, m, 'd')
 	if m.drawer.Kind() != drawer.KindDecisions || m.focus != FocusInspector {
 		t.Fatalf("drawer = %v focus = %v", m.drawer.Kind(), m.focus)
 	}
@@ -185,7 +185,7 @@ func TestDecisionDrawerListsAndNavigates(t *testing.T) {
 
 func TestQuestionDrawer(t *testing.T) {
 	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
-	m, cmd := send(t, m, keyPress('Q'))
+	m, cmd := leaderCmd(t, m, 'q')
 	if m.drawer.Kind() != drawer.KindQuestions {
 		t.Fatalf("drawer = %v, want questions", m.drawer.Kind())
 	}
@@ -210,13 +210,13 @@ func TestQuestionDrawer(t *testing.T) {
 
 func TestDrawerTogglesAndEscapes(t *testing.T) {
 	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
-	m, _ = send(t, m, keyPress('d'))
-	m, cmd := send(t, m, keyPress('d'))
+	m, _ = leaderCmd(t, m, 'd')
+	m, cmd := leaderCmd(t, m, 'd')
 	if cmd != nil || m.drawer.Kind() != drawer.KindNone || m.focus != FocusTree {
 		t.Fatalf("second d did not close the drawer")
 	}
 
-	m, _ = send(t, m, keyPress('d'))
+	m, _ = leaderCmd(t, m, 'd')
 	m, _ = send(t, m, specialKey(tea.KeyEscape))
 	if m.drawer.Kind() != drawer.KindNone || m.focus != FocusTree {
 		t.Fatalf("esc did not close the drawer")
@@ -229,7 +229,7 @@ func TestDrawerUnavailableWithoutCatalog(t *testing.T) {
 	m, _ = send(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	m, _ = send(t, m, loadedMsgFor(t, loader))
 
-	m, cmd := send(t, m, keyPress('d'))
+	m, cmd := leaderCmd(t, m, 'd')
 	if cmd != nil {
 		t.Fatal("a missing catalog returned a command")
 	}

@@ -24,7 +24,7 @@ Traditional project management tools (Jira, Linear, Trello) were built for human
 
 ### 🖥️ 1. Terminal Flight Deck (TUI)
 
-Bare `dyad` opens **Glance**, a dashboard for the current project: one header card with its Markdown cover, state band, and fourteen-day intake tally, followed by ranked open tasks, questions, releases, and files. Each row opens its record in one keystroke. `2` opens the Docket — the task tree and case file — where you review status, claim metadata, the Markdown description, path scopes, acceptance criteria, attachments, accepted decisions, and open questions; create and edit tasks in a form, transition and claim them, force a crashed agent's claim back to unassigned with `U`, filter the tree as you type, and find context across every registered project with `Ctrl+F`. `R` opens the Releases register, where `Enter` cuts a milestone or arms a forced cut. On Glance, `e` edits the project description and `a` on the FILES queue adds a project-owned file with path completion. Claims with no movement for more than 24 hours carry a `STALE CLAIM` badge.
+Bare `dyad` opens **Glance**, a dashboard for the current project: one header card with its Markdown cover, state band, and fourteen-day intake tally, followed by ranked open tasks, questions, releases, and files. Each row opens its record in one keystroke. `2` opens the Docket — the task tree and case file — where you review status, claim metadata, the Markdown description, path scopes, acceptance criteria, attachments, accepted decisions, and open questions; create and edit tasks in a form, transition and claim them, force a crashed agent's claim back to unassigned from the key index, filter the tree as you type, and find context across every registered project with `Ctrl+F`. `3` opens the Releases register, where `Enter` cuts a milestone or arms a forced cut. On Glance, `e` edits the project description and `a` on the FILES queue adds a project-owned file with path completion. Claims with no movement for more than 24 hours carry a `STALE CLAIM` badge.
 
 ### 🛡️ 2. Immutable Decision Logs (ADRs)
 
@@ -252,27 +252,34 @@ The TUI needs a terminal of at least 60x12; below that it shows a "terminal too 
 
 | Keys | Action |
 | --- | --- |
+| `Space` | Open the key index; the next key picks a group or command |
+| `?` | Open the full key reference |
 | `j` / `k`, arrows | Move in the tree, scroll the inspector |
 | `h` / `l`, arrows | Fold, unfold, or move between parent and child |
-| `Enter` | Toggle the selected row |
+| `Enter` | Open, toggle, or cut the selected record |
 | `Tab` | Switch panes (wide) or show the other pane (narrow) |
 | `Esc` | Close a drawer or editor, return to the tree, or clear a search |
-| `g` / `G`, `PgUp` / `PgDn` | Top, bottom, page scroll in the inspector |
-| `a` | Create a task (title, parent, path scopes, criteria, description) |
-| `e` | Edit the selected task's metadata |
-| `Ctrl+P` | In the task form, preview the description Markdown; press again to write. `j`/`k` or `PgUp`/`PgDn` scroll the preview |
-| `s` | Choose an allowed status transition and an optional summary |
-| `c` | Claim the selected task as the configured self-reported identity |
-| `U` | Force the selected non-terminal task back to `unassigned` and clear its claim |
-| `D` | Delete the selected task: opens `DELETE TSK-n`, blocks tasks with children, and requires a second `Enter` |
-| `d` / `Q` | Toggle the decisions or questions drawer |
-| `R` | Toggle the `RELEASES` drawer; `Enter` cuts the selected planned release, arming a forced cut when critical questions block it |
+| `g` / `G`, `PgUp` / `PgDn`, `Ctrl+U` / `Ctrl+D` | Top, bottom, page |
+| `1` / `2` / `3` | Glance / Docket / Releases |
 | `/` | Filter the current tree by task ID or title; `Enter` applies, `Esc` clears |
-| `F` | Open the `FILTER` card for status, owner, release, and criteria facets; values toggle live, `x` clears, `Esc` closes (then clears) |
-| `Ctrl+F` | Open the cross-project `FIND` card: search tasks, ADRs, questions, and attachments across all registered projects |
-| `f` | Open the `ATTACHMENTS` drawer for the selected task |
+| `Ctrl+F` | Open the cross-project `FIND` card |
 | `r` | Reload the project |
 | `q` / `Ctrl+C` | Quit |
+
+Leader commands (`Space` then…):
+
+| Keys | Action |
+| --- | --- |
+| `t n` / `t e` | New / edit task |
+| `t s` / `t c` / `t u` | Status / claim / unclaim |
+| `t d` | Delete (opens `DELETE TSK-n`, second `Enter` confirms) |
+| `f t` / `f p` / `f a` | Task attachments / project files / add project file |
+| `d` / `q` | Decisions / questions drawer |
+| `r` | Releases register |
+| `p` | Describe the project cover |
+| `v f` / `v c` | Filter facets / clear filters |
+
+In forms: `Tab` / `Shift+Tab` move fields, `Enter` saves, `Ctrl+S` saves, `Esc` cancels, `Space` opens the parent or scope picker, `Ctrl+P` previews the description, and `Ctrl+T` checks a criterion.
 
 | Environment variable | Effect |
 | --- | --- |
@@ -285,7 +292,7 @@ The `DESC` field is the task's Markdown document. It takes the rows the other fi
 
 The selected task's description also appears in the inspector as the first `DESCRIPTION` section after the metadata hairline, rendered with the same Markdown stylesheet. `j`/`k` and the page keys scroll long descriptions; an empty description omits the section entirely.
 
-`D` opens `DELETE TSK-n` for the selected task. The card names the task and warns that the removal is permanent; tasks with direct children show `! N child tasks remain` and can only be closed. Otherwise the first `Enter` arms the deletion and the second removes it; `Esc` cancels. After a successful delete the ledger reloads and the nearest surviving task is selected. Deletion matches the CLI and MCP rule: leaf tasks only.
+`space t d` opens `DELETE TSK-n` for the selected task. The card names the task and warns that the removal is permanent; tasks with direct children show `! N child tasks remain` and can only be closed. Otherwise the first `Enter` arms the deletion and the second removes it; `Esc` cancels. After a successful delete the ledger reloads and the nearest surviving task is selected. Deletion matches the CLI and MCP rule: leaf tasks only.
 
 The `FIND` card ranks FTS5 matches across every registered project. Results show the project, record family, ID, title, and the matched snippet; `Enter` opens a task in the current project, while results from other projects stay read-only. `/` remains the project-local tree filter, and `dyad search` exposes the same index to scripts and agents.
 

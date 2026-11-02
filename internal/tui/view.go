@@ -17,7 +17,41 @@ func (m Model) bodyLines() []string {
 	if m.form.Modal() {
 		return m.modalBody()
 	}
+	if m.keymap.Full() {
+		return m.keymapBody()
+	}
 	return m.pageBody()
+}
+
+// keymapBody centers the key index over the dimmed deck, using the same
+// protected-card grammar as the task modal. The desk stays readable around it.
+func (m Model) keymapBody() []string {
+	deck := m.pageBody()
+	width := clamp(m.width-12, 44, 108)
+	rows := max(1, min(m.bodyHeight()-2, m.keymap.DesiredRows(width-4)))
+	content := m.keymap.Content(width-4, rows)
+	spec := render.CardSpec{
+		Title:   m.keymap.Title(),
+		Focused: true,
+		Width:   width,
+		Height:  rows + 2,
+		Marker:  -1,
+		Right:   "esc close",
+	}
+	card := render.CardLines(m.styles, spec, content)
+	top := max(0, (m.bodyHeight()-len(card))/2)
+	left := max(0, (m.width-width)/2)
+	lines := make([]string, 0, m.bodyHeight())
+	for i := range m.bodyHeight() {
+		if i < top || i >= top+len(card) {
+			lines = append(lines, render.Dim(deck[i]))
+			continue
+		}
+		prefix := render.Dim(ansi.Cut(deck[i], 0, left))
+		suffix := render.Dim(ansi.Cut(deck[i], left+width, m.width))
+		lines = append(lines, prefix+card[i-top]+suffix)
+	}
+	return lines
 }
 
 // pageBody renders the routed surface without the task modal overlay.

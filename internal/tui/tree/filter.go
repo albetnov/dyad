@@ -415,8 +415,6 @@ func (m *Model) filterKey(msg tea.KeyPressMsg) {
 		if m.facetOpen {
 			m.toggleFacetOption()
 		}
-	case key.Matches(msg, m.keys.Filter):
-		m.CloseFilter()
 	case msg.Code == tea.KeyEscape:
 		if m.facetOpen {
 			m.facetOpen = false

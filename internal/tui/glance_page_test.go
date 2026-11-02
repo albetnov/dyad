@@ -271,7 +271,7 @@ func TestGlanceFrames(t *testing.T) {
 
 func TestGlanceProfileEditSaves(t *testing.T) {
 	m, _ := glanceModel(t, baseOptions(), 80, 24)
-	m, _ = send(t, m, keyPress('e'))
+	m = leader(t, m, 'p')
 	if !m.glance.Modal() {
 		t.Fatal("e did not open the profile modal")
 	}
@@ -305,7 +305,7 @@ func TestGlanceProfileEditSaves(t *testing.T) {
 
 func TestGlanceProfilePreview(t *testing.T) {
 	m, _ := glanceModel(t, baseOptions(), 80, 24)
-	m, _ = send(t, m, keyPress('e'))
+	m = leader(t, m, 'p')
 	m = typeText(t, m, "## Cover")
 	m, _ = send(t, m, ctrlKey('p'))
 	if frame := ansi.Strip(m.View().Content); !strings.Contains(frame, "MARKDOWN") {
@@ -335,7 +335,7 @@ func TestGlanceAddFileCompletesAndSaves(t *testing.T) {
 	for range 3 {
 		m, _ = send(t, m, specialKey(tea.KeyTab))
 	}
-	m, _ = send(t, m, keyPress('a'))
+	m = leader(t, m, 'f', 'a')
 	if !m.glance.Modal() {
 		t.Fatal("a on FILES did not open the add-file modal")
 	}
@@ -406,28 +406,28 @@ type modalFrame struct {
 func modalFrames() []modalFrame {
 	return []modalFrame{
 		{name: "glance_profile_80x24", width: 80, height: 24, prepare: func(t *testing.T, m Model, _ *fakeLoader) Model {
-			m, _ = send(t, m, keyPress('e'))
+			m = leader(t, m, 'p')
 			return m
 		}},
 		{name: "glance_profile_60x12", width: 60, height: 12, prepare: func(t *testing.T, m Model, _ *fakeLoader) Model {
-			m, _ = send(t, m, keyPress('e'))
+			m = leader(t, m, 'p')
 			return m
 		}},
 		{name: "color_glance_profile_80x24", width: 80, height: 24, color: true, prepare: func(t *testing.T, m Model, _ *fakeLoader) Model {
-			m, _ = send(t, m, keyPress('e'))
+			m = leader(t, m, 'p')
 			return m
 		}},
 		{name: "light_glance_profile_80x24", width: 80, height: 24, color: true, light: true, prepare: func(t *testing.T, m Model, _ *fakeLoader) Model {
-			m, _ = send(t, m, keyPress('e'))
+			m = leader(t, m, 'p')
 			return m
 		}},
 		{name: "glance_preview_80x24", width: 80, height: 24, prepare: func(t *testing.T, m Model, _ *fakeLoader) Model {
-			m, _ = send(t, m, keyPress('e'))
+			m = leader(t, m, 'p')
 			m, _ = send(t, m, ctrlKey('p'))
 			return m
 		}},
 		{name: "glance_preview_60x12", width: 60, height: 12, prepare: func(t *testing.T, m Model, _ *fakeLoader) Model {
-			m, _ = send(t, m, keyPress('e'))
+			m = leader(t, m, 'p')
 			m, _ = send(t, m, ctrlKey('p'))
 			return m
 		}},
@@ -435,7 +435,7 @@ func modalFrames() []modalFrame {
 			for range 3 {
 				m, _ = send(t, m, specialKey(tea.KeyTab))
 			}
-			m, _ = send(t, m, keyPress('a'))
+			m = leader(t, m, 'f', 'a')
 			return m
 		}},
 		{name: "glance_addfile_sheet_80x24", width: 80, height: 24, prepare: addFileSheet},
@@ -443,7 +443,7 @@ func modalFrames() []modalFrame {
 			for range 3 {
 				m, _ = send(t, m, specialKey(tea.KeyTab))
 			}
-			m, _ = send(t, m, keyPress('a'))
+			m = leader(t, m, 'f', 'a')
 			return m
 		}},
 		{name: "glance_file_80x24", width: 80, height: 24, prepare: func(t *testing.T, m Model, loader *fakeLoader) Model {
@@ -467,7 +467,7 @@ func addFileSheet(t *testing.T, m Model, _ *fakeLoader) Model {
 	for range 3 {
 		m, _ = send(t, m, specialKey(tea.KeyTab))
 	}
-	m, _ = send(t, m, keyPress('a'))
+	m = leader(t, m, 'f', 'a')
 	var cmd tea.Cmd
 	for _, r := range "s" {
 		m, cmd = send(t, m, keyPress(r))

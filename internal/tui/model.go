@@ -25,6 +25,7 @@ import (
 	"github.com/albetnov/dyad/internal/tui/finder"
 	uiglance "github.com/albetnov/dyad/internal/tui/glance"
 	"github.com/albetnov/dyad/internal/tui/inspector"
+	"github.com/albetnov/dyad/internal/tui/keymap"
 	"github.com/albetnov/dyad/internal/tui/keys"
 	uireleases "github.com/albetnov/dyad/internal/tui/releases"
 	"github.com/albetnov/dyad/internal/tui/render"
@@ -160,6 +161,8 @@ type Model struct {
 
 	finder finder.Model
 
+	keymap keymap.Model
+
 	drawer         drawer.Model
 	decisions      []decision.Decision
 	questions      []question.Question
@@ -213,6 +216,7 @@ func New(ctx context.Context, backend Backend, options Options) Model {
 		form:           editor.New(ctx, backend.Editor, options.Agent, styles, binds),
 		finder:         finder.New(styles, binds),
 		drawer:         drawer.New(styles, binds),
+		keymap:         keymap.New(styles),
 		page:           PageGlance,
 		recordsLoading: true,
 		refreshing:     true,
@@ -255,6 +259,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.inspect.SetStyles(m.styles)
 		m.form.SetStyles(m.styles)
 		m.drawer.SetStyles(m.styles)
+		m.keymap.SetStyles(m.styles)
 		return m, nil
 	case loadedMsg:
 		cmd := m.applyLoaded(msg)
@@ -409,6 +414,13 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if msg.Code == 'c' && msg.Mod.Contains(tea.ModCtrl) {
 		return m, tea.Quit
 	}
+	if m.keymap.IsOpen() {
+		action, _ := m.keymap.Update(msg)
+		if action != "" {
+			return m, m.runKeyAction(action)
+		}
+		return m, nil
+	}
 	if m.finder.IsOpen() {
 		return m.handleFinderKey(msg)
 	}
@@ -424,13 +436,27 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.page == PageGlance && m.glance.Modal() {
 		return m, m.glance.ModalKey(msg)
 	}
+	if key.Matches(msg, m.keys.Leader) {
+		if menu := m.keyMenu(); len(menu) > 0 {
+			m.keymap.Show(menu)
+		} else {
+			m.keymap.ShowFull()
+		}
+		m.relayout()
+		return m, nil
+	}
+	if key.Matches(msg, m.keys.Help) {
+		m.keymap.ShowFull()
+		m.relayout()
+		return m, nil
+	}
 	if key.Matches(msg, m.keys.Glance) {
 		return m, m.goPage(PageGlance)
 	}
 	if key.Matches(msg, m.keys.Tasks) {
 		return m, m.goPage(PageDocket)
 	}
-	if key.Matches(msg, m.keys.Releases) {
+	if key.Matches(msg, m.keys.PageReleases) {
 		return m, m.openReleases(core.ReleaseID(0))
 	}
 	switch m.page {
@@ -469,32 +495,11 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 
 	switch {
-	case key.Matches(msg, m.keys.New):
-		return m, m.openNewForm()
-	case key.Matches(msg, m.keys.Edit):
-		return m, m.openEditForm()
-	case key.Matches(msg, m.keys.Status):
-		return m, m.openStatusForm()
-	case key.Matches(msg, m.keys.Claim):
-		return m, m.claimCmd()
-	case key.Matches(msg, m.keys.Unclaim):
-		return m, m.unclaimCmd()
-	case key.Matches(msg, m.keys.Delete):
-		return m, m.openDeleteForm()
-	case key.Matches(msg, m.keys.Decisions):
-		return m, m.openDrawer(drawer.KindDecisions)
-	case key.Matches(msg, m.keys.Questions):
-		return m, m.openDrawer(drawer.KindQuestions)
 	case key.Matches(msg, m.keys.Search):
 		m.startSearch()
 		return m, nil
-	case key.Matches(msg, m.keys.Filter):
-		m.startFilter()
-		return m, nil
 	case key.Matches(msg, m.keys.Find):
 		return m, m.startFinder()
-	case key.Matches(msg, m.keys.Files):
-		return m, m.openAttachmentDrawer()
 	}
 
 	if m.drawer.Open() && m.focus == FocusInspector {

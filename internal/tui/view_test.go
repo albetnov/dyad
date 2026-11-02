@@ -34,14 +34,14 @@ type frameCase struct {
 // prepareNewForm opens the new-task form with a title typed.
 func prepareNewForm(t *testing.T, m Model) Model {
 	t.Helper()
-	m, _ = send(t, m, keyPress('a'))
+	m = leader(t, m, 't', 'n')
 	return typeText(t, m, "Draft task")
 }
 
 // prepareParentPicker opens the new-task form with its parent dropdown open.
 func prepareParentPicker(t *testing.T, m Model) Model {
 	t.Helper()
-	m, _ = send(t, m, keyPress('a'))
+	m = leader(t, m, 't', 'n')
 	m = typeText(t, m, "Draft task")
 	m, _ = send(t, m, specialKey(tea.KeyTab))
 	m, _ = send(t, m, specialKey(tea.KeySpace))
@@ -52,7 +52,7 @@ func prepareParentPicker(t *testing.T, m Model) Model {
 // renders the preview.
 func prepareDescriptionPreview(t *testing.T, m Model) Model {
 	t.Helper()
-	m, _ = send(t, m, keyPress('a'))
+	m = leader(t, m, 't', 'n')
 	m = typeText(t, m, "Draft task")
 	for range 4 {
 		m, _ = send(t, m, specialKey(tea.KeyTab))
@@ -80,7 +80,7 @@ func prepareFinder(t *testing.T, m Model) Model {
 // prepareAttachments opens the file drawer for the selected task.
 func prepareAttachments(t *testing.T, m Model) Model {
 	t.Helper()
-	m, _ = send(t, m, keyPress('f'))
+	m = leader(t, m, 'f', 't')
 	return m
 }
 
@@ -91,7 +91,7 @@ func prepareAttachmentsEmpty(t *testing.T, m Model) Model {
 	if cmd != nil {
 		m, _ = send(t, m, runCmd(t, cmd))
 	}
-	m, _ = send(t, m, keyPress('f'))
+	m = leader(t, m, 'f', 't')
 	return m
 }
 
@@ -126,7 +126,7 @@ func prepareFinderNoMatches(t *testing.T, m Model) Model {
 func prepareDelete(t *testing.T, m Model) Model {
 	t.Helper()
 	m, _ = send(t, m, keyPress('j'))
-	m, _ = send(t, m, keyPress('D'))
+	m = leader(t, m, 't', 'd')
 	return m
 }
 
@@ -141,14 +141,14 @@ func prepareDeleteArmed(t *testing.T, m Model) Model {
 // prepareDeleteBlocked opens the delete card for a parent task.
 func prepareDeleteBlocked(t *testing.T, m Model) Model {
 	t.Helper()
-	m, _ = send(t, m, keyPress('D'))
+	m = leader(t, m, 't', 'd')
 	return m
 }
 
 // prepareDecisions opens the decisions drawer.
 func prepareDecisions(t *testing.T, m Model) Model {
 	t.Helper()
-	m, cmd := send(t, m, keyPress('d'))
+	m, cmd := leaderCmd(t, m, 'd')
 	if cmd == nil {
 		t.Fatal("drawer did not load records")
 	}
@@ -162,7 +162,7 @@ func prepareReleases(t *testing.T, m Model) Model {
 	// The release fixtures belong to TSK-2; selecting it first makes the
 	// page's task-to-release preselection deterministic.
 	m.tree.SelectID(2)
-	m, cmd := send(t, m, keyPress('R'))
+	m, cmd := send(t, m, keyPress('3'))
 	if cmd == nil {
 		t.Fatal("release page did not load records")
 	}
@@ -233,7 +233,7 @@ func frameCases() []frameCase {
 		{
 			name: "form_criteria_80x24", width: 80, height: 24,
 			prepare: func(t *testing.T, m Model) Model {
-				m, _ = send(t, m, keyPress('a'))
+				m = leader(t, m, 't', 'n')
 				m = typeText(t, m, "Draft task")
 				for range 3 {
 					m, _ = send(t, m, specialKey(tea.KeyTab))
@@ -253,7 +253,7 @@ func frameCases() []frameCase {
 		{
 			name: "form_scopes_80x24", width: 80, height: 24,
 			prepare: func(t *testing.T, m Model) Model {
-				m, _ = send(t, m, keyPress('a'))
+				m = leader(t, m, 't', 'n')
 				m = typeText(t, m, "Draft task")
 				m, _ = send(t, m, specialKey(tea.KeyTab))
 				m, _ = send(t, m, specialKey(tea.KeyTab))
@@ -271,7 +271,7 @@ func frameCases() []frameCase {
 		{
 			name: "form_scopes_60x24", width: 60, height: 24,
 			prepare: func(t *testing.T, m Model) Model {
-				m, _ = send(t, m, keyPress('a'))
+				m = leader(t, m, 't', 'n')
 				m = typeText(t, m, "Draft task")
 				m, _ = send(t, m, specialKey(tea.KeyTab))
 				m, _ = send(t, m, specialKey(tea.KeyTab))
@@ -289,7 +289,7 @@ func frameCases() []frameCase {
 		{
 			name: "form_scopes_60x12", width: 60, height: 12,
 			prepare: func(t *testing.T, m Model) Model {
-				m, _ = send(t, m, keyPress('a'))
+				m = leader(t, m, 't', 'n')
 				m = typeText(t, m, "Draft task")
 				m, _ = send(t, m, specialKey(tea.KeyTab))
 				m, _ = send(t, m, specialKey(tea.KeyTab))
@@ -307,14 +307,14 @@ func frameCases() []frameCase {
 		{
 			name: "form_edit_80x24", width: 80, height: 24,
 			prepare: func(t *testing.T, m Model) Model {
-				m, _ = send(t, m, keyPress('e'))
+				m = leader(t, m, 't', 'e')
 				return m
 			},
 		},
 		{
 			name: "form_status_80x24", width: 80, height: 24,
 			prepare: func(t *testing.T, m Model) Model {
-				m, _ = send(t, m, keyPress('s'))
+				m = leader(t, m, 't', 's')
 				return m
 			},
 		},
@@ -346,7 +346,7 @@ func frameCases() []frameCase {
 		{
 			name: "drawer_questions_80x24", width: 80, height: 24,
 			prepare: func(t *testing.T, m Model) Model {
-				m, cmd := send(t, m, keyPress('Q'))
+				m, cmd := leaderCmd(t, m, 'q')
 				if cmd == nil {
 					t.Fatal("drawer did not load records")
 				}
@@ -357,7 +357,7 @@ func frameCases() []frameCase {
 		{
 			name: "drawer_questions_60x24", width: 60, height: 24,
 			prepare: func(t *testing.T, m Model) Model {
-				m, cmd := send(t, m, keyPress('Q'))
+				m, cmd := leaderCmd(t, m, 'q')
 				if cmd == nil {
 					t.Fatal("drawer did not load records")
 				}
@@ -372,7 +372,7 @@ func frameCases() []frameCase {
 		{
 			name: "color_form_criteria_80x24", width: 80, height: 24, color: true,
 			prepare: func(t *testing.T, m Model) Model {
-				m, _ = send(t, m, keyPress('a'))
+				m = leader(t, m, 't', 'n')
 				m = typeText(t, m, "Draft task")
 				for range 3 {
 					m, _ = send(t, m, specialKey(tea.KeyTab))
@@ -409,15 +409,48 @@ func frameCases() []frameCase {
 		{name: "filter_active_120x30", width: 120, height: 30, prepare: prepareFilterApplied},
 		{name: "filter_active_80x24", width: 80, height: 24, prepare: prepareFilterApplied},
 		{name: "filter_empty_80x24", width: 80, height: 24, prepare: prepareFilterEmpty},
+		{name: "keys_80x24", width: 80, height: 24, prepare: prepareKeys},
+		{name: "keys_120x30", width: 120, height: 30, prepare: prepareKeys},
+		{name: "keys_task_80x24", width: 80, height: 24, prepare: prepareKeysTask},
+		{name: "keys_all_80x24", width: 80, height: 24, prepare: prepareKeysAll},
+		{name: "keys_all_120x30", width: 120, height: 30, prepare: prepareKeysAll},
+		{name: "keys_task_60x12", width: 60, height: 12, prepare: prepareKeysTask},
+		{name: "keys_60x12", width: 60, height: 12, prepare: prepareKeys},
+		{name: "keys_all_60x12", width: 60, height: 12, prepare: prepareKeysAll},
+		{name: "color_keys_80x24", width: 80, height: 24, color: true, prepare: prepareKeys},
+		{name: "color_keys_task_80x24", width: 80, height: 24, color: true, prepare: prepareKeysTask},
+		{name: "color_keys_all_80x24", width: 80, height: 24, color: true, prepare: prepareKeysAll},
 		{name: "color_filter_80x24", width: 80, height: 24, color: true, prepare: prepareFilterCard},
 		{name: "color_filter_active_80x24", width: 80, height: 24, color: true, prepare: prepareFilterApplied},
 	}
 }
 
+// prepareKeys opens the leader index.
+func prepareKeys(t *testing.T, m Model) Model {
+	t.Helper()
+	m, _ = send(t, m, specialKey(tea.KeySpace))
+	return m
+}
+
+// prepareKeysTask opens the leader index on the task group.
+func prepareKeysTask(t *testing.T, m Model) Model {
+	t.Helper()
+	m = prepareKeys(t, m)
+	m, _ = send(t, m, keyPress('t'))
+	return m
+}
+
+// prepareKeysAll opens the full key reference.
+func prepareKeysAll(t *testing.T, m Model) Model {
+	t.Helper()
+	m, _ = send(t, m, keyPress('?'))
+	return m
+}
+
 // prepareFilterCard opens the filter card.
 func prepareFilterCard(t *testing.T, m Model) Model {
 	t.Helper()
-	m, _ = send(t, m, keyPress('F'))
+	m = leader(t, m, 'v', 'f')
 	return m
 }
 
@@ -435,7 +468,7 @@ func prepareFilterApplied(t *testing.T, m Model) Model {
 	t.Helper()
 	m = prepareFilterSheet(t, m)
 	m, _ = send(t, m, specialKey(tea.KeySpace))
-	m, _ = send(t, m, keyPress('F'))
+	m = leader(t, m, 'v', 'f')
 	return m
 }
 
@@ -447,7 +480,7 @@ func prepareFilterEmpty(t *testing.T, m Model) Model {
 	m, _ = send(t, m, keyPress('j'))
 	m, _ = send(t, m, keyPress('j'))
 	m, _ = send(t, m, specialKey(tea.KeySpace))
-	m, _ = send(t, m, keyPress('F'))
+	m = leader(t, m, 'v', 'f')
 	return m
 }
 
@@ -521,30 +554,30 @@ func TestFrameWidths(t *testing.T) {
 func TestFooterHints(t *testing.T) {
 	wide, _ := sizedLoaded(t, baseOptions(), 80, 24)
 	line, _ := wide.footerLayout()
-	if want := " q quit  1 glance  tab pane  a new  e edit  s status  c claim  D delete  f files"; line != want {
+	if want := " space keys  ? all keys  / search  tab pane  q quit"; line != want {
 		t.Fatalf("wide tree footer = %q, want %q", line, want)
 	}
 
 	widest, _ := sizedLoaded(t, baseOptions(), 120, 30)
 	line, _ = widest.footerLayout()
-	if !strings.Contains(line, "ctrl+f find") || !strings.Contains(line, "f files") {
+	if !strings.Contains(line, "space keys") || !strings.Contains(line, "/ search") {
 		t.Fatalf("wide tree footer lacks find/files: %q", line)
 	}
 
 	narrow, _ := sizedLoaded(t, baseOptions(), 60, 24)
 	line, _ = narrow.footerLayout()
-	if want := " q quit  1 glance  tab inspector  a new  e edit  s status"; line != want {
+	if want := " space keys  ? all keys  / search  tab inspector  q quit"; line != want {
 		t.Fatalf("narrow tree footer = %q, want %q", line, want)
 	}
 
 	narrow, _ = send(t, narrow, specialKey(tea.KeyTab))
 	line, _ = narrow.footerLayout()
-	if want := " q quit  1 glance  tab tasks  j/k scroll  f files  U unclaim"; line != want {
+	if want := " space keys  ? all keys  tab tasks  j/k scroll  q quit"; line != want {
 		t.Fatalf("narrow inspector footer = %q, want %q", line, want)
 	}
 
 	form, _ := sizedLoaded(t, baseOptions(), 80, 24)
-	form, _ = send(t, form, keyPress('a'))
+	form = leader(t, form, 't', 'n')
 	line, _ = form.footerLayout()
 	if want := " tab field  shift+tab back  enter save  esc cancel"; line != want {
 		t.Fatalf("new-task footer = %q, want %q", line, want)
@@ -589,9 +622,9 @@ func TestFooterHints(t *testing.T) {
 	}
 
 	drawer, _ := sizedLoaded(t, baseOptions(), 80, 24)
-	drawer, _ = send(t, drawer, keyPress('d'))
+	drawer = leader(t, drawer, 'd')
 	line, _ = drawer.footerLayout()
-	if want := " j/k move  d adrs  Q asks  g/G ends  pgup/dn detail  esc close"; line != want {
+	if want := " space keys  j/k move  g/G ends  pgup/dn detail  esc close"; line != want {
 		t.Fatalf("drawer footer = %q, want %q", line, want)
 	}
 
@@ -761,7 +794,7 @@ func TestFooterRenderedMatchesLayout(t *testing.T) {
 	}
 	scopes := func(t *testing.T, m Model) Model {
 		t.Helper()
-		m, _ = send(t, m, keyPress('a'))
+		m = leader(t, m, 't', 'n')
 		m, _ = send(t, m, specialKey(tea.KeyTab))
 		m, _ = send(t, m, specialKey(tea.KeyTab))
 		m, _ = send(t, m, specialKey(tea.KeySpace))
@@ -824,7 +857,7 @@ func hasSGR(line, param string) bool {
 
 func TestMonoCaretStaysVisible(t *testing.T) {
 	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
-	m, _ = send(t, m, keyPress('a'))
+	m = leader(t, m, 't', 'n')
 	m = typeText(t, m, "Draft task")
 
 	for _, line := range strings.Split(m.View().Content, "\n") {
@@ -881,7 +914,7 @@ func TestHeaderKeepsALongErrorAtNarrowWidths(t *testing.T) {
 func TestStatusPickerFitsTheFloor(t *testing.T) {
 	m, _ := sizedLoaded(t, baseOptions(), 60, 12)
 	m, _ = send(t, m, keyPress('j'))
-	m, _ = send(t, m, keyPress('s'))
+	m = leader(t, m, 't', 's')
 
 	if frame := ansi.Strip(m.View().Content); !strings.Contains(frame, "SUMMARY") {
 		t.Fatalf("the status picker hides its summary field at 60x12:\n%s", frame)
@@ -916,7 +949,7 @@ func TestShortScopePickerKeepsItsStatus(t *testing.T) {
 	m := docketModel(New(context.Background(), Backend{Loader: loader}, baseOptions()))
 	m, _ = send(t, m, tea.WindowSizeMsg{Width: 60, Height: 18})
 	m, _ = send(t, m, loadedMsg{project: fixtureProject(), tasks: tasks})
-	m, _ = send(t, m, keyPress('a'))
+	m = leader(t, m, 't', 'n')
 	m, _ = send(t, m, specialKey(tea.KeyTab))
 	m, _ = send(t, m, specialKey(tea.KeyTab))
 	m, _ = send(t, m, specialKey(tea.KeySpace))
@@ -932,7 +965,7 @@ func TestDrawerWithoutRecordsDrawsNoTab(t *testing.T) {
 	m := docketModel(New(context.Background(), Backend{Loader: loader, Catalog: loader}, baseOptions()))
 	m, _ = send(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	m, _ = send(t, m, loadedMsg{project: fixtureProject()})
-	m, cmd := send(t, m, keyPress('d'))
+	m, cmd := leaderCmd(t, m, 'd')
 	if cmd == nil {
 		t.Fatal("the drawer did not load records")
 	}
@@ -949,7 +982,7 @@ func TestDrawerWithoutRecordsDrawsNoTab(t *testing.T) {
 
 func TestNarrowDrawerFollowsFocus(t *testing.T) {
 	m, _ := sizedLoaded(t, mouseOptions(), 60, 24)
-	m, cmd := send(t, m, keyPress('d'))
+	m, cmd := leaderCmd(t, m, 'd')
 	if cmd == nil {
 		t.Fatal("the drawer did not load records")
 	}

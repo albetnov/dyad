@@ -758,3 +758,24 @@ func glanceModel(t *testing.T, options Options, width, height int) (Model, *fake
 }
 
 func ptrTaskID(id core.TaskID) *core.TaskID { return &id }
+
+// leader opens the key index and presses each key in order.
+func leader(t *testing.T, m Model, keys ...rune) Model {
+	t.Helper()
+	m, _ = send(t, m, specialKey(tea.KeySpace))
+	for _, k := range keys {
+		m, _ = send(t, m, keyPress(k))
+	}
+	return m
+}
+
+// leaderCmd opens the key index and returns the command from the last key.
+func leaderCmd(t *testing.T, m Model, keys ...rune) (Model, tea.Cmd) {
+	t.Helper()
+	m, _ = send(t, m, specialKey(tea.KeySpace))
+	var cmd tea.Cmd
+	for _, k := range keys {
+		m, cmd = send(t, m, keyPress(k))
+	}
+	return m, cmd
+}

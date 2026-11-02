@@ -17,7 +17,7 @@ import (
 
 func TestNewTaskFormCreatesTask(t *testing.T) {
 	m, loader := sizedLoaded(t, baseOptions(), 80, 24)
-	m, _ = send(t, m, keyPress('a'))
+	m = leader(t, m, 't', 'n')
 	if m.form.Kind() != editor.KindNew || m.focus != FocusInspector {
 		t.Fatalf("form kind = %v, focus = %v, want NEW TASK in the inspector", m.form.Kind(), m.focus)
 	}
@@ -82,7 +82,7 @@ func TestNewTaskFormCreatesTask(t *testing.T) {
 
 func TestDescriptionPreviewRendersAndSaves(t *testing.T) {
 	m, loader := sizedLoaded(t, baseOptions(), 80, 24)
-	m, _ = send(t, m, keyPress('a'))
+	m = leader(t, m, 't', 'n')
 	m = typeText(t, m, "Markdown task")
 	for range 4 {
 		m, _ = send(t, m, specialKey(tea.KeyTab))
@@ -128,7 +128,7 @@ func TestDescriptionPreviewRendersAndSaves(t *testing.T) {
 func TestEditFormUpdatesOnlyChangedFields(t *testing.T) {
 	m, loader := sizedLoaded(t, baseOptions(), 80, 24)
 	m, _ = send(t, m, keyPress('j'))
-	m, _ = send(t, m, keyPress('e'))
+	m = leader(t, m, 't', 'e')
 	if m.form.Kind() != editor.KindEdit || m.form.TaskID() != 2 {
 		t.Fatalf("form = (%v, %s), want edit TSK-2", m.form.Kind(), m.form.TaskID())
 	}
@@ -177,7 +177,7 @@ func TestEditFormUpdatesOnlyChangedFields(t *testing.T) {
 func TestEditFormWithoutChangesDoesNotSubmit(t *testing.T) {
 	m, loader := sizedLoaded(t, baseOptions(), 80, 24)
 	m, _ = send(t, m, keyPress('j'))
-	m, _ = send(t, m, keyPress('e'))
+	m = leader(t, m, 't', 'e')
 	m, cmd := send(t, m, specialKey(tea.KeyEnter))
 	if cmd != nil {
 		t.Fatal("unchanged form returned a command")
@@ -197,7 +197,7 @@ func TestEditFormClearParent(t *testing.T) {
 	if m.tree.SelectedID() != 3 {
 		t.Fatalf("selected = %s, want TSK-3", m.tree.SelectedID())
 	}
-	m, _ = send(t, m, keyPress('e'))
+	m = leader(t, m, 't', 'e')
 	// Move to PARENT and choose the clear row.
 	m, _ = send(t, m, specialKey(tea.KeyTab))
 	m, _ = send(t, m, specialKey(tea.KeySpace))
@@ -219,7 +219,7 @@ func TestEditFormClearParent(t *testing.T) {
 func TestStatusFormAppliesTransition(t *testing.T) {
 	m, loader := sizedLoaded(t, baseOptions(), 80, 24)
 	m, _ = send(t, m, keyPress('j'))
-	m, _ = send(t, m, keyPress('s'))
+	m = leader(t, m, 't', 's')
 	if m.form.Kind() != editor.KindStatus {
 		t.Fatalf("form = %v, want the status picker", m.form.Kind())
 	}
@@ -254,7 +254,7 @@ func TestStatusFormAppliesTransition(t *testing.T) {
 
 func TestStatusFormRefusesTerminalTask(t *testing.T) {
 	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
-	m, cmd := send(t, m, keyPress('s'))
+	m, cmd := leaderCmd(t, m, 't', 's')
 	if cmd != nil || m.form.Kind() != editor.KindNone {
 		t.Fatalf("terminal task opened a status form")
 	}
@@ -277,7 +277,7 @@ func TestClaimActionRecordsAgent(t *testing.T) {
 		t.Fatalf("selected = %s, want TSK-5", m.tree.SelectedID())
 	}
 
-	m, cmd := send(t, m, keyPress('c'))
+	m, cmd := leaderCmd(t, m, 't', 'c')
 	msg := runCmd(t, cmd).(claimMsg)
 	if msg.err != nil {
 		t.Fatalf("claim error = %v", msg.err)
@@ -301,7 +301,7 @@ func TestUnclaimActionClearsClaim(t *testing.T) {
 		t.Fatalf("selected = %s, want TSK-2", m.tree.SelectedID())
 	}
 
-	m, cmd := send(t, m, keyPress('U'))
+	m, cmd := leaderCmd(t, m, 't', 'u')
 	msg, ok := runCmd(t, cmd).(unclaimMsg)
 	if !ok {
 		t.Fatalf("unclaim returned %T, want unclaimMsg", msg)
@@ -333,7 +333,7 @@ func TestUnclaimActionSurfacesFailure(t *testing.T) {
 		t.Fatalf("selected = %s, want TSK-1", m.tree.SelectedID())
 	}
 
-	m, cmd := send(t, m, keyPress('U'))
+	m, cmd := leaderCmd(t, m, 't', 'u')
 	msg := runCmd(t, cmd).(unclaimMsg)
 	if !errors.Is(msg.err, core.ErrConflict) {
 		t.Fatalf("unclaim error = %v, want ErrConflict", msg.err)
@@ -347,7 +347,7 @@ func TestUnclaimActionSurfacesFailure(t *testing.T) {
 
 func TestClaimActionSurfacesFailure(t *testing.T) {
 	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
-	m, cmd := send(t, m, keyPress('c'))
+	m, cmd := leaderCmd(t, m, 't', 'c')
 	msg := runCmd(t, cmd).(claimMsg)
 	if !errors.Is(msg.err, core.ErrConflict) {
 		t.Fatalf("claim error = %v, want conflict", msg.err)
@@ -363,7 +363,7 @@ func TestClaimActionSurfacesFailure(t *testing.T) {
 
 func TestFormTextKeysDoNotTriggerCommands(t *testing.T) {
 	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
-	m, _ = send(t, m, keyPress('a'))
+	m = leader(t, m, 't', 'n')
 	m, cmd := send(t, m, keyPress('q'))
 	if cmd != nil {
 		t.Fatalf("q in a text field returned a command")
@@ -380,7 +380,7 @@ func TestFormTextKeysDoNotTriggerCommands(t *testing.T) {
 
 func TestFormCycleFocusBackwards(t *testing.T) {
 	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
-	m, _ = send(t, m, keyPress('a'))
+	m = leader(t, m, 't', 'n')
 	m, _ = send(t, m, specialKey(tea.KeyTab))
 	if m.form.FocusField() != editor.ParentField {
 		t.Fatalf("focus = %d, want PARENT", m.form.FocusField())
@@ -393,7 +393,7 @@ func TestFormCycleFocusBackwards(t *testing.T) {
 
 func TestTaskFormIsAModalWithRequiredAndChevrons(t *testing.T) {
 	m, _ := sizedLoaded(t, baseOptions(), 120, 30)
-	m, _ = send(t, m, keyPress('a'))
+	m = leader(t, m, 't', 'n')
 
 	lines := strings.Split(ansi.Strip(m.View().Content), "\n")
 	// The deck is 28 rows on a 30-row terminal; the 25-row form card is centred
@@ -419,7 +419,7 @@ func TestTaskFormIsAModalWithRequiredAndChevrons(t *testing.T) {
 	}
 
 	narrow, _ := sizedLoaded(t, baseOptions(), 80, 24)
-	narrow, _ = send(t, narrow, keyPress('a'))
+	narrow = leader(t, narrow, 't', 'n')
 	lines = strings.Split(ansi.Strip(narrow.View().Content), "\n")
 	if !strings.Contains(lines[1], "TASKS") || !strings.Contains(lines[1], "Repo contract and module path") {
 		t.Fatalf("the desk is not visible above the 80-column modal:\n%s", ansi.Strip(narrow.View().Content))
@@ -432,7 +432,7 @@ func TestTaskFormIsAModalWithRequiredAndChevrons(t *testing.T) {
 	}
 
 	slim, _ := sizedLoaded(t, baseOptions(), 60, 24)
-	slim, _ = send(t, slim, keyPress('a'))
+	slim = leader(t, slim, 't', 'n')
 	lines = strings.Split(ansi.Strip(slim.View().Content), "\n")
 	if strings.Contains(lines[1], "╔") {
 		t.Fatalf("the narrow deck card is focused behind the modal:\n%s", ansi.Strip(slim.View().Content))
@@ -441,7 +441,7 @@ func TestTaskFormIsAModalWithRequiredAndChevrons(t *testing.T) {
 
 func TestTextareaKeepsNewlinesAndSavesWithCtrlS(t *testing.T) {
 	m, loader := sizedLoaded(t, baseOptions(), 80, 24)
-	m, _ = send(t, m, keyPress('a'))
+	m = leader(t, m, 't', 'n')
 	m = typeText(t, m, "Child task")
 	for range 3 {
 		m, _ = send(t, m, specialKey(tea.KeyTab))
@@ -483,7 +483,7 @@ func TestFormKeepsValidationError(t *testing.T) {
 	m, _ = send(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	m, _ = send(t, m, loadedMsgFor(t, loader))
 
-	m, _ = send(t, m, keyPress('a'))
+	m = leader(t, m, 't', 'n')
 	m = typeText(t, m, "bad")
 	m, cmd := send(t, m, specialKey(tea.KeyEnter))
 	msg := runCmd(t, cmd).(editor.SavedMsg)
@@ -505,7 +505,7 @@ func TestFormKeepsValidationError(t *testing.T) {
 func TestStatusFormConfirmsTerminalTransition(t *testing.T) {
 	m, loader := sizedLoaded(t, baseOptions(), 80, 24)
 	m, _ = send(t, m, keyPress('j'))
-	m, _ = send(t, m, keyPress('s'))
+	m = leader(t, m, 't', 's')
 	m, _ = send(t, m, keyPress('j'))
 	m, _ = send(t, m, keyPress('j'))
 	if got := m.form.Choices()[m.form.Choice()]; got != task.StatusDone {

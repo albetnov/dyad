@@ -17,7 +17,7 @@ import (
 // openParents opens the new-task form and focuses PARENT.
 func openParents(t *testing.T, m Model) Model {
 	t.Helper()
-	m, _ = send(t, m, keyPress('a'))
+	m = leader(t, m, 't', 'n')
 	m = typeText(t, m, "Child task")
 	m, _ = send(t, m, specialKey(tea.KeyTab))
 	return m
@@ -83,7 +83,7 @@ func TestParentPickerSelectsATaskBySearch(t *testing.T) {
 func TestParentPickerExcludesSelfAndDescendants(t *testing.T) {
 	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
 	m, _ = send(t, m, keyPress('j'))
-	m, _ = send(t, m, keyPress('e'))
+	m = leader(t, m, 't', 'e')
 	if m.form.TaskID() != 2 {
 		t.Fatalf("editing = %s, want TSK-2", m.form.TaskID())
 	}
@@ -106,7 +106,7 @@ func TestParentPickerClearsTheParent(t *testing.T) {
 	m, loader := sizedLoaded(t, baseOptions(), 80, 24)
 	m, _ = send(t, m, keyPress('j'))
 	m, _ = send(t, m, keyPress('j'))
-	m, _ = send(t, m, keyPress('e'))
+	m = leader(t, m, 't', 'e')
 	m, _ = send(t, m, specialKey(tea.KeyTab))
 	m, _ = send(t, m, specialKey(tea.KeySpace))
 
@@ -139,7 +139,7 @@ func TestParentPickerEscapeKeepsTheParent(t *testing.T) {
 	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
 	m, _ = send(t, m, keyPress('j'))
 	m, _ = send(t, m, keyPress('j'))
-	m, _ = send(t, m, keyPress('e'))
+	m = leader(t, m, 't', 'e')
 	m, _ = send(t, m, specialKey(tea.KeyTab))
 	m, _ = send(t, m, specialKey(tea.KeySpace))
 	m = typeText(t, m, "auth")

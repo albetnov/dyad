@@ -18,7 +18,7 @@ import (
 
 func openScopes(t *testing.T, m Model) Model {
 	t.Helper()
-	m, _ = send(t, m, keyPress('a'))
+	m = leader(t, m, 't', 'n')
 	m = typeText(t, m, "Scoped task")
 	m, _ = send(t, m, specialKey(tea.KeyTab)) // PARENT
 	m, _ = send(t, m, specialKey(tea.KeyTab)) // SCOPES
@@ -152,7 +152,7 @@ func TestScopePickerOpensWithTypedFilter(t *testing.T) {
 func TestScopePickerKeepsCurrentScopesSelected(t *testing.T) {
 	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
 	m, _ = send(t, m, keyPress('j'))
-	m, _ = send(t, m, keyPress('e'))
+	m = leader(t, m, 't', 'e')
 	m, _ = send(t, m, specialKey(tea.KeyTab)) // PARENT
 	m, _ = send(t, m, specialKey(tea.KeyTab)) // SCOPES
 	m, cmd := send(t, m, specialKey(tea.KeySpace))
@@ -176,7 +176,7 @@ func TestScopePickerEmptyLedgerOffersCustomScope(t *testing.T) {
 	m := New(t.Context(), Backend{Loader: loader}, baseOptions())
 	m, _ = send(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	m, _ = send(t, m, loadedMsg{project: fixtureProject()})
-	m, _ = send(t, m, keyPress('a'))
+	m = leader(t, m, 't', 'n')
 	m, _ = send(t, m, specialKey(tea.KeyTab))
 	m, _ = send(t, m, specialKey(tea.KeyTab))
 	m, cmd := send(t, m, specialKey(tea.KeySpace))
@@ -214,7 +214,7 @@ func TestScopePickerBoundsLongLists(t *testing.T) {
 	m := New(t.Context(), Backend{Loader: loader}, baseOptions())
 	m, _ = send(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	m, _ = send(t, m, loadedMsg{project: fixtureProject(), tasks: tasks})
-	m, _ = send(t, m, keyPress('a'))
+	m = leader(t, m, 't', 'n')
 	m, _ = send(t, m, specialKey(tea.KeyTab))
 	m, _ = send(t, m, specialKey(tea.KeyTab))
 	m, _ = send(t, m, specialKey(tea.KeySpace))
@@ -255,7 +255,7 @@ func TestScopePickerSurvivesCatalogFailure(t *testing.T) {
 	m := New(t.Context(), Backend{Loader: loader, Catalog: failingScopeCatalog{loader}}, baseOptions())
 	m, _ = send(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	m, _ = send(t, m, loadedMsgFor(t, loader))
-	m, _ = send(t, m, keyPress('a'))
+	m = leader(t, m, 't', 'n')
 	m, _ = send(t, m, specialKey(tea.KeyTab))
 	m, _ = send(t, m, specialKey(tea.KeyTab))
 	m, cmd := send(t, m, specialKey(tea.KeySpace))

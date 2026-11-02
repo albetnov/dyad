@@ -127,7 +127,7 @@ func TestAttachmentDrawerListsFiles(t *testing.T) {
 	m, _ := sizedLoaded(t, baseOptions(), 120, 30)
 	m, _ = send(t, m, keyPress('j'))
 	m, _ = send(t, m, detailMsg{taskID: 2, detail: fixtureDetail()[2]})
-	m, _ = send(t, m, keyPress('f'))
+	m = leader(t, m, 'f', 't')
 
 	if !m.drawer.Open() || m.drawer.Kind() != drawer.KindAttachments {
 		t.Fatalf("drawer = %v/%v, want attachments", m.drawer.Open(), m.drawer.Kind())
@@ -162,7 +162,7 @@ func TestAttachmentDrawerListsFiles(t *testing.T) {
 func TestAttachmentDrawerTeachesWhenEmpty(t *testing.T) {
 	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
 	m, _ = send(t, m, detailMsg{taskID: 1, detail: emptyDetail(1)})
-	m, _ = send(t, m, keyPress('f'))
+	m = leader(t, m, 'f', 't')
 
 	content := ansi.Strip(strings.Join(m.drawer.Content(), "\n"))
 	for _, want := range []string{"No files attached to TSK-1.", "dyad attachment add TSK-1 PATH"} {
@@ -175,7 +175,7 @@ func TestAttachmentDrawerTeachesWhenEmpty(t *testing.T) {
 func TestAttachmentDrawerRefreshesWithDetail(t *testing.T) {
 	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
 	m, _ = send(t, m, keyPress('j'))
-	m, cmd := send(t, m, keyPress('f'))
+	m, cmd := leaderCmd(t, m, 'f', 't')
 	if cmd == nil {
 		t.Fatal("opening the drawer without a loaded detail should request it")
 	}

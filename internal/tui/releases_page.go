@@ -112,7 +112,8 @@ func (m Model) releasesHints() []hint {
 		vertical = "scroll"
 	}
 	hints := []hint{
-		{keys: "q", desc: "quit", action: actionQuit},
+		{keys: "space", desc: "keys"},
+		{keys: "?", desc: "all keys"},
 		{keys: "esc", desc: "back"},
 		{keys: "tab", desc: "pane"},
 		{keys: "j/k", desc: vertical},
@@ -125,8 +126,6 @@ func (m Model) releasesHints() []hint {
 		hints = append(hints, hint{keys: "enter", desc: label})
 	}
 	return append(hints,
-		hint{keys: "pgup/dn", desc: "detail"},
-		hint{keys: "g/G", desc: "ends"},
-		hint{keys: "r", desc: "refresh", action: actionRefresh},
+		hint{keys: "q", desc: "quit", action: actionQuit},
 	)
 }

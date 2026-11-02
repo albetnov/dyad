@@ -1,16 +1,16 @@
 [1;7m [m[1;7mDyad[m[1;7m  [m[7mmaneku[m[1;7m         [m[7;2mupdated 2m ago[m[1;7m  [m[1;7m 1 in flight [m[1;7m  [m[1;7m 2 held [m[1;7m  [m[1;7m 5 records [m[1;7m  [m[7;2mmono[m
-╔═ [1mTASKS[m ══════════════════════╗ ╭─ [1mTSK-5  TUI shell[m ──────────────────────────╮
-║ [1mF[m[2m  owner unclaimed[m       [2m2/5[m ║ │ [2mloading...[m                                  │
-║ ╭─ [1mTSK-1[m ──────────────────╮ ║ │                                             │
-║ │ [2m [m  Repo contrac...[1;7m DONE [m │ ║ │                                             │
-║ │ [2munclaimed[m                │ ║ │                                             │
-║ │ [2mREL-3[m          [2mMOVED 39m[m │ ║ │                                             │
-║ ╰──────────────────────────╯ ║ │                                             │
-║ [1;7m╭─ [m[1;7mTSK-5[m[1;7m ──────────────────[m[1;7m╮[m ║ │                                             │
-║ [1;7m│[m[1;7m [m[1;7;2m [m[1;7m [m[1;7m TUI shell[m[1;7m      [m[1;7m OPEN [m[1;7m [m[1;7m│[m ║ │                                             │
-║[1;7m▌[m[1;7m│[m[1;7m [m[1;7;2munclaimed[m[1;7m               [m[1;7m[m[1;7m [m[1;7m│[m ║ │                                             │
-║ [1;7m│[m[1;7m [m[1;7;2mREL-3[m[1;7m         [m[1;7m [m[1;7;2mMOVED 37m[m[1;7m [m[1;7m│[m ║ │                                             │
-║ [1;7m╰──────────────────────────╯[m ║ │                                             │
+╔═ [1mOWNER[m ════════════════ 5/5 ═╗ ╭─ [1mTSK-5  TUI shell[m ──────────────────────────╮
+║[1;7m▌[m[1;7;2m[ ] [m[1;7munclaimed[m[1;7m            [m[1;7;2m  2[m ║ │ [2mloading...[m                                  │
+║ [2m[ ] [m[1mclaimed[m              [2m  3[m ║ │                                             │
+║ [2m[ ] [m[1mmine[m                 [2m  0[m ║ │                                             │
+║ [2m[ ] [m[1mstale claim[m          [2m  0[m ║ │                                             │
+║                              ║ │                                             │
+║                              ║ │                                             │
+║                              ║ │                                             │
+║                              ║ │                                             │
+║                              ║ │                                             │
+║                              ║ │                                             │
+║                              ║ │                                             │
 ║                              ║ │                                             │
 ║                              ║ │                                             │
 ║                              ║ │                                             │
@@ -21,4 +21,4 @@
 ║                              ║ │                                             │
 ║                              ║ │                                             │
 ╚══════════════════════════════╝ ╰─────────────────────────────────────────────╯
- [1mq[m [2mquit[m  [1m1[m [2mglance[m  [1mtab[m [2mpane[m  [1ma[m [2mnew[m  [1me[m [2medit[m  [1ms[m [2mstatus[m  [1mc[m [2mclaim[m  [1mD[m [2mdelete[m  [1mf[m [2mfiles[m
+ [1mj/k[m [2mmove[m  [1mspace[m [2mtoggle[m  [1mx[m [2mclear facet[m  [1mh[m [2mback[m  [1mesc[m [2mclose[m                       

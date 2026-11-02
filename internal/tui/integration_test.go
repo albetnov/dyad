@@ -30,10 +30,18 @@ func TestTeaLifecycleFlow(t *testing.T) {
 		}, teatest.WithDuration(3*time.Second), teatest.WithCheckInterval(20*time.Millisecond))
 	}
 
+	leader := func(keys string) {
+		t.Helper()
+		tm.Type(" ")
+		for _, r := range keys {
+			tm.Type(string(r))
+		}
+	}
+
 	wait("maneku")
 
 	// Create a task through the inspector form.
-	tm.Type("a")
+	leader("tn")
 	wait("NEW TASK")
 	tm.Type("teatest task")
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyTab})
@@ -48,25 +56,25 @@ func TestTeaLifecycleFlow(t *testing.T) {
 	for range 3 {
 		tm.Type("k")
 	}
-	tm.Type("s")
+	leader("ts")
 	wait("STATUS TSK-2")
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
 	wait("REVIEW")
 
 	// Claim as the configured self-reported identity, then force an unclaim.
-	tm.Type("c")
+	leader("tc")
 	wait("teatest · test-harness")
-	tm.Type("U")
+	leader("tu")
 	wait("OPEN")
 
 	// Browse both drawers.
-	tm.Type("d")
+	leader("d")
 	wait("DECISIONS")
-	tm.Type("Q")
+	leader("q")
 	wait("QUESTIONS")
 
 	// Cut a blocked release through its forced-cut confirmation.
-	tm.Type("R")
+	tm.Type("3")
 	wait("RELEASES")
 	tm.Type("j")
 	wait("BLOCKED")
@@ -121,16 +129,24 @@ func TestTeaGlanceFlow(t *testing.T) {
 		}, teatest.WithDuration(3*time.Second), teatest.WithCheckInterval(20*time.Millisecond))
 	}
 
+	leader := func(keys string) {
+		t.Helper()
+		tm.Type(" ")
+		for _, r := range keys {
+			tm.Type(string(r))
+		}
+	}
+
 	wait("GLANCE")
 	tm.Type("2")
 	wait("TASKS")
 	tm.Type("1")
 	wait("GLANCE")
-	tm.Type("e")
+	leader("p")
 	wait("DESCRIBE")
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyEscape})
 	wait("GLANCE")
-	tm.Type("R")
+	tm.Type("3")
 	wait("RELEASES")
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyEscape})
 	wait("GLANCE")
