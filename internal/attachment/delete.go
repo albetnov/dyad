@@ -65,6 +65,9 @@ func (s *Service) Delete(ctx context.Context, id core.AttachmentID) (DeleteResul
 	if err != nil {
 		return DeleteResult{}, fmt.Errorf("delete attachment %s: %w", id, err)
 	}
+	for _, removed := range ids {
+		s.markdownCache.Delete(removed)
+	}
 
 	root, err := os.OpenRoot(s.dir)
 	if err != nil {

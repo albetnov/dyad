@@ -1,0 +1,24 @@
+[1;7m [m[1;7mDyad[m[1;7m  [m[7mmaneku[m[1;7m         [m[7;2mupdated 2m ago[m[1;7m  [m[1;7m 1 in flight [m[1;7m  [m[1;7m 2 held [m[1;7m  [m[1;7m 5 records [m[1;7m  [m[7;2mmono[m
+╭─ [1mTASKS[m ──────────────────────╮ ╔═ [1mATT-3  notes.txt[m ══════ TEXT 4L · PARTIAL ═╗
+│ ╭─ [1mTSK-1[m ──────────────────╮ │ ║ [2m    1 [malpha                                 ║
+│ │ [2m [m  Repo contrac...[1;7m DONE [m │ │ ║ [2m    2 [m    indented code                     ║
+│ │ [2munclaimed[m                │ │ ║ [2m    3 [m                                      ║
+│ │ [2mREL-3[m          [2mMOVED 39m[m │ │ ║ [2m    4 [mfinal line                            ║
+│ ╰──────────────────────────╯ │ ║                                             ║
+│ ╭─ [1mTSK-2[m ─── [2mSELF-REPORTED[m ╮ │ ║ [2mpreview truncated at 36 B of 4 KiB · o[m      ║
+│ │ [2m▾[m·[4m [m[4;4mO[m[4;4mA[m[4;4mu[m[4;4mt[m[4;4mh[m[4;4m.[m[4;4m.[m[4;4m.[m[1;7m IN PROGRESS [m │ │ ║ [2mopens the full file[m                         ║
+│ │ [2magent-a · omp · deeps...[m │ │ ║                                             ║
+│ │ [1mPARTIAL 60%[m     [2mMOVED 6m[m │ │ ║                                             ║
+│ ╰──────────────────────────╯ │ ║                                             ║
+│   ╭─ [1mTSK-3[m ─ [2mSELF-REPORTED[m ╮ │ ║                                             ║
+│   │ [2m [m? Route wi...[1;7m REVIEW [m │ │ ║                                             ║
+│   │ [2munknown[m                │ │ ║                                             ║
+│   │ [2mREL-1[m        [2mMOVED 20m[m │ │ ║                                             ║
+│   ╰────────────────────────╯ │ ║                                             ║
+│   ╭─ [1mTSK-4[m ─ [2mSELF-REPORTED[m ╮ │ ║                                             ║
+│   │ [2m [m! FTS search[1;7m BLOCKED [m │ │ ║                                             ║
+│   │ [2munknown[m                │ │ ║                                             ║
+│   │ [2mREL-2[m         [2mMOVED 2m[m │ │ ║                                             ║
+│   ╰────────────────────────╯ │ ║                                             ║
+╰──────────────────────────────╯ ╚═════════════════════════════════════════════╝
+ [1mj/k[m [2mscroll[m  [1mpgup/dn[m [2mpage[m  [1mo[m [2msystem[m  [1mesc[m [2mback[m                                   

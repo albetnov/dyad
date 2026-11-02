@@ -28,6 +28,27 @@ const (
 	KindAttachments
 )
 
+// previewState is the attachment reader that replaces the list and detail
+// while it is open. The attachment revision is immutable, so its raw lines and
+// rendered cache stay valid until the reader closes.
+type previewState struct {
+	active     bool
+	loading    bool
+	attachment attachment.Attachment
+	data       []byte
+	lines      []string
+	size       int64
+	truncated  bool
+	sections   []attachment.MarkdownSection
+	section    int
+	offsets    []int
+	toc        bool
+	offset     int
+	tocOffset  int
+	err        error
+	cache      previewCache
+}
+
 // Model is the drawer component: it owns the open kind, the record snapshot it
 // lists, the selection, and both scroll windows.
 type Model struct {
@@ -43,6 +64,9 @@ type Model struct {
 	index  int
 	offset int
 	detail int
+
+	preview previewState
+	notice  error
 
 	loaded  bool
 	loading bool
@@ -62,6 +86,7 @@ func New(styles theme.Styles, binds keys.Map) Model {
 // SetStyles swaps the style tokens after the terminal reported its ground.
 func (m *Model) SetStyles(styles theme.Styles) {
 	m.styles = styles
+	m.preview.cache = previewCache{}
 }
 
 // SetFocus records whether the drawer owns the keyboard.
@@ -73,6 +98,7 @@ func (m *Model) SetFocus(focused bool) {
 func (m *Model) SetGeometry(width, rows int) {
 	m.width = max(1, width)
 	m.rows = max(1, rows)
+	m.preview.cache = previewCache{}
 }
 
 // Toggle opens the drawer on kind, or closes it when it already shows that
@@ -88,6 +114,8 @@ func (m *Model) Toggle(kind Kind) bool {
 	m.detail = 0
 	m.err = nil
 	m.loading = false
+	m.notice = nil
+	m.preview = previewState{}
 	if kind != KindAttachments {
 		m.attachments = nil
 		m.attachmentTask = 0
@@ -103,6 +131,8 @@ func (m *Model) Close() {
 	m.detail = 0
 	m.err = nil
 	m.loading = false
+	m.notice = nil
+	m.preview = previewState{}
 }
 
 // Open reports whether a drawer occupies the inspector.
@@ -152,11 +182,101 @@ func (m *Model) SelectAttachment(id core.AttachmentID) bool {
 		if item.ID == id {
 			m.index = index
 			m.detail = 0
+			m.notice = nil
+			m.preview = previewState{}
 			m.ensureVisible()
 			return true
 		}
 	}
 	return false
+}
+
+// SelectedAttachment returns the file under the attachment selection.
+func (m *Model) SelectedAttachment() (attachment.Attachment, bool) {
+	if m.kind != KindAttachments || m.index < 0 || m.index >= len(m.attachments) {
+		return attachment.Attachment{}, false
+	}
+	return m.attachments[m.index], true
+}
+
+// SetPreviewLoading opens the reader on item and marks its bytes as loading.
+func (m *Model) SetPreviewLoading(item attachment.Attachment) {
+	m.notice = nil
+	m.preview = previewState{active: true, loading: true, attachment: item}
+}
+
+// SetPreview fills the reader. The message is ignored when the reader closed
+// or moved to another file while the read was in flight.
+func (m *Model) SetPreview(preview attachment.Preview, err error) {
+	if !m.preview.active || m.kind != KindAttachments {
+		return
+	}
+	if preview.Attachment.ID.Valid() && preview.Attachment.ID != m.preview.attachment.ID {
+		return
+	}
+	m.preview.loading = false
+	m.preview.err = err
+	m.preview.cache = previewCache{}
+	m.preview.offset = 0
+	m.preview.tocOffset = 0
+	m.preview.section = 0
+	m.preview.offsets = nil
+	m.preview.toc = false
+	if err != nil {
+		m.preview.data = nil
+		m.preview.lines = nil
+		m.preview.sections = nil
+		return
+	}
+	m.preview.attachment = preview.Attachment
+	m.preview.data = preview.Data
+	m.preview.lines = attachment.TextLines(preview.Data)
+	m.preview.size = preview.Size
+	m.preview.truncated = preview.Truncated
+	m.preview.sections = preview.Sections
+}
+
+// ClosePreview returns the drawer to its list and detail while keeping the
+// attachment selection.
+func (m *Model) ClosePreview() {
+	m.preview = previewState{}
+	m.notice = nil
+}
+
+// Previewing reports whether the attachment reader owns the card.
+func (m *Model) Previewing() bool {
+	return m.kind == KindAttachments && m.preview.active
+}
+
+// PreviewID is the revision the reader holds, or zero.
+func (m *Model) PreviewID() core.AttachmentID {
+	if !m.preview.active {
+		return 0
+	}
+	return m.preview.attachment.ID
+}
+
+// HasSections reports whether the open Markdown reader has a table of
+// contents.
+func (m *Model) HasSections() bool {
+	return m.preview.active && len(m.preview.sections) > 0
+}
+
+// TOCMode reports whether the reader is showing the full-width contents list.
+func (m *Model) TOCMode() bool {
+	return m.preview.active && m.preview.toc
+}
+
+// TOCVisible reports whether the selected section carries the tab.
+func (m *Model) TOCVisible() bool {
+	return m.preview.active && (m.preview.toc || m.railVisible())
+}
+
+// SetNotice records a failure that belongs above the drawer content, such as a
+// system opener that cannot start.
+func (m *Model) SetNotice(err error) {
+	m.notice = err
+	m.ensureVisible()
 }
 
 // SetAttachments replaces the file list for a selected task.
@@ -166,6 +286,8 @@ func (m *Model) SetAttachments(taskID core.TaskID, attachments []attachment.Atta
 	m.loading = false
 	m.err = nil
 	m.loaded = true
+	m.notice = nil
+	m.preview = previewState{}
 	m.detail = 0
 	m.index = clamp(m.index, 0, max(0, m.Len()-1))
 	m.ensureVisible()
@@ -178,6 +300,8 @@ func (m *Model) SetAttachmentsLoading(taskID core.TaskID) {
 	m.loading = true
 	m.loaded = false
 	m.err = nil
+	m.notice = nil
+	m.preview = previewState{}
 	m.index = 0
 	m.offset = 0
 	m.detail = 0
@@ -236,6 +360,10 @@ func (m *Model) Update(msg tea.Msg) tea.Cmd {
 	if !ok {
 		return nil
 	}
+	if m.preview.active {
+		m.updatePreview(press)
+		return nil
+	}
 	switch {
 	case key.Matches(press, m.keys.Up):
 		m.Move(-1)
@@ -253,6 +381,145 @@ func (m *Model) Update(msg tea.Msg) tea.Cmd {
 	return nil
 }
 
+// updatePreview owns the keys while the reader is open. Enter and Esc are
+// handled by the shell because they change the surface rather than the scroll.
+func (m *Model) updatePreview(press tea.KeyPressMsg) {
+	if m.preview.loading || m.preview.err != nil {
+		return
+	}
+	switch {
+	case key.Matches(press, m.keys.TOC):
+		if len(m.preview.sections) > 0 {
+			m.preview.toc = !m.preview.toc
+			m.preview.offset = m.sectionOffset()
+			m.ensureTOCVisible()
+		}
+		return
+	case key.Matches(press, m.keys.Fold):
+		m.moveSection(-1)
+		return
+	case key.Matches(press, m.keys.Unfold):
+		m.moveSection(1)
+		return
+	case key.Matches(press, m.keys.Top):
+		if len(m.preview.sections) > 0 {
+			m.selectSection(0)
+		} else {
+			m.preview.offset = 0
+		}
+		return
+	case key.Matches(press, m.keys.Bottom):
+		if len(m.preview.sections) > 0 {
+			m.selectSection(len(m.preview.sections) - 1)
+		} else {
+			m.preview.offset = max(0, len(m.previewBody())-m.previewRows())
+		}
+		return
+	}
+
+	if m.preview.toc {
+		switch {
+		case key.Matches(press, m.keys.Up):
+			m.moveSection(-1)
+		case key.Matches(press, m.keys.Down):
+			m.moveSection(1)
+		case key.Matches(press, m.keys.PageUp):
+			m.moveSection(-m.previewRows())
+		case key.Matches(press, m.keys.PageDown):
+			m.moveSection(m.previewRows())
+		case key.Matches(press, m.keys.Toggle):
+			m.preview.toc = false
+			m.preview.offset = m.sectionOffset()
+		}
+		return
+	}
+
+	switch {
+	case key.Matches(press, m.keys.Up):
+		m.scrollPreview(-1)
+	case key.Matches(press, m.keys.Down):
+		m.scrollPreview(1)
+	case key.Matches(press, m.keys.PageUp):
+		m.scrollPreview(-max(1, m.previewRows()-1))
+	case key.Matches(press, m.keys.PageDown):
+		m.scrollPreview(max(1, m.previewRows()-1))
+	case key.Matches(press, m.keys.Toggle):
+		if len(m.preview.sections) > 0 {
+			m.preview.toc = true
+			m.ensureTOCVisible()
+		}
+	}
+}
+
+func (m *Model) selectSection(index int) {
+	if len(m.preview.sections) == 0 {
+		return
+	}
+	m.preview.section = clamp(index, 0, len(m.preview.sections)-1)
+	m.preview.offset = m.sectionOffset()
+	m.ensureTOCVisible()
+}
+
+// sectionOffset returns the rendered body offset of the selected section.
+func (m *Model) sectionOffset() int {
+	if len(m.preview.sections) == 0 {
+		return 0
+	}
+	m.previewBody()
+	index := clamp(m.preview.section, 0, len(m.preview.sections)-1)
+	if index < len(m.preview.offsets) {
+		return m.preview.offsets[index]
+	}
+	return 0
+}
+
+func (m *Model) moveSection(delta int) {
+	m.selectSection(m.preview.section + delta)
+}
+
+func (m *Model) scrollPreview(delta int) {
+	rows := m.previewRows()
+	maximum := max(0, len(m.previewBody())-rows)
+	m.preview.offset = clamp(m.preview.offset+delta, 0, maximum)
+	m.syncSectionToOffset()
+}
+
+// syncSectionToOffset keeps the ToC selection on the section at the top of the
+// body as the reader scrolls.
+func (m *Model) syncSectionToOffset() {
+	if len(m.preview.offsets) == 0 {
+		return
+	}
+	section := 0
+	for index, offset := range m.preview.offsets {
+		if offset > m.preview.offset {
+			break
+		}
+		section = index
+	}
+	m.preview.section = section
+	m.ensureTOCVisible()
+}
+
+func (m *Model) ensureTOCVisible() {
+	rows := m.previewRows()
+	if rows <= 0 {
+		return
+	}
+	if m.preview.section < m.preview.tocOffset {
+		m.preview.tocOffset = m.preview.section
+	}
+	if m.preview.section >= m.preview.tocOffset+rows {
+		m.preview.tocOffset = m.preview.section - rows + 1
+	}
+	m.preview.tocOffset = clamp(m.preview.tocOffset, 0, max(0, len(m.preview.sections)-rows))
+}
+
+// previewRows is the content height left below the notice banner.
+func (m *Model) previewRows() int {
+	return max(1, m.rows-len(m.noticeLines(m.width)))
+}
+
 func (m *Model) moveTo(index int) {
 	length := m.Len()
 	if length == 0 {
@@ -263,6 +530,7 @@ func (m *Model) moveTo(index int) {
 	next := clamp(index, 0, length-1)
 	if next != m.index {
 		m.detail = 0
+		m.notice = nil
 	}
 	m.index = next
 	m.ensureVisible()

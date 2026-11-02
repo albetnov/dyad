@@ -42,6 +42,10 @@ type fakeLoader struct {
 	questions     []question.Question
 	releases      []release.Detail
 	attachments   []attachment.Attachment
+	previews      map[core.AttachmentID]attachment.Preview
+	previewErr    error
+	opened        []core.AttachmentID
+	openErr       error
 	cuts          []release.CutInput
 	searchResults []search.Result
 	searchErr     error
@@ -98,6 +102,27 @@ func (f *fakeLoader) Questions(context.Context) ([]question.Question, error) {
 
 func (f *fakeLoader) Attachments(context.Context) ([]attachment.Attachment, error) {
 	return f.attachments, nil
+}
+
+func (f *fakeLoader) PreviewAttachment(_ context.Context, id core.AttachmentID) (attachment.Preview, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if f.previewErr != nil {
+		return attachment.Preview{}, f.previewErr
+	}
+	if preview, ok := f.previews[id]; ok {
+		return preview, nil
+	}
+	return attachment.Preview{}, core.ErrNotFound
+}
+
+func (f *fakeLoader) OpenAttachment(_ context.Context, item attachment.Attachment) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.opened = append(f.opened, item.ID)
+	return f.openErr
 }
 
 func (f *fakeLoader) UpdateProjectDescription(_ context.Context, _ core.ProjectID, description string) (project.Project, error) {
@@ -530,6 +555,45 @@ func fixtureAttachments() []attachment.Attachment {
 	return attachments
 }
 
+// fixturePreviews supplies the reader window for the Markdown fixture. The
+// section spans match the document's line numbers.
+func fixturePreviews() map[core.AttachmentID]attachment.Preview {
+	content := `# OAuth discovery
+
+Refresh tokens rotate.
+
+## Authorization code
+
+The client redirects with a challenge.
+
+### PKCE
+
+Verifier and challenge travel separately.
+
+## Refresh tokens
+
+Rotate and revoke.
+
+# Operations
+
+Run the smoke check.`
+	attachments := fixtureAttachments()
+	return map[core.AttachmentID]attachment.Preview{
+		1: {
+			Attachment: attachments[0],
+			Data:       []byte(content),
+			Size:       int64(len(content)),
+			Sections: []attachment.MarkdownSection{
+				{ID: "oauth-discovery", Title: "OAuth discovery", Level: 1, StartLine: 1, EndLine: 16},
+				{ID: "authorization-code", Title: "Authorization code", Level: 2, StartLine: 5, EndLine: 12},
+				{ID: "pkce", Title: "PKCE", Level: 3, StartLine: 9, EndLine: 12},
+				{ID: "refresh-tokens", Title: "Refresh tokens", Level: 2, StartLine: 13, EndLine: 16},
+				{ID: "operations", Title: "Operations", Level: 1, StartLine: 17, EndLine: 19},
+			},
+		},
+	}
+}
+
 func fixtureSearchResults() []search.Result {
 	return []search.Result{
 		{
@@ -590,6 +654,7 @@ func newFakeLoader() *fakeLoader {
 		questions:     fixtureQuestions(),
 		releases:      fixtureReleases(),
 		attachments:   fixtureAttachments(),
+		previews:      fixturePreviews(),
 		searchResults: fixtureSearchResults(),
 	}
 }
@@ -597,7 +662,7 @@ func newFakeLoader() *fakeLoader {
 func newTestModel(t *testing.T, options Options) (Model, *fakeLoader) {
 	t.Helper()
 	loader := newFakeLoader()
-	backend := Backend{Loader: loader, Editor: loader, Catalog: loader}
+	backend := Backend{Loader: loader, Editor: loader, Catalog: loader, Opener: loader}
 	return docketModel(New(context.Background(), backend, options)), loader
 }
 
@@ -744,7 +809,7 @@ func glanceModel(t *testing.T, options Options, width, height int) (Model, *fake
 	loader := newFakeLoader()
 	loader.project.Description = "## Local-first ledger\n\nOne database for **tasks, decisions, and questions**, addressed by humans and agents.\n\nFiles live in XDG. Nothing is written into the repository."
 	spreadIntake(loader)
-	backend := Backend{Loader: loader, Editor: loader, Catalog: loader, Projects: loader}
+	backend := Backend{Loader: loader, Editor: loader, Catalog: loader, Projects: loader, Opener: loader}
 	m := New(context.Background(), backend, options)
 	m, _ = send(t, m, tea.WindowSizeMsg{Width: width, Height: height})
 	m, _ = send(t, m, loadedMsgFor(t, loader))

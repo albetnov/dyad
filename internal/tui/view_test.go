@@ -95,6 +95,35 @@ func prepareAttachmentsEmpty(t *testing.T, m Model) Model {
 	return m
 }
 
+// prepareAttachmentPreview opens the Markdown reader on the first file.
+func prepareAttachmentPreview(t *testing.T, m Model) Model {
+	t.Helper()
+	m = prepareAttachments(t, m)
+	m, cmd := send(t, m, specialKey(tea.KeyEnter))
+	if cmd == nil {
+		t.Fatal("attachment preview returned no command")
+	}
+	m, _ = send(t, m, runCmd(t, cmd))
+	return m
+}
+
+// prepareAttachmentTOC opens the Markdown reader's full-width table of
+// contents at a narrow width.
+func prepareAttachmentTOC(t *testing.T, m Model) Model {
+	t.Helper()
+	m = prepareAttachmentPreview(t, m)
+	m, _ = send(t, m, keyPress('t'))
+	return m
+}
+
+// prepareAttachmentImage selects the non-text file in the drawer.
+func prepareAttachmentImage(t *testing.T, m Model) Model {
+	t.Helper()
+	m = prepareAttachments(t, m)
+	m, _ = send(t, m, keyPress('j'))
+	return m
+}
+
 // prepareFinderQuery types a query and waits for its result.
 func prepareFinderQuery(t *testing.T, m Model, query string) Model {
 	t.Helper()
@@ -343,6 +372,11 @@ func frameCases() []frameCase {
 		{name: "attachments_80x24", width: 80, height: 24, prepare: prepareAttachments},
 		{name: "attachments_60x12", width: 60, height: 12, prepare: prepareAttachments},
 		{name: "attachments_empty_80x24", width: 80, height: 24, prepare: prepareAttachmentsEmpty},
+		{name: "attachment_preview_120x30", width: 120, height: 30, prepare: prepareAttachmentPreview},
+		{name: "attachment_preview_80x24", width: 80, height: 24, prepare: prepareAttachmentPreview},
+		{name: "attachment_preview_60x12", width: 60, height: 12, prepare: prepareAttachmentPreview},
+		{name: "attachment_toc_60x12", width: 60, height: 12, prepare: prepareAttachmentTOC},
+		{name: "attachment_image_80x24", width: 80, height: 24, prepare: prepareAttachmentImage},
 		{
 			name: "drawer_questions_80x24", width: 80, height: 24,
 			prepare: func(t *testing.T, m Model) Model {
@@ -388,6 +422,10 @@ func frameCases() []frameCase {
 		{name: "color_drawer_decisions_120x30", width: 120, height: 30, color: true, prepare: prepareDecisions},
 		{name: "color_finder_120x30", width: 120, height: 30, color: true, prepare: prepareFinder},
 		{name: "color_attachments_80x24", width: 80, height: 24, color: true, prepare: prepareAttachments},
+		{name: "color_attachment_preview_120x30", width: 120, height: 30, color: true, prepare: prepareAttachmentPreview},
+		{name: "color_attachment_preview_80x24", width: 80, height: 24, color: true, prepare: prepareAttachmentPreview},
+		{name: "color_attachment_toc_60x12", width: 60, height: 12, color: true, prepare: prepareAttachmentTOC},
+		{name: "light_attachment_preview_80x24", width: 80, height: 24, color: true, light: true, prepare: prepareAttachmentPreview},
 		{name: "color_light_wide_120x30", width: 120, height: 30, color: true, light: true},
 		{name: "light_form_preview_80x24", width: 80, height: 24, color: true, light: true, prepare: prepareDescriptionPreview},
 		{

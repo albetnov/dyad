@@ -209,7 +209,7 @@ func New(ctx context.Context, projectID core.ProjectID, projects *project.Servic
 
 	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
 		Name:        "get_attachment",
-		Description: "Read one attachment by ID or dyad:// URI. Text media returns UTF-8 content, binary media returns base64 data, and raster images return image content. Page with offset and limit.",
+		Description: "Read one attachment by ID or dyad:// URI. Markdown media returns a section table of contents by default; use read_in_ranges to fetch line ranges or a Markdown section by id/title. Text media returns UTF-8 content, binary media returns base64 data, and raster images return image content. offset/limit page bytes.",
 	}, s.getAttachment)
 
 	mcpgo.AddTool(s.sdk, &mcpgo.Tool{

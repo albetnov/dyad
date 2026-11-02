@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -58,6 +59,8 @@ type Service struct {
 	tasks TaskLookup
 	clock core.Clock
 	dir   string
+	// markdownCache holds the parsed section index of immutable revisions.
+	markdownCache sync.Map
 }
 
 // NewService constructs an attachment service rooted at dir.

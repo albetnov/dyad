@@ -219,10 +219,14 @@ func Sections() []Section {
 		}},
 		{Title: "DRAWERS", Rows: []Row{
 			{Keys: "space d/q/f", Label: "drawer"},
-			{Keys: "j / k", Label: "move"},
+			{Keys: "enter", Label: "preview text or open file"},
+			{Keys: "o", Label: "open in system file manager"},
+			{Keys: "t", Label: "table of contents"},
+			{Keys: "j / k", Label: "move or scroll"},
+			{Keys: "h / l", Label: "previous / next section"},
 			{Keys: "g / G", Label: "ends"},
-			{Keys: "pgup / pgdn", Label: "detail"},
-			{Keys: "esc", Label: "close"},
+			{Keys: "pgup / pgdn", Label: "page"},
+			{Keys: "esc", Label: "back or close"},
 		}},
 	}
 }

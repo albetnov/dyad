@@ -23,6 +23,14 @@ import (
 type Loader interface {
 	Load(ctx context.Context) (project.Project, []task.Task, error)
 	Detail(ctx context.Context, taskID core.TaskID) (bundle.Bundle, error)
+	// PreviewAttachment reads a bounded text window for the reader card.
+	PreviewAttachment(ctx context.Context, attachmentID core.AttachmentID) (attachment.Preview, error)
+}
+
+// Opener hands a stored file to the desktop's file manager. The shell only
+// calls it from a tea.Cmd.
+type Opener interface {
+	OpenAttachment(ctx context.Context, item attachment.Attachment) error
 }
 
 // Editor applies the task mutations the shell can request. All calls happen
@@ -60,6 +68,7 @@ type Backend struct {
 	Editor   Editor
 	Catalog  Catalog
 	Projects Projects
+	Opener   Opener
 }
 
 // Options configures presentation and identity derived from the process

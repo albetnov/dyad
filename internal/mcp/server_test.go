@@ -1223,13 +1223,54 @@ func TestAttachmentContentSurfaces(t *testing.T) {
 	image := callTool[attachmentView](t, session, "attach_file", map[string]any{"task_id": taskID, "path": imagePath})
 	pdf := callTool[attachmentView](t, session, "attach_file", map[string]any{"task_id": taskID, "path": pdfPath})
 
-	t.Run("reads text by URI", func(t *testing.T) {
+	t.Run("lists markdown sections by default", func(t *testing.T) {
 		full := callTool[getAttachmentOutput](t, session, "get_attachment", map[string]any{"attachment_id": spec.URI})
-		if full.Encoding != "utf8" || full.Content != text || full.Truncated || full.Size != int64(len(text)) {
+		if full.Encoding != "utf8" || full.Mode != "sections" || full.Content != "" || full.Truncated || full.Size != int64(len(text)) {
 			t.Fatalf("get_attachment = %+v", full)
 		}
 		if full.URI != spec.URI || full.TaskID != taskID {
 			t.Fatalf("get_attachment metadata = %+v", full)
+		}
+		if len(full.Sections) != 1 {
+			t.Fatalf("sections = %+v", full.Sections)
+		}
+		section := full.Sections[0]
+		if section.ID != "oauth-discovery" || section.Title != "OAuth discovery" ||
+			section.Level != 1 || section.StartLine != 1 || section.EndLine != 2 {
+			t.Fatalf("section = %+v", section)
+		}
+	})
+
+	t.Run("reads markdown sections and line ranges", func(t *testing.T) {
+		ranged := callTool[getAttachmentOutput](t, session, "get_attachment", map[string]any{
+			"attachment_id": spec.ID,
+			"read_in_ranges": []map[string]any{
+				{"section": "oauth-discovery"},
+				{"start_line": 2, "end_line": 2},
+			},
+		})
+		if ranged.Encoding != "utf8" || ranged.Mode != "ranges" || len(ranged.Ranges) != 2 || ranged.Returned != len(text)+len("Refresh tokens rotate.\n") {
+			t.Fatalf("ranged = %+v", ranged)
+		}
+		if ranged.Ranges[0].Section != "oauth-discovery" || ranged.Ranges[0].Content != text {
+			t.Fatalf("section range = %+v", ranged.Ranges[0])
+		}
+		if ranged.Ranges[1].Content != "Refresh tokens rotate.\n" {
+			t.Fatalf("line range = %+v", ranged.Ranges[1])
+		}
+		if len(ranged.Sections) != 1 {
+			t.Fatalf("ranged sections = %+v", ranged.Sections)
+		}
+	})
+
+	t.Run("explicit paging returns markdown content", func(t *testing.T) {
+		full := callTool[getAttachmentOutput](t, session, "get_attachment", map[string]any{
+			"attachment_id": spec.ID,
+			"offset":        0,
+			"limit":         len(text),
+		})
+		if full.Mode != "content" || full.Content != text || full.Truncated {
+			t.Fatalf("get_attachment = %+v", full)
 		}
 	})
 
@@ -1321,6 +1362,24 @@ func TestAttachmentContentSurfaces(t *testing.T) {
 		}
 		if found.Content != "" {
 			t.Fatalf("text content = %q, want empty", found.Content)
+		}
+	})
+
+	t.Run("rejects ranges on binary media", func(t *testing.T) {
+		result, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
+			Name: "get_attachment",
+			Arguments: map[string]any{
+				"attachment_id": pdf.ID,
+				"read_in_ranges": []map[string]any{
+					{"start_line": 1, "end_line": 1},
+				},
+			},
+		})
+		if err != nil {
+			t.Fatalf("CallTool() error = %v", err)
+		}
+		if !result.IsError || !strings.Contains(toolText(t, result), "not text") {
+			t.Fatalf("result = %+v, text = %q", result, toolText(t, result))
 		}
 	})
 

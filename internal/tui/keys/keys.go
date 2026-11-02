@@ -9,6 +9,7 @@ type Map struct {
 	Glance, Tasks, PageReleases             key.Binding
 	Up, Down, PageUp, PageDown, Top, Bottom key.Binding
 	Fold, Unfold, Toggle                    key.Binding
+	Open, TOC                               key.Binding
 	Search, Find, Leader, Help              key.Binding
 }
 
@@ -30,6 +31,8 @@ func Default() Map {
 		Fold:         key.NewBinding(key.WithKeys("left", "h"), key.WithHelp("h/l", "fold")),
 		Unfold:       key.NewBinding(key.WithKeys("right", "l"), key.WithHelp("h/l", "fold")),
 		Toggle:       key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "open")),
+		Open:         key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "open in system")),
+		TOC:          key.NewBinding(key.WithKeys("t"), key.WithHelp("t", "contents")),
 		Search:       key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "search")),
 		Find:         key.NewBinding(key.WithKeys("ctrl+f"), key.WithHelp("ctrl+f", "find")),
 		Leader:       key.NewBinding(key.WithKeys("space"), key.WithHelp("space", "keys")),

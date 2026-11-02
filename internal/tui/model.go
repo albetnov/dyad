@@ -83,6 +83,21 @@ type attachmentsMsg struct {
 	err         error
 }
 
+// attachmentPreviewMsg carries the reader window for one revision.
+type attachmentPreviewMsg struct {
+	id      core.AttachmentID
+	preview attachment.Preview
+	err     error
+}
+
+// attachmentOpenMsg reports a system file-manager launch.
+type attachmentOpenMsg struct {
+	err error
+}
+
+var errOpenUnavailable = errors.New("system file manager is unavailable")
+var errPreviewUnavailable = errors.New("attachment preview is unavailable")
+
 var spinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 
 // recordsMsg carries the project's records for the drawers.
@@ -135,6 +150,7 @@ type Model struct {
 	loader  Loader
 	editor  Editor
 	catalog Catalog
+	opener  Opener
 	options Options
 	keys    keys.Map
 	styles  theme.Styles
@@ -206,6 +222,7 @@ func New(ctx context.Context, backend Backend, options Options) Model {
 		loader:         backend.Loader,
 		editor:         backend.Editor,
 		catalog:        backend.Catalog,
+		opener:         backend.Opener,
 		options:        options,
 		keys:           binds,
 		styles:         styles,
@@ -280,6 +297,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		m.inspect.SetDetail(msg.detail, msg.err)
+		return m, nil
+	case attachmentPreviewMsg:
+		if m.drawer.Previewing() && m.drawer.PreviewID() == msg.id {
+			m.drawer.SetPreview(msg.preview, msg.err)
+			m.relayout()
+		}
+		return m, nil
+	case attachmentOpenMsg:
+		if msg.err != nil {
+			m.drawer.SetNotice(msg.err)
+		}
 		return m, nil
 	case recordsMsg:
 		m.applyRecords(msg)
@@ -386,6 +414,36 @@ func (m Model) detailCmd() tea.Cmd {
 	}
 }
 
+// previewAttachmentCmd reads the bounded text window for the reader.
+func (m *Model) previewAttachmentCmd(id core.AttachmentID) tea.Cmd {
+	if m.loader == nil {
+		m.drawer.ClosePreview()
+		m.drawer.SetNotice(errPreviewUnavailable)
+		return nil
+	}
+	loader, ctx := m.loader, m.ctx
+	return func() tea.Msg {
+		preview, err := loader.PreviewAttachment(ctx, id)
+		return attachmentPreviewMsg{id: id, preview: preview, err: err}
+	}
+}
+
+// openAttachmentCmd hands the selected file to the system file manager.
+func (m *Model) openAttachmentCmd() tea.Cmd {
+	item, ok := m.drawer.SelectedAttachment()
+	if !ok {
+		return nil
+	}
+	if m.opener == nil {
+		m.drawer.SetNotice(errOpenUnavailable)
+		return nil
+	}
+	opener, ctx := m.opener, m.ctx
+	return func() tea.Msg {
+		return attachmentOpenMsg{err: opener.OpenAttachment(ctx, item)}
+	}
+}
+
 func (m *Model) startTicks() tea.Cmd {
 	if !m.options.Motion || m.animating || !m.needsTicks() {
 		return nil
@@ -478,6 +536,9 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, cmd
 	case key.Matches(msg, m.keys.Back):
 		switch {
+		case m.drawer.Previewing():
+			m.drawer.ClosePreview()
+			m.relayout()
 		case m.drawer.Open():
 			m.closeDrawer()
 			m.focus = FocusTree
@@ -500,6 +561,22 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case key.Matches(msg, m.keys.Find):
 		return m, m.startFinder()
+	}
+
+	if m.drawer.Open() && m.focus == FocusInspector && m.drawer.Kind() == drawer.KindAttachments {
+		if key.Matches(msg, m.keys.Open) {
+			return m, m.openAttachmentCmd()
+		}
+		if !m.drawer.Previewing() && key.Matches(msg, m.keys.Toggle) {
+			item, ok := m.drawer.SelectedAttachment()
+			if ok {
+				if attachment.IsTextMedia(item.MediaType) {
+					m.drawer.SetPreviewLoading(item)
+					return m, m.previewAttachmentCmd(item.ID)
+				}
+				return m, m.openAttachmentCmd()
+			}
+		}
 	}
 
 	if m.drawer.Open() && m.focus == FocusInspector {

@@ -176,9 +176,7 @@ func (m Model) inspectorCard() (render.CardSpec, []string) {
 	case m.drawer.Open():
 		spec.Title = m.drawer.Title()
 		spec.Marker = m.drawer.Marker()
-		if m.drawer.Loaded() {
-			spec.Right = fmt.Sprint(m.drawer.Len())
-		}
+		spec.Right = m.drawer.RightLabel()
 		return spec, m.drawer.Content()
 	default:
 		selected, ok := m.tree.Selected()

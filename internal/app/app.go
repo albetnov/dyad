@@ -806,6 +806,7 @@ func (a *App) runTUI(ctx context.Context) error {
 		Editor:   loader,
 		Catalog:  loader,
 		Projects: loader,
+		Opener:   loader,
 	}, a.out, tui.Options{
 		Color:  color,
 		Mouse:  os.Getenv("DYAD_NO_MOUSE") == "",
@@ -993,6 +994,16 @@ func (l tuiLoader) AddProjectFile(ctx context.Context, id core.ProjectID, path, 
 // Attachments lists every stored file in the current project for Glance.
 func (l tuiLoader) Attachments(ctx context.Context) ([]attachment.Attachment, error) {
 	return l.attachments.List(ctx, attachment.ListInput{ProjectID: l.current.ID})
+}
+
+// PreviewAttachment reads the bounded text window the drawer renders.
+func (l tuiLoader) PreviewAttachment(ctx context.Context, id core.AttachmentID) (attachment.Preview, error) {
+	return l.attachments.Preview(ctx, id, attachment.DefaultPreviewLimit)
+}
+
+// OpenAttachment reveals a stored file in the desktop file manager.
+func (l tuiLoader) OpenAttachment(ctx context.Context, item attachment.Attachment) error {
+	return openAttachmentInSystem(ctx, item.Path)
 }
 
 // Releases lists every release with the blockers that affect its cut.

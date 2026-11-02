@@ -8,7 +8,9 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/albetnov/dyad/internal/attachment"
 	"github.com/albetnov/dyad/internal/task"
+	"github.com/albetnov/dyad/internal/tui/drawer"
 	"github.com/albetnov/dyad/internal/tui/editor"
 	"github.com/albetnov/dyad/internal/tui/render"
 )
@@ -258,6 +260,43 @@ func (m Model) footerHints() []hint {
 	}
 	if m.page == PageReleases {
 		return m.releasesHints()
+	}
+	if m.drawer.Open() && m.focus == FocusInspector &&
+		m.drawer.Kind() == drawer.KindAttachments {
+		if m.drawer.Previewing() {
+			if m.drawer.TOCMode() {
+				return []hint{
+					{keys: "j/k", desc: "section"},
+					{keys: "enter", desc: "read"},
+					{keys: "esc", desc: "back"},
+				}
+			}
+			hints := []hint{{keys: "j/k", desc: "scroll"}}
+			if m.drawer.HasSections() {
+				hints = append(hints,
+					hint{keys: "h/l", desc: "section"},
+					hint{keys: "t", desc: "contents"},
+				)
+			} else {
+				hints = append(hints, hint{keys: "pgup/dn", desc: "page"})
+			}
+			hints = append(hints,
+				hint{keys: "o", desc: "system"},
+				hint{keys: "esc", desc: "back"},
+			)
+			return hints
+		}
+		hints := []hint{{keys: "space", desc: "keys"}}
+		if item, ok := m.drawer.SelectedAttachment(); ok && attachment.IsTextMedia(item.MediaType) {
+			hints = append(hints, hint{keys: "enter", desc: "preview"})
+		} else if ok {
+			hints = append(hints, hint{keys: "enter", desc: "open"})
+		}
+		return append(hints,
+			hint{keys: "o", desc: "system"},
+			hint{keys: "j/k", desc: "move"},
+			hint{keys: "esc", desc: "close"},
+		)
 	}
 	if m.drawer.Open() && m.focus == FocusInspector {
 		return []hint{

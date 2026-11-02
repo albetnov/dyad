@@ -128,10 +128,36 @@ type listAttachmentsOutput struct {
 	Attachments []attachmentView `json:"attachments" jsonschema:"attachments in the current project"`
 }
 
+type attachmentRangeInput struct {
+	Section   string `json:"section,omitempty" jsonschema:"Markdown section id or heading title; returns the heading through its subsections"`
+	StartLine int    `json:"start_line,omitempty" jsonschema:"first line of a 1-based inclusive line range; omit when section is set"`
+	EndLine   int    `json:"end_line,omitempty" jsonschema:"last line of the inclusive line range; defaults to start_line"`
+}
+
 type getAttachmentInput struct {
 	AttachmentID string `json:"attachment_id" jsonschema:"attachment identifier such as ATT-1 or dyad://attachment/ATT-1"`
-	Offset       int64  `json:"offset,omitempty" jsonschema:"byte offset to start reading; defaults to 0"`
-	Limit        int    `json:"limit,omitempty" jsonschema:"maximum bytes to return between 1 and 8388608; defaults to 65536"`
+	Offset       *int64 `json:"offset,omitempty" jsonschema:"byte offset to start reading; defaults to 0"`
+	Limit        *int   `json:"limit,omitempty" jsonschema:"maximum bytes to return between 1 and 8388608; defaults to 65536"`
+	// ReadInRanges selects ordered line or Markdown section ranges. It cannot
+	// be combined with offset or limit.
+	ReadInRanges []attachmentRangeInput `json:"read_in_ranges,omitempty" jsonschema:"ordered line ranges for any text media, or Markdown sections; cannot be combined with offset or limit"`
+}
+
+type markdownSectionView struct {
+	ID        string `json:"id" jsonschema:"stable section id usable in read_in_ranges.section"`
+	Title     string `json:"title" jsonschema:"heading text without leading or closing hashes"`
+	Level     int    `json:"level" jsonschema:"heading level from 1 to 6"`
+	StartLine int    `json:"start_line" jsonschema:"first line of the heading"`
+	EndLine   int    `json:"end_line" jsonschema:"last line owned by the section, including subsections"`
+}
+
+type attachmentRangeView struct {
+	Section   string `json:"section,omitempty" jsonschema:"resolved Markdown section id; absent for a line range"`
+	Title     string `json:"title,omitempty" jsonschema:"resolved Markdown heading; absent for a line range"`
+	StartLine int    `json:"start_line" jsonschema:"first returned line"`
+	EndLine   int    `json:"end_line" jsonschema:"last returned line"`
+	Content   string `json:"content" jsonschema:"UTF-8 content of the range"`
+	Returned  int    `json:"returned_bytes" jsonschema:"number of UTF-8 bytes returned"`
 }
 
 type getAttachmentOutput struct {
@@ -143,6 +169,7 @@ type getAttachmentOutput struct {
 	MediaType string `json:"media_type" jsonschema:"detected media type"`
 	Size      int64  `json:"size" jsonschema:"file size in bytes"`
 	Caption   string `json:"caption,omitempty" jsonschema:"text summary indexed for visual assets"`
+	Mode      string `json:"mode" jsonschema:"read mode: content, ranges, sections, image, or base64"`
 	Encoding  string `json:"encoding" jsonschema:"payload encoding: utf8 text, base64 bytes, or image in the tool result"`
 	Content   string `json:"content,omitempty" jsonschema:"decoded UTF-8 text for text media"`
 	Data      string `json:"data,omitempty" jsonschema:"base64 payload for binary media"`
@@ -150,6 +177,11 @@ type getAttachmentOutput struct {
 	Returned  int    `json:"returned_bytes" jsonschema:"number of bytes returned"`
 	Truncated bool   `json:"truncated" jsonschema:"whether more bytes remain"`
 	Next      *int64 `json:"next_offset,omitempty" jsonschema:"offset to request next; present when truncated"`
+	// Sections is the Markdown table of contents. It is present for Markdown
+	// reads and is the whole response when no range or byte page is requested.
+	Sections []markdownSectionView `json:"sections,omitempty" jsonschema:"Markdown table of contents with line spans"`
+	// Ranges carries the resolved read_in_ranges payloads.
+	Ranges []attachmentRangeView `json:"ranges,omitempty" jsonschema:"resolved ranges requested with read_in_ranges"`
 }
 
 type declareReleaseInput struct {
@@ -1208,36 +1240,99 @@ func (s *Server) getAttachment(ctx context.Context, _ *mcpgo.CallToolRequest, in
 		return nil, getAttachmentOutput{}, toolError(err)
 	}
 
-	limit := input.Limit
+	if len(input.ReadInRanges) > 0 {
+		if input.Offset != nil || input.Limit != nil {
+			return nil, getAttachmentOutput{}, toolError(fmt.Errorf("%w: read_in_ranges cannot be combined with offset or limit", core.ErrInvalidInput))
+		}
+		requested := make([]attachment.RangeInput, 0, len(input.ReadInRanges))
+		for _, item := range input.ReadInRanges {
+			requested = append(requested, attachment.RangeInput{
+				StartLine: item.StartLine,
+				EndLine:   item.EndLine,
+				Section:   item.Section,
+			})
+		}
+		resolved, err := s.attachments.ReadRanges(ctx, id, requested)
+		if err != nil {
+			return nil, getAttachmentOutput{}, toolError(err)
+		}
+
+		output := newGetAttachmentOutput(found)
+		output.Mode = "ranges"
+		output.Encoding = "utf8"
+		output.Ranges = make([]attachmentRangeView, 0, len(resolved))
+		for _, item := range resolved {
+			output.Ranges = append(output.Ranges, attachmentRangeView{
+				Section:   item.Section,
+				Title:     item.Title,
+				StartLine: item.StartLine,
+				EndLine:   item.EndLine,
+				Content:   string(item.Data),
+				Returned:  len(item.Data),
+			})
+			output.Returned += len(item.Data)
+		}
+		if attachment.IsMarkdownMedia(found.MediaType) {
+			sections, err := s.attachments.MarkdownSections(ctx, id)
+			if err != nil {
+				return nil, getAttachmentOutput{}, toolError(err)
+			}
+			output.Sections = newMarkdownSectionViews(sections)
+		}
+		return nil, output, nil
+	}
+
+	// A Markdown attachment lists its sections by default so an agent can
+	// choose a range instead of paging the whole document into context.
+	if attachment.IsMarkdownMedia(found.MediaType) && input.Offset == nil && input.Limit == nil {
+		sections, err := s.attachments.MarkdownSections(ctx, id)
+		if err != nil {
+			return nil, getAttachmentOutput{}, toolError(err)
+		}
+		if len(sections) > 0 {
+			output := newGetAttachmentOutput(found)
+			output.Mode = "sections"
+			output.Encoding = "utf8"
+			output.Sections = newMarkdownSectionViews(sections)
+			return nil, output, nil
+		}
+	}
+
+	offset := int64(0)
+	if input.Offset != nil {
+		offset = *input.Offset
+	}
+	limit := 0
+	if input.Limit != nil {
+		limit = *input.Limit
+	}
 	if limit == 0 && attachment.IsRasterImageMedia(found.MediaType) && found.Size <= attachment.MaxReadLimit {
 		limit = int(found.Size)
 	}
-	content, err := s.attachments.Read(ctx, attachment.ReadInput{ID: id, Offset: input.Offset, Limit: limit})
+	content, err := s.attachments.Read(ctx, attachment.ReadInput{ID: id, Offset: offset, Limit: limit})
 	if err != nil {
 		return nil, getAttachmentOutput{}, toolError(err)
 	}
 
 	mediaType := content.Attachment.MediaType
-	output := getAttachmentOutput{
-		ID:        content.Attachment.ID.String(),
-		ProjectID: content.Attachment.ProjectID.String(),
-		Filename:  content.Attachment.Filename,
-		URI:       content.Attachment.URI(),
-		MediaType: mediaType,
-		Size:      content.Size,
-		Caption:   content.Attachment.Caption,
-		Offset:    content.Offset,
-		Returned:  len(content.Data),
-		Truncated: content.Truncated,
-	}
-	if content.Attachment.TaskID != nil {
-		output.TaskID = content.Attachment.TaskID.String()
-	}
+	output := newGetAttachmentOutput(content.Attachment)
+	output.Size = content.Size
+	output.Offset = content.Offset
+	output.Returned = len(content.Data)
+	output.Truncated = content.Truncated
 	if content.Truncated {
 		output.Next = new(content.NextOffset)
 	}
+	if attachment.IsMarkdownMedia(mediaType) {
+		sections, err := s.attachments.MarkdownSections(ctx, id)
+		if err != nil {
+			return nil, getAttachmentOutput{}, toolError(err)
+		}
+		output.Sections = newMarkdownSectionViews(sections)
+	}
 
 	if attachment.IsRasterImageMedia(mediaType) && content.Offset == 0 && !content.Truncated {
+		output.Mode = "image"
 		output.Encoding = "image"
 		result := &mcpgo.CallToolResult{Content: []mcpgo.Content{
 			&mcpgo.ImageContent{Data: content.Data, MIMEType: mediaType},
@@ -1246,14 +1341,46 @@ func (s *Server) getAttachment(ctx context.Context, _ *mcpgo.CallToolRequest, in
 	}
 
 	if attachment.IsTextMedia(mediaType) {
+		output.Mode = "content"
 		output.Encoding = "utf8"
 		output.Content = string(content.Data)
 		return nil, output, nil
 	}
 
+	output.Mode = "base64"
 	output.Encoding = "base64"
 	output.Data = base64.StdEncoding.EncodeToString(content.Data)
 	return nil, output, nil
+}
+
+func newGetAttachmentOutput(item attachment.Attachment) getAttachmentOutput {
+	output := getAttachmentOutput{
+		ID:        item.ID.String(),
+		ProjectID: item.ProjectID.String(),
+		Filename:  item.Filename,
+		URI:       item.URI(),
+		MediaType: item.MediaType,
+		Size:      item.Size,
+		Caption:   item.Caption,
+	}
+	if item.TaskID != nil {
+		output.TaskID = item.TaskID.String()
+	}
+	return output
+}
+
+func newMarkdownSectionViews(sections []attachment.MarkdownSection) []markdownSectionView {
+	views := make([]markdownSectionView, 0, len(sections))
+	for _, section := range sections {
+		views = append(views, markdownSectionView{
+			ID:        section.ID,
+			Title:     section.Title,
+			Level:     section.Level,
+			StartLine: section.StartLine,
+			EndLine:   section.EndLine,
+		})
+	}
+	return views
 }
 
 func (s *Server) declareRelease(ctx context.Context, _ *mcpgo.CallToolRequest, input declareReleaseInput) (*mcpgo.CallToolResult, releaseView, error) {
