@@ -22,7 +22,10 @@ import (
 
 type listTasksInput struct {
 	Status    string `json:"status,omitempty" jsonschema:"optional status filter: unassigned, in_progress, awaiting_review, blocked, done, cancelled"`
-	ReleaseID string `json:"release_id,omitempty" jsonschema:"optional release identifier such as REL-1"`
+	ReleaseID string `json:"release_id,omitempty" jsonschema:"optional release filter: a release identifier such as REL-1, or unreleased for tasks without a milestone"`
+	Owner     string `json:"owner,omitempty" jsonschema:"optional claim filter: unclaimed, claimed, mine, stale"`
+	AgentID   string `json:"agent_id,omitempty" jsonschema:"optional claim label used by owner=mine; defaults to the MCP client name, matching claim_task"`
+	Criteria  string `json:"criteria,omitempty" jsonschema:"optional acceptance-criteria filter: unmet, met, partial"`
 }
 
 type getProjectInput struct{}
@@ -649,7 +652,7 @@ func (s *Server) deleteTasks(ctx context.Context, _ *mcpgo.CallToolRequest, inpu
 	return nil, bulkTasksOutput{Results: results}, nil
 }
 
-func (s *Server) listTasks(ctx context.Context, _ *mcpgo.CallToolRequest, input listTasksInput) (*mcpgo.CallToolResult, listTasksOutput, error) {
+func (s *Server) listTasks(ctx context.Context, req *mcpgo.CallToolRequest, input listTasksInput) (*mcpgo.CallToolResult, listTasksOutput, error) {
 	var status *task.Status
 	if strings.TrimSpace(input.Status) != "" {
 		parsed, err := task.ParseStatus(input.Status)
@@ -659,18 +662,44 @@ func (s *Server) listTasks(ctx context.Context, _ *mcpgo.CallToolRequest, input 
 		status = &parsed
 	}
 	var releaseID *core.ReleaseID
-	if strings.TrimSpace(input.ReleaseID) != "" {
+	unassignedRelease := strings.EqualFold(strings.TrimSpace(input.ReleaseID), task.UnreleasedRelease)
+	if strings.TrimSpace(input.ReleaseID) != "" && !unassignedRelease {
 		parsed, err := s.resolveRelease(ctx, input.ReleaseID)
 		if err != nil {
 			return nil, listTasksOutput{}, toolError(err)
 		}
 		releaseID = &parsed
 	}
+	var owner *task.OwnerFilter
+	if strings.TrimSpace(input.Owner) != "" {
+		parsed, err := task.ParseOwnerFilter(input.Owner)
+		if err != nil {
+			return nil, listTasksOutput{}, toolError(err)
+		}
+		owner = &parsed
+	}
+	var criteria *task.CriteriaFilter
+	if strings.TrimSpace(input.Criteria) != "" {
+		parsed, err := task.ParseCriteriaFilter(input.Criteria)
+		if err != nil {
+			return nil, listTasksOutput{}, toolError(err)
+		}
+		criteria = &parsed
+	}
+
+	claimant := strings.TrimSpace(input.AgentID)
+	if claimant == "" {
+		claimant = requestClientName(req)
+	}
 
 	tasks, err := s.tasks.List(ctx, task.ListInput{
-		ProjectID: s.projectID,
-		Status:    status,
-		ReleaseID: releaseID,
+		ProjectID:         s.projectID,
+		Status:            status,
+		ReleaseID:         releaseID,
+		UnassignedRelease: unassignedRelease,
+		Owner:             owner,
+		Claimant:          claimant,
+		Criteria:          criteria,
 	})
 	if err != nil {
 		return nil, listTasksOutput{}, toolError(err)

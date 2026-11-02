@@ -109,7 +109,7 @@ func New(ctx context.Context, projectID core.ProjectID, projects *project.Servic
 
 	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
 		Name:        "list_tasks",
-		Description: "List tasks in the current Dyad project. Optionally filter by status.",
+		Description: "List tasks in the current Dyad project. Optionally filter by status, release (including unreleased), claim owner, or acceptance criteria.",
 	}, s.listTasks)
 
 	mcpgo.AddTool(s.sdk, &mcpgo.Tool{

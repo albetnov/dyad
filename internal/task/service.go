@@ -48,11 +48,18 @@ type AddInput struct {
 	ReleaseID          *core.ReleaseID
 }
 
-// ListInput filters tasks in a project.
+// ListInput filters tasks in a project. A nil facet is unconstrained.
 type ListInput struct {
 	ProjectID core.ProjectID
 	Status    *Status
 	ReleaseID *core.ReleaseID
+	// UnassignedRelease keeps only tasks without a release milestone. It is
+	// mutually exclusive with ReleaseID.
+	UnassignedRelease bool
+	Owner             *OwnerFilter
+	// Claimant is the claim label OwnerMine compares against.
+	Claimant string
+	Criteria *CriteriaFilter
 }
 
 // ClaimInput records self-reported ownership metadata.
@@ -134,7 +141,9 @@ func (s *Service) Add(ctx context.Context, input AddInput) (Task, error) {
 	return created, nil
 }
 
-// List returns tasks for a project, optionally filtered by status.
+// List returns tasks for a project, optionally filtered by lifecycle status,
+// release milestone or the absence of one, claim owner, and acceptance-criteria
+// state.
 func (s *Service) List(ctx context.Context, input ListInput) ([]Task, error) {
 	if !input.ProjectID.Valid() {
 		return nil, fmt.Errorf("%w: project id is required", core.ErrInvalidInput)
@@ -145,20 +154,40 @@ func (s *Service) List(ctx context.Context, input ListInput) ([]Task, error) {
 	if input.ReleaseID != nil && !input.ReleaseID.Valid() {
 		return nil, fmt.Errorf("%w: release id is invalid", core.ErrInvalidInput)
 	}
+	if input.ReleaseID != nil && input.UnassignedRelease {
+		return nil, fmt.Errorf("%w: release id conflicts with unreleased filter", core.ErrInvalidInput)
+	}
+	if input.Owner != nil && !input.Owner.Valid() {
+		return nil, fmt.Errorf("%w: invalid owner filter %q", core.ErrInvalidInput, *input.Owner)
+	}
+	if input.Criteria != nil && !input.Criteria.Valid() {
+		return nil, fmt.Errorf("%w: invalid criteria filter %q", core.ErrInvalidInput, *input.Criteria)
+	}
 
 	tasks, err := s.repo.List(ctx, input.ProjectID, input.Status)
 	if err != nil {
 		return nil, fmt.Errorf("list tasks: %w", err)
 	}
-	if input.ReleaseID == nil {
+	if input.ReleaseID == nil && !input.UnassignedRelease && input.Owner == nil && input.Criteria == nil {
 		return tasks, nil
 	}
 
+	now := s.clock.Now()
 	filtered := make([]Task, 0, len(tasks))
 	for _, candidate := range tasks {
-		if candidate.ReleaseID != nil && *candidate.ReleaseID == *input.ReleaseID {
-			filtered = append(filtered, candidate)
+		if input.ReleaseID != nil && (candidate.ReleaseID == nil || *candidate.ReleaseID != *input.ReleaseID) {
+			continue
 		}
+		if input.UnassignedRelease && candidate.ReleaseID != nil {
+			continue
+		}
+		if input.Owner != nil && !input.Owner.Matches(candidate, input.Claimant, now) {
+			continue
+		}
+		if input.Criteria != nil && !input.Criteria.Matches(candidate) {
+			continue
+		}
+		filtered = append(filtered, candidate)
 	}
 	return filtered, nil
 }

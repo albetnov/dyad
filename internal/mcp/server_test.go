@@ -1037,6 +1037,98 @@ func TestInvalidStatusReturnsToolError(t *testing.T) {
 	}
 }
 
+func TestListTasksFacets(t *testing.T) {
+	server, _ := newTestServer(t)
+	session := connectTestClient(t, server)
+
+	declared := callTool[releaseView](t, session, "declare_release", map[string]any{
+		"name":        "v1",
+		"version_tag": "v1.0.0",
+	})
+
+	met := callTool[taskView](t, session, "create_task", map[string]any{
+		"title":               "Met",
+		"acceptance_criteria": []map[string]any{{"text": "done", "satisfied": true}},
+	})
+	open := callTool[taskView](t, session, "create_task", map[string]any{"title": "Open"})
+	released := callTool[taskView](t, session, "create_task", map[string]any{
+		"title":      "Released",
+		"release_id": declared.ID,
+	})
+	callTool[taskView](t, session, "claim_task", map[string]any{
+		"task_id":  met.ID,
+		"agent_id": "agent-a",
+	})
+
+	cases := []struct {
+		name      string
+		arguments map[string]any
+		want      []string
+	}{
+		{name: "unclaimed", arguments: map[string]any{"owner": "unclaimed"}, want: []string{open.ID, released.ID}},
+		{name: "claimed", arguments: map[string]any{"owner": "claimed"}, want: []string{met.ID}},
+		{name: "mine", arguments: map[string]any{"owner": "mine", "agent_id": "agent-a"}, want: []string{met.ID}},
+		{name: "mine with another agent", arguments: map[string]any{"owner": "mine", "agent_id": "agent-b"}, want: nil},
+		{name: "criteria met", arguments: map[string]any{"criteria": "met"}, want: []string{met.ID}},
+		{name: "criteria unmet", arguments: map[string]any{"criteria": "unmet"}, want: nil},
+		{name: "criteria partial", arguments: map[string]any{"criteria": "partial"}, want: nil},
+		{name: "unreleased", arguments: map[string]any{"release_id": "unreleased"}, want: []string{met.ID, open.ID}},
+		{name: "release", arguments: map[string]any{"release_id": declared.ID}, want: []string{released.ID}},
+		{name: "combined", arguments: map[string]any{"release_id": "unreleased", "owner": "unclaimed"}, want: []string{open.ID}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			listed := callTool[listTasksOutput](t, session, "list_tasks", tc.arguments)
+			got := make([]string, 0, len(listed.Tasks))
+			for _, view := range listed.Tasks {
+				got = append(got, view.ID)
+			}
+			if len(got) != len(tc.want) {
+				t.Fatalf("list_tasks = %v, want %v", got, tc.want)
+			}
+			for index := range got {
+				if got[index] != tc.want[index] {
+					t.Fatalf("list_tasks = %v, want %v", got, tc.want)
+				}
+			}
+		})
+	}
+
+	// A claim without agent_id records the MCP client name, so owner=mine with
+	// no agent_id resolves to the same identity claim_task used.
+	callTool[taskView](t, session, "claim_task", map[string]any{"task_id": released.ID})
+	mine := callTool[listTasksOutput](t, session, "list_tasks", map[string]any{"owner": "mine"})
+	if len(mine.Tasks) != 1 || mine.Tasks[0].ID != released.ID {
+		t.Fatalf("list_tasks(owner=mine, default client) = %+v", mine.Tasks)
+	}
+}
+
+func TestInvalidListTaskFacetsReturnToolError(t *testing.T) {
+	server, _ := newTestServer(t)
+	session := connectTestClient(t, server)
+
+	for name, arguments := range map[string]map[string]any{
+		"owner":    {"owner": "anyone"},
+		"criteria": {"criteria": "all"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			result, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
+				Name:      "list_tasks",
+				Arguments: arguments,
+			})
+			if err != nil {
+				t.Fatalf("CallTool() protocol error = %v", err)
+			}
+			if !result.IsError {
+				t.Fatal("list_tasks IsError = false, want true")
+			}
+			if !strings.Contains(toolText(t, result), "invalid input") {
+				t.Fatalf("tool error = %q, want invalid input", toolText(t, result))
+			}
+		})
+	}
+}
+
 func TestSearchAndAttachmentTools(t *testing.T) {
 	server, service := newTestServer(t)
 	created, err := service.Add(context.Background(), task.AddInput{

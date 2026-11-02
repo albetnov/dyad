@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -1479,6 +1480,122 @@ func TestUpdateInfoReleaseAndListFilter(t *testing.T) {
 	}); !errors.Is(err, core.ErrInvalidInput) {
 		t.Fatalf("UpdateInfo(conflicting release) error = %v, want ErrInvalidInput", err)
 	}
+}
+
+func TestListFacets(t *testing.T) {
+	service, repo := newTestService()
+
+	claimed, err := service.Add(context.Background(), AddInput{
+		ProjectID:          1,
+		Title:              "Claimed",
+		AcceptanceCriteria: []AcceptanceCriterion{{Text: "done", Satisfied: true}, {Text: "pending"}},
+	})
+	if err != nil {
+		t.Fatalf("Add(claimed) error = %v", err)
+	}
+	released, err := service.Add(context.Background(), AddInput{
+		ProjectID: 1,
+		Title:     "Released",
+	})
+	if err != nil {
+		t.Fatalf("Add(released) error = %v", err)
+	}
+	met, err := service.Add(context.Background(), AddInput{
+		ProjectID:          1,
+		Title:              "Met",
+		AcceptanceCriteria: []AcceptanceCriterion{{Text: "done", Satisfied: true}},
+	})
+	if err != nil {
+		t.Fatalf("Add(met) error = %v", err)
+	}
+	if _, err := service.UpdateInfo(context.Background(), UpdateInfoInput{
+		TaskID:    released.ID,
+		ReleaseID: releaseIDPtr(1),
+	}); err != nil {
+		t.Fatalf("UpdateInfo(release) error = %v", err)
+	}
+	if _, err := service.Claim(context.Background(), ClaimInput{TaskID: claimed.ID, Agent: agentInfo("agent-a")}); err != nil {
+		t.Fatalf("Claim() error = %v", err)
+	}
+
+	ratio := 0.5
+	stored := repo.tasks[met.ID]
+	stored.CompletionRatio = &ratio
+	repo.tasks[met.ID] = stored
+
+	staleAt := testNow.Add(-25 * time.Hour)
+	stale := Task{
+		ID:        900,
+		ProjectID: 1,
+		Number:    900,
+		Status:    StatusInProgress,
+		ClaimedBy: stringPtr("agent-z"),
+		ClaimedAt: &staleAt,
+		UpdatedAt: staleAt,
+	}
+	repo.tasks[stale.ID] = stale
+
+	ownerUnclaimed := OwnerUnclaimed
+	ownerClaimed := OwnerClaimed
+	ownerMine := OwnerMine
+	ownerStale := OwnerStale
+	criteriaUnmet := CriteriaUnmet
+	criteriaMet := CriteriaMet
+	criteriaPartial := CriteriaPartial
+
+	cases := []struct {
+		name  string
+		input ListInput
+		want  []core.TaskID
+	}{
+		{name: "unreleased", input: ListInput{ProjectID: 1, UnassignedRelease: true}, want: []core.TaskID{claimed.ID, met.ID, stale.ID}},
+		{name: "release", input: ListInput{ProjectID: 1, ReleaseID: releaseIDPtr(1)}, want: []core.TaskID{released.ID}},
+		{name: "unclaimed", input: ListInput{ProjectID: 1, Owner: &ownerUnclaimed}, want: []core.TaskID{released.ID, met.ID}},
+		{name: "claimed", input: ListInput{ProjectID: 1, Owner: &ownerClaimed}, want: []core.TaskID{claimed.ID, stale.ID}},
+		{name: "mine", input: ListInput{ProjectID: 1, Owner: &ownerMine, Claimant: "agent-a"}, want: []core.TaskID{claimed.ID}},
+		{name: "mine with unknown claimant", input: ListInput{ProjectID: 1, Owner: &ownerMine, Claimant: "agent-b"}, want: nil},
+		{name: "stale", input: ListInput{ProjectID: 1, Owner: &ownerStale}, want: []core.TaskID{stale.ID}},
+		{name: "criteria unmet", input: ListInput{ProjectID: 1, Criteria: &criteriaUnmet}, want: []core.TaskID{claimed.ID}},
+		{name: "criteria met", input: ListInput{ProjectID: 1, Criteria: &criteriaMet}, want: []core.TaskID{met.ID}},
+		{name: "criteria partial", input: ListInput{ProjectID: 1, Criteria: &criteriaPartial}, want: []core.TaskID{met.ID}},
+		{name: "combined facets", input: ListInput{ProjectID: 1, UnassignedRelease: true, Criteria: &criteriaMet}, want: []core.TaskID{met.ID}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tasks, err := service.List(context.Background(), tc.input)
+			if err != nil {
+				t.Fatalf("List() error = %v", err)
+			}
+			if got := taskIDs(tasks); !slices.Equal(got, tc.want) {
+				t.Fatalf("List() ids = %v, want %v", got, tc.want)
+			}
+		})
+	}
+
+	invalidOwner := OwnerFilter("anyone")
+	invalidCriteria := CriteriaFilter("all")
+	for name, input := range map[string]ListInput{
+		"release conflicts with unreleased": {ProjectID: 1, ReleaseID: releaseIDPtr(1), UnassignedRelease: true},
+		"invalid owner":                     {ProjectID: 1, Owner: &invalidOwner},
+		"invalid criteria":                  {ProjectID: 1, Criteria: &invalidCriteria},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := service.List(context.Background(), input); !errors.Is(err, core.ErrInvalidInput) {
+				t.Fatalf("List() error = %v, want ErrInvalidInput", err)
+			}
+		})
+	}
+}
+
+func taskIDs(tasks []Task) []core.TaskID {
+	ids := make([]core.TaskID, 0, len(tasks))
+	for _, item := range tasks {
+		ids = append(ids, item.ID)
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	return ids
 }
 
 func releaseIDPtr(id core.ReleaseID) *core.ReleaseID {

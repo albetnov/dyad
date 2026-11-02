@@ -14,16 +14,16 @@ import (
 )
 
 const (
-	ownerUnclaimed = "unclaimed"
-	ownerClaimed   = "claimed"
-	ownerMine      = "mine"
-	ownerStale     = "stale"
+	ownerUnclaimed = string(task.OwnerUnclaimed)
+	ownerClaimed   = string(task.OwnerClaimed)
+	ownerMine      = string(task.OwnerMine)
+	ownerStale     = string(task.OwnerStale)
 
-	criteriaUnmet   = "unmet"
-	criteriaMet     = "met"
-	criteriaPartial = "partial"
+	criteriaUnmet   = string(task.CriteriaUnmet)
+	criteriaMet     = string(task.CriteriaMet)
+	criteriaPartial = string(task.CriteriaPartial)
 
-	releaseUnassigned = "unreleased"
+	releaseUnassigned = task.UnreleasedRelease
 )
 
 // facet is one filter dimension. Within a facet the chosen values are OR;
@@ -178,45 +178,19 @@ func (f filterSet) matchesFacet(which facet, t task.Task, self string, now time.
 }
 
 func matchesOwner(owner string, t task.Task, self string, now time.Time) bool {
-	switch owner {
-	case ownerUnclaimed:
-		return !t.HasClaim()
-	case ownerClaimed:
-		return t.HasClaim()
-	case ownerMine:
-		return t.HasClaim() && self != "" && t.ClaimedBy != nil && *t.ClaimedBy == self
-	case ownerStale:
-		return t.StaleClaim(now)
-	default:
+	filter, err := task.ParseOwnerFilter(owner)
+	if err != nil {
 		return false
 	}
+	return filter.Matches(t, self, now)
 }
 
 func matchesCriteria(criterion string, t task.Task) bool {
-	criteria := t.AcceptanceCriteria
-	switch criterion {
-	case criteriaUnmet:
-		for _, c := range criteria {
-			if !c.Satisfied {
-				return true
-			}
-		}
-		return false
-	case criteriaMet:
-		if len(criteria) == 0 {
-			return false
-		}
-		for _, c := range criteria {
-			if !c.Satisfied {
-				return false
-			}
-		}
-		return true
-	case criteriaPartial:
-		return t.CompletionRatio != nil
-	default:
+	filter, err := task.ParseCriteriaFilter(criterion)
+	if err != nil {
 		return false
 	}
+	return filter.Matches(t)
 }
 
 // releaseKey names a task's release in the filter vocabulary.
