@@ -3,6 +3,7 @@ package inspector
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/x/ansi"
 
@@ -28,8 +29,21 @@ func (m *Model) Content() []string {
 	return lines
 }
 
-// document returns the case file, unscrolled.
+// document returns the cached case file, building it after a change. Relative
+// times in the masthead refresh at most once a minute.
 func (m *Model) document() []string {
+	now := m.nowTime()
+	if m.docReady && now.Sub(m.docAt) < time.Minute {
+		return m.doc
+	}
+	m.doc = m.buildDocument()
+	m.docReady = true
+	m.docAt = now
+	return m.doc
+}
+
+// buildDocument renders the case file, unscrolled.
+func (m *Model) buildDocument() []string {
 	if !m.loaded {
 		return []string{m.styles.Muted.Render("loading...")}
 	}

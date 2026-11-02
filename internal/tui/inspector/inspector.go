@@ -40,8 +40,12 @@ type Model struct {
 	loaded bool
 
 	// desc caches the rendered description until the text, width, or styles
-	// change. The inspector rebuilds its document on every scroll tick.
-	desc descriptionCache
+	// change. doc caches the whole case file so a scroll tick only renders the
+	// visible window instead of rebuilding every section.
+	desc     descriptionCache
+	doc      []string
+	docReady bool
+	docAt    time.Time
 }
 
 // descriptionCache holds the Markdown lines for the selected task.
@@ -60,11 +64,16 @@ func New(styles theme.Styles, binds keys.Map, motion bool, now func() time.Time)
 func (m *Model) SetStyles(styles theme.Styles) {
 	m.styles = styles
 	m.desc = descriptionCache{}
+	m.invalidateDocument()
 }
 
 // SetLoaded records whether the ledger finished loading.
 func (m *Model) SetLoaded(loaded bool) {
+	if m.loaded == loaded {
+		return
+	}
 	m.loaded = loaded
+	m.invalidateDocument()
 }
 
 // SetSelection stores the selected record without touching the scroll window.
@@ -73,9 +82,10 @@ func (m *Model) SetSelection(t task.Task, ok bool) {
 	m.hasSelection = ok
 	if ok {
 		m.selectedID = t.ID
-		return
+	} else {
+		m.selectedID = 0
 	}
-	m.selectedID = 0
+	m.invalidateDocument()
 }
 
 // Select stores the selected record; a different record resets the scroll
@@ -94,6 +104,7 @@ func (m *Model) SetDetail(detail bundle.Bundle, err error) {
 	m.detail = detail
 	m.detailErr = err
 	m.desc = descriptionCache{}
+	m.invalidateDocument()
 	m.ResetScroll()
 }
 
@@ -104,7 +115,11 @@ func (m *Model) Detail() bundle.Bundle {
 
 // SetActionError records or clears the last action failure.
 func (m *Model) SetActionError(message string) {
+	if m.actionErr == message {
+		return
+	}
 	m.actionErr = message
+	m.invalidateDocument()
 }
 
 // ActionError is the last action failure shown above the case file.
@@ -117,6 +132,7 @@ func (m *Model) SetGeometry(width, rows int) {
 	width = max(1, width)
 	if width != m.width {
 		m.desc = descriptionCache{}
+		m.invalidateDocument()
 	}
 	m.width = width
 	m.rows = max(1, rows)
@@ -195,6 +211,11 @@ func (m *Model) Target() int {
 // MaxOffset is the largest offset the window can hold.
 func (m *Model) MaxOffset() int {
 	return max(0, len(m.document())-m.rows)
+}
+
+// invalidateDocument drops the cached case file; the next render rebuilds it.
+func (m *Model) invalidateDocument() {
+	m.docReady = false
 }
 
 func (m *Model) nowTime() time.Time {
