@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"fmt"
 
 	"gorm.io/gorm"
 
@@ -38,14 +39,20 @@ func (r *AttachmentRepository) CreateRevision(ctx context.Context, a attachment.
 		if err := gorm.G[attachmentRow](tx).Create(ctx, &row); err != nil {
 			return err
 		}
+		// Compare-and-swap: a revision that already has a successor cannot
+		// gain another one, so two writers branching from the same base cannot
+		// orphan a revision from the chain.
 		updated, err := gorm.G[attachmentRow](tx).
-			Where("id = ?", int64(supersedes)).
+			Where("id = ? AND superseded_by_id IS NULL", int64(supersedes)).
 			Update(ctx, "superseded_by_id", row.ID)
 		if err != nil {
 			return err
 		}
 		if updated == 0 {
-			return core.ErrNotFound
+			if _, err := gorm.G[attachmentRow](tx).Where("id = ?", int64(supersedes)).First(ctx); err != nil {
+				return err
+			}
+			return fmt.Errorf("%w: attachment %s is already superseded", core.ErrConflict, supersedes)
 		}
 		return nil
 	})

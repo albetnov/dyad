@@ -230,15 +230,18 @@ func (s *Service) Update(ctx context.Context, input UpdateInput) (Attachment, er
 		return Attachment{}, fmt.Errorf("%w: attachment %s is not a regular file", core.ErrInvalidInput, source)
 	}
 
-	filename := filepath.Base(source)
-	mediaType := mediaTypeFor(filename)
 	caption := previous.Caption
 	if input.Caption != nil {
 		caption = strings.TrimSpace(*input.Caption)
 	}
 	projectDir := filepath.Join(s.dir, fmt.Sprintf("proj_%d", int64(previous.ProjectID)))
 
-	storedPath, size, kind, deltaBase, indexedText, err := s.storeRevision(ctx, previous, source, filename, mediaType, info.Size(), projectDir)
+	// A revision keeps the attachment's identity: the supplied path is only a
+	// byte source, so an extensionless temp file cannot rename the file or
+	// change how its bytes are stored and indexed.
+	storedPath, size, kind, deltaBase, indexedText, err := s.storeRevision(
+		ctx, previous, revision{source: source, size: info.Size()}, previous.Filename, previous.MediaType, projectDir,
+	)
 	if err != nil {
 		return Attachment{}, err
 	}
@@ -246,9 +249,9 @@ func (s *Service) Update(ctx context.Context, input UpdateInput) (Attachment, er
 	created, err := s.repo.CreateRevision(ctx, Attachment{
 		ProjectID:   previous.ProjectID,
 		TaskID:      previous.TaskID,
-		Filename:    filename,
+		Filename:    previous.Filename,
 		Path:        storedPath,
-		MediaType:   mediaType,
+		MediaType:   previous.MediaType,
 		Size:        size,
 		Caption:     caption,
 		CreatedAt:   s.clock.Now(),
@@ -262,22 +265,38 @@ func (s *Service) Update(ctx context.Context, input UpdateInput) (Attachment, er
 	return created, nil
 }
 
+// revision is a new revision's payload: bytes already in memory, or a file to
+// copy into the store.
+type revision struct {
+	// data is the complete content; it is used in place of source.
+	data []byte
+	// source is the file to stream into the store.
+	source string
+	// size is the logical content size.
+	size int64
+}
+
 // storeRevision writes the new revision's payload and returns its stored path,
 // logical size, storage kind, delta base, and indexed text.
 func (s *Service) storeRevision(
 	ctx context.Context,
 	previous Attachment,
-	source, filename, mediaType string,
-	sourceSize int64,
+	rev revision,
+	filename, mediaType string,
 	projectDir string,
 ) (string, int64, StorageKind, *core.AttachmentID, string, error) {
 	if IsTextMedia(previous.MediaType) &&
 		IsTextMedia(mediaType) &&
-		sourceSize <= maxDeltaBytes &&
+		rev.size <= maxDeltaBytes &&
 		previous.Size <= maxDeltaBytes &&
 		s.deltaDepth(ctx, previous)+1 <= maxDeltaChain {
-		content, err := os.ReadFile(source)
-		if err == nil && int64(len(content)) == sourceSize {
+		var content []byte
+		if rev.source == "" {
+			content = rev.data
+		} else if read, err := os.ReadFile(rev.source); err == nil && int64(len(read)) == rev.size {
+			content = read
+		}
+		if content != nil {
 			base, baseErr := s.materializeChain(ctx, previous)
 			if baseErr == nil {
 				if stored, ok := s.storeDelta(projectDir, filename, base, content); ok {
@@ -287,7 +306,7 @@ func (s *Service) storeRevision(
 		}
 	}
 
-	stored, size, err := s.storeFullCopy(projectDir, filename, source)
+	stored, size, err := s.storeFullCopy(projectDir, filename, rev)
 	if err != nil {
 		return "", 0, "", nil, "", err
 	}
@@ -320,10 +339,13 @@ func (s *Service) storeDelta(projectDir, filename string, base, content []byte) 
 	return stored, true
 }
 
-func (s *Service) storeFullCopy(projectDir, filename, source string) (string, int64, error) {
-	file, err := os.Open(source)
+func (s *Service) storeFullCopy(projectDir, filename string, rev revision) (string, int64, error) {
+	if rev.source == "" {
+		return StoreFile(projectDir, filename, bytes.NewReader(rev.data))
+	}
+	file, err := os.Open(rev.source)
 	if err != nil {
-		return "", 0, fmt.Errorf("open attachment %s: %w", source, err)
+		return "", 0, fmt.Errorf("open attachment %s: %w", rev.source, err)
 	}
 	stored, size, err := StoreFile(projectDir, filename, file)
 	closeErr := file.Close()
@@ -332,7 +354,7 @@ func (s *Service) storeFullCopy(projectDir, filename, source string) (string, in
 	}
 	if closeErr != nil {
 		_ = os.Remove(stored)
-		return "", 0, fmt.Errorf("close attachment %s: %w", source, closeErr)
+		return "", 0, fmt.Errorf("close attachment %s: %w", rev.source, closeErr)
 	}
 	return stored, size, nil
 }

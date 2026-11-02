@@ -1,0 +1,121 @@
+package attachment
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/albetnov/dyad/internal/core"
+)
+
+func TestDownloadMaterializesCurrentAndHistoricalRevisions(t *testing.T) {
+	dir := t.TempDir()
+	repo := &fakeRepository{}
+	service := newTextService(t, dir, repo)
+
+	base := strings.Repeat("stable line for the delta codec\n", 40)
+	first, err := service.Add(context.Background(), AddInput{
+		ProjectID:  1,
+		TaskID:     ptrTaskID(7),
+		SourcePath: writeTestFile(t, dir, "spec.md", base),
+	})
+	if err != nil {
+		t.Fatalf("Add() error = %v", err)
+	}
+
+	updated := strings.Replace(base, "stable line", "revised line", 1)
+	second, err := service.Update(context.Background(), UpdateInput{
+		ID:         first.ID,
+		SourcePath: writeTestFile(t, dir, "spec-v2.md", updated),
+	})
+	if err != nil {
+		t.Fatalf("Update() error = %v", err)
+	}
+	if second.StorageKind != StorageDelta {
+		t.Fatalf("revision storage = %+v, want a delta", second)
+	}
+
+	downloads := filepath.Join(dir, "downloads")
+	current, err := service.Download(context.Background(), second.ID, downloads)
+	if err != nil {
+		t.Fatalf("Download(current) error = %v", err)
+	}
+	if want := filepath.Join(downloads, "ATT-2-spec.md"); current.Path != want {
+		t.Fatalf("download path = %q, want %q", current.Path, want)
+	}
+	if got := readDownloaded(t, current.Path); got != updated {
+		t.Fatalf("downloaded current = %d bytes, want %d", len(got), len(updated))
+	}
+	if current.Attachment.Filename != "spec.md" || current.Attachment.MediaType != "text/markdown" {
+		t.Fatalf("download metadata = %+v", current.Attachment)
+	}
+
+	previous, err := service.Download(context.Background(), first.ID, downloads)
+	if err != nil {
+		t.Fatalf("Download(historical) error = %v", err)
+	}
+	if got := readDownloaded(t, previous.Path); got != base {
+		t.Fatalf("downloaded historical = %d bytes, want %d", len(got), len(base))
+	}
+}
+
+func TestDownloadMaterializesBinaryInPages(t *testing.T) {
+	dir := t.TempDir()
+	repo := &fakeRepository{}
+	service := newTextService(t, dir, repo)
+
+	// Larger than one read page, so the download loop must advance.
+	payload := bytes.Repeat([]byte{0x89, 'P', 'N', 'G', 0x00, 0xff}, MaxReadLimit/(6*1024)+2)
+	if err := os.WriteFile(filepath.Join(dir, "mock.png"), payload, 0o600); err != nil {
+		t.Fatalf("write binary: %v", err)
+	}
+	created, err := service.Add(context.Background(), AddInput{ProjectID: 1, TaskID: ptrTaskID(7), SourcePath: filepath.Join(dir, "mock.png")})
+	if err != nil {
+		t.Fatalf("Add() error = %v", err)
+	}
+
+	download, err := service.Download(context.Background(), created.ID, filepath.Join(dir, "nested", "downloads"))
+	if err != nil {
+		t.Fatalf("Download() error = %v", err)
+	}
+	if got := readDownloaded(t, download.Path); got != string(payload) {
+		t.Fatalf("downloaded binary = %d bytes, want %d", len(got), len(payload))
+	}
+}
+
+func TestDownloadRejectsInvalidInput(t *testing.T) {
+	dir := t.TempDir()
+	repo := &fakeRepository{}
+	service := newTextService(t, dir, repo)
+	created, err := service.Add(context.Background(), AddInput{
+		ProjectID:  1,
+		TaskID:     ptrTaskID(7),
+		SourcePath: writeTestFile(t, dir, "spec.md", "hello\n"),
+	})
+	if err != nil {
+		t.Fatalf("Add() error = %v", err)
+	}
+
+	if _, err := service.Download(context.Background(), 0, dir); !errors.Is(err, core.ErrInvalidInput) {
+		t.Fatalf("Download(no id) error = %v, want ErrInvalidInput", err)
+	}
+	if _, err := service.Download(context.Background(), created.ID, "  "); !errors.Is(err, core.ErrInvalidInput) {
+		t.Fatalf("Download(no dir) error = %v, want ErrInvalidInput", err)
+	}
+	if _, err := service.Download(context.Background(), core.AttachmentID(99), dir); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("Download(missing) error = %v, want ErrNotFound", err)
+	}
+}
+
+func readDownloaded(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read download %s: %v", path, err)
+	}
+	return string(data)
+}

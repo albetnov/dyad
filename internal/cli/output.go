@@ -851,6 +851,26 @@ func attachmentToOutput(a attachment.Attachment) attachmentOutput {
 	return output
 }
 
+type attachmentDownloadOutput struct {
+	ID        string `json:"id"`
+	Path      string `json:"path"`
+	Filename  string `json:"filename"`
+	MediaType string `json:"media_type"`
+	Size      int64  `json:"size"`
+	URI       string `json:"uri"`
+}
+
+func attachmentDownloadToOutput(d attachment.Download) attachmentDownloadOutput {
+	return attachmentDownloadOutput{
+		ID:        d.Attachment.ID.String(),
+		Path:      d.Path,
+		Filename:  d.Attachment.Filename,
+		MediaType: d.Attachment.MediaType,
+		Size:      d.Attachment.Size,
+		URI:       d.Attachment.URI(),
+	}
+}
+
 func writeSearchResults(w io.Writer, results []search.Result, asJSON bool) error {
 	if asJSON {
 		outputs := make([]searchResultOutput, 0, len(results))

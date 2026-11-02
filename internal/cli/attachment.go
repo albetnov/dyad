@@ -17,6 +17,7 @@ type AttachmentDeps struct {
 	List      func(context.Context, attachment.ListInput) ([]attachment.Attachment, error)
 	Get       func(context.Context, core.AttachmentID) (attachment.Attachment, error)
 	Read      func(context.Context, attachment.ReadInput) (attachment.Content, error)
+	Download  func(context.Context, core.AttachmentID, string) (attachment.Download, error)
 	Update    func(context.Context, attachment.UpdateInput) (attachment.Attachment, error)
 	Supersede func(context.Context, core.AttachmentID, core.AttachmentID) (attachment.Attachment, error)
 }
@@ -35,6 +36,7 @@ func newAttachmentCommand(deps Deps) *cobra.Command {
 		newAttachmentListCommand(deps),
 		newAttachmentShowCommand(deps),
 		newAttachmentPathCommand(deps),
+		newAttachmentCheckoutCommand(deps),
 		newAttachmentUpdateCommand(deps),
 		newAttachmentSupersedeCommand(deps),
 	)

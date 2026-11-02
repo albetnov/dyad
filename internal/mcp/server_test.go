@@ -1474,3 +1474,94 @@ func TestAttachmentRevisionTools(t *testing.T) {
 		t.Fatalf("update_attachment(missing) = %+v", result)
 	}
 }
+
+func TestAttachmentDownloadTool(t *testing.T) {
+	server, service := newTestServer(t)
+	t.Cleanup(server.cleanupDownloads)
+
+	created, err := service.Add(context.Background(), task.AddInput{ProjectID: 1, Title: "Spec work"})
+	if err != nil {
+		t.Fatalf("Add() error = %v", err)
+	}
+	taskID := created.ID.String()
+
+	dir := t.TempDir()
+	v1 := strings.Repeat("stable line for the delta codec\n", 40)
+	v2 := strings.Replace(v1, "stable line", "revised line", 1)
+	write := func(name, content string) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+		return path
+	}
+
+	session := connectTestClient(t, server)
+	first := callTool[attachmentView](t, session, "attach_file", map[string]any{
+		"task_id": taskID,
+		"path":    write("spec.md", v1),
+	})
+
+	download := callTool[downloadAttachmentOutput](t, session, "download_attachment", map[string]any{
+		"attachment_id": first.URI,
+	})
+	if download.AttachmentID != first.ID || download.Filename != "spec.md" || download.MediaType != "text/markdown" {
+		t.Fatalf("download_attachment = %+v", download)
+	}
+	if download.Size != int64(len(v1)) || !strings.Contains(download.Path, "ATT-") {
+		t.Fatalf("download_attachment = %+v", download)
+	}
+	if data, err := os.ReadFile(download.Path); err != nil || string(data) != v1 {
+		t.Fatalf("downloaded file = %d bytes, err = %v", len(data), err)
+	}
+
+	// A harness edit tool writes a scratch file, often without an extension.
+	edited := write("scratch", v2)
+	second := callTool[attachmentView](t, session, "update_attachment", map[string]any{
+		"attachment_id": first.ID,
+		"path":          edited,
+		"caption":       "edited",
+	})
+	if second.ID == first.ID || second.SupersededBy != "" {
+		t.Fatalf("update_attachment = %+v", second)
+	}
+	if second.Filename != "spec.md" || second.MediaType != "text/markdown" || second.Caption != "edited" {
+		t.Fatalf("update_attachment identity = %+v", second)
+	}
+
+	current := callTool[getAttachmentOutput](t, session, "get_attachment", map[string]any{"attachment_id": second.ID})
+	if current.Content != v2 {
+		t.Fatalf("revision content = %q", current.Content)
+	}
+
+	// Each revision materializes under its own name; a superseded one stays
+	// downloadable for inspection.
+	revision := callTool[downloadAttachmentOutput](t, session, "download_attachment", map[string]any{
+		"attachment_id": second.ID,
+	})
+	if revision.Path == download.Path {
+		t.Fatalf("revision download reused %q", revision.Path)
+	}
+	if data, err := os.ReadFile(revision.Path); err != nil || string(data) != v2 {
+		t.Fatalf("revision download = %d bytes, err = %v", len(data), err)
+	}
+
+	historical := callTool[downloadAttachmentOutput](t, session, "download_attachment", map[string]any{
+		"attachment_id": first.ID,
+	})
+	if data, err := os.ReadFile(historical.Path); err != nil || string(data) != v1 {
+		t.Fatalf("historical download = %d bytes, err = %v", len(data), err)
+	}
+
+	result, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
+		Name:      "download_attachment",
+		Arguments: map[string]any{"attachment_id": "ATT-999"},
+	})
+	if err != nil {
+		t.Fatalf("CallTool() error = %v", err)
+	}
+	if !result.IsError {
+		t.Fatalf("download_attachment(missing) = %+v", result)
+	}
+}

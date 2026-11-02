@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
+	"sync"
 	"time"
 
 	mcpgo "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -33,6 +35,8 @@ get_question, and resolve_open_question for contextual open questions.
 Use search for cross-project full-text search. Use get_project and update_project
 for the project's Markdown cover, and attach_file with no task_id for
 project-owned files. Attach files to tasks by passing task_id.
+To change an attachment, call download_attachment, edit the returned file with
+your own tools, then call update_attachment with that path.
 Use declare_release to plan a milestone, cut_release to cut it after its critical
 open questions are resolved, and get_release to inspect blockers. Assign tasks
 and questions to releases with task/question release fields.`
@@ -49,6 +53,11 @@ type Server struct {
 	search      *search.Service
 	sessionID   string
 	sdk         *mcpgo.Server
+
+	// downloadsDir holds materialized attachments. It is created on the first
+	// download and removed when the server stops.
+	downloadsMu  sync.Mutex
+	downloadsDir string
 }
 
 // New constructs the MCP server, registers its tools, and advertises the
@@ -189,7 +198,7 @@ func New(ctx context.Context, projectID core.ProjectID, projects *project.Servic
 
 	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
 		Name:        "attach_file",
-		Description: "Copy a file into Dyad's central attachment store, link it to a task or the project, and index its text or caption.",
+		Description: "Add a new attachment: copy a file into Dyad's central attachment store, link it to a task or the project, and index its text or caption. To revise an existing attachment, call download_attachment and then update_attachment.",
 	}, s.attachFile)
 
 	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
@@ -203,8 +212,13 @@ func New(ctx context.Context, projectID core.ProjectID, projects *project.Servic
 	}, s.getAttachment)
 
 	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+		Name:        "download_attachment",
+		Description: "Write one attachment revision to a local file and return its path. Edit the file with your own tools, then pass that path to update_attachment. The file is removed when the server exits.",
+	}, s.downloadAttachment)
+
+	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
 		Name:        "update_attachment",
-		Description: "Store a new revision of an attachment and supersede the previous one. Text revisions are stored as a delta when that is smaller than a full copy.",
+		Description: "Store a new revision of an attachment and supersede the previous one. The file keeps its attachment filename and media type. Text revisions are stored as a delta when that is smaller than a full copy.",
 	}, s.updateAttachment)
 
 	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
@@ -316,7 +330,34 @@ func (s *Server) SDK() *mcpgo.Server {
 
 // Run serves MCP over the supplied transport.
 func (s *Server) Run(ctx context.Context, transport mcpgo.Transport) error {
+	defer s.cleanupDownloads()
 	return s.sdk.Run(ctx, transport)
+}
+
+// downloadDir returns the session's materialization directory, creating it on
+// first use.
+func (s *Server) downloadDir() (string, error) {
+	s.downloadsMu.Lock()
+	defer s.downloadsMu.Unlock()
+	if s.downloadsDir != "" {
+		return s.downloadsDir, nil
+	}
+	dir, err := os.MkdirTemp("", "dyad-attachments-*")
+	if err != nil {
+		return "", fmt.Errorf("create download directory: %w", err)
+	}
+	s.downloadsDir = dir
+	return dir, nil
+}
+
+func (s *Server) cleanupDownloads() {
+	s.downloadsMu.Lock()
+	defer s.downloadsMu.Unlock()
+	if s.downloadsDir == "" {
+		return
+	}
+	_ = os.RemoveAll(s.downloadsDir)
+	s.downloadsDir = ""
 }
 
 func (s *Server) sessionIDFor(req *mcpgo.CallToolRequest) string {

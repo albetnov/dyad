@@ -180,6 +180,25 @@ func TestAttachmentRepositoryRevisions(t *testing.T) {
 	}, "third", core.AttachmentID(99)); !errors.Is(err, core.ErrNotFound) {
 		t.Fatalf("CreateRevision(missing) error = %v, want ErrNotFound", err)
 	}
+
+	// A revision that already has a successor cannot gain a second one, so a
+	// writer branching from a stale base conflicts instead of orphaning it.
+	if _, err := repo.CreateRevision(ctx, attachment.Attachment{
+		ProjectID: registered.ID,
+		Filename:  "spec.md",
+		Path:      "/tmp/alpha/spec-4.md",
+		MediaType: "text/markdown",
+		CreatedAt: testNow,
+	}, "stale branch", first.ID); !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("CreateRevision(superseded) error = %v, want ErrConflict", err)
+	}
+	afterConflict, err := repo.List(ctx, attachment.ListInput{ProjectID: registered.ID, IncludeSuperseded: true})
+	if err != nil {
+		t.Fatalf("List(after conflict) error = %v", err)
+	}
+	if len(afterConflict) != 2 {
+		t.Fatalf("revisions after conflict = %+v, want the two committed revisions", afterConflict)
+	}
 }
 
 func TestSearchSkipsSupersededAttachments(t *testing.T) {

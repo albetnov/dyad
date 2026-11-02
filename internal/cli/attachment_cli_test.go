@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -290,5 +291,52 @@ func TestAttachmentUpdateAndSupersedeCommands(t *testing.T) {
 
 	if _, _, err := execute(t, deps, "attachment", "list", "TSK-7", "--all"); err != nil {
 		t.Fatalf("Execute() error = %v", err)
+	}
+}
+
+func TestAttachmentCheckoutCommand(t *testing.T) {
+	var gotDir string
+	deps := Deps{
+		Attachments: AttachmentDeps{
+			Download: func(_ context.Context, id core.AttachmentID, dir string) (attachment.Download, error) {
+				if id != 3 {
+					t.Fatalf("Download id = %v", id)
+				}
+				gotDir = dir
+				return attachment.Download{
+					Attachment: sampleAttachment(),
+					Path:       filepath.Join(dir, "ATT-3-spec.md"),
+				}, nil
+			},
+		},
+	}
+
+	out, errOut, err := execute(t, deps, "attachment", "checkout", "ATT-3", "--out", "/tmp/checkout")
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if errOut != "" {
+		t.Fatalf("stderr = %q", errOut)
+	}
+	if gotDir != "/tmp/checkout" {
+		t.Fatalf("download dir = %q", gotDir)
+	}
+	if strings.TrimSpace(out) != "/tmp/checkout/ATT-3-spec.md" {
+		t.Fatalf("stdout = %q", out)
+	}
+
+	out, _, err = execute(t, deps, "attachment", "checkout", "ATT-3", "--out", "/tmp/checkout", "--json")
+	if err != nil {
+		t.Fatalf("Execute(--json) error = %v", err)
+	}
+	var output attachmentDownloadOutput
+	if err := json.Unmarshal([]byte(out), &output); err != nil {
+		t.Fatalf("decode JSON %q: %v", out, err)
+	}
+	if output.ID != "ATT-3" || output.URI != "dyad://attachment/ATT-3" || output.Path != "/tmp/checkout/ATT-3-spec.md" {
+		t.Fatalf("output = %+v", output)
+	}
+	if output.Filename != "spec.md" || output.MediaType != "text/markdown" || output.Size != 42 {
+		t.Fatalf("output = %+v", output)
 	}
 }

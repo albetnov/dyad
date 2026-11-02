@@ -110,6 +110,7 @@ func (a *App) Run(ctx context.Context, args []string) error {
 			List:      a.listAttachments,
 			Get:       a.getAttachment,
 			Read:      a.readAttachment,
+			Download:  a.downloadAttachment,
 			Update:    a.updateAttachment,
 			Supersede: a.supersedeAttachment,
 		},
@@ -484,6 +485,16 @@ func (a *App) readAttachment(ctx context.Context, input attachment.ReadInput) (a
 	defer db.Close()
 
 	return a.attachmentService(db).Read(ctx, input)
+}
+
+func (a *App) downloadAttachment(ctx context.Context, id core.AttachmentID, dir string) (attachment.Download, error) {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return attachment.Download{}, err
+	}
+	defer db.Close()
+
+	return a.attachmentService(db).Download(ctx, id, dir)
 }
 
 func (a *App) updateAttachment(ctx context.Context, input attachment.UpdateInput) (attachment.Attachment, error) {

@@ -88,9 +88,22 @@ type listAttachmentsInput struct {
 	IncludeSuperseded bool   `json:"include_superseded,omitempty" jsonschema:"include superseded revisions; defaults to current revisions only"`
 }
 
+type downloadAttachmentInput struct {
+	AttachmentID string `json:"attachment_id" jsonschema:"attachment identifier such as ATT-1 or dyad://attachment/ATT-1"`
+}
+
+type downloadAttachmentOutput struct {
+	AttachmentID string `json:"attachment_id" jsonschema:"materialized attachment identifier"`
+	URI          string `json:"uri" jsonschema:"stable dyad:// attachment reference"`
+	Path         string `json:"path" jsonschema:"local file to edit; removed when the server exits"`
+	Filename     string `json:"filename" jsonschema:"original file name"`
+	MediaType    string `json:"media_type" jsonschema:"detected media type"`
+	Size         int64  `json:"size" jsonschema:"file size in bytes"`
+}
+
 type updateAttachmentInput struct {
 	AttachmentID string  `json:"attachment_id" jsonschema:"attachment identifier such as ATT-1 or dyad://attachment/ATT-1"`
-	Path         string  `json:"path" jsonschema:"local file path with the new revision"`
+	Path         string  `json:"path" jsonschema:"local file with the new revision; its name and media type do not replace the attachment's"`
 	Caption      *string `json:"caption,omitempty" jsonschema:"replacement caption; omitted keeps the previous one"`
 }
 
@@ -1060,6 +1073,30 @@ func (s *Server) listAttachments(ctx context.Context, _ *mcpgo.CallToolRequest, 
 		views = append(views, newAttachmentView(item))
 	}
 	return nil, listAttachmentsOutput{Attachments: views}, nil
+}
+
+func (s *Server) downloadAttachment(ctx context.Context, _ *mcpgo.CallToolRequest, input downloadAttachmentInput) (*mcpgo.CallToolResult, downloadAttachmentOutput, error) {
+	id, err := attachment.ParseReference(input.AttachmentID)
+	if err != nil {
+		return nil, downloadAttachmentOutput{}, toolError(err)
+	}
+
+	dir, err := s.downloadDir()
+	if err != nil {
+		return nil, downloadAttachmentOutput{}, toolError(err)
+	}
+	download, err := s.attachments.Download(ctx, id, dir)
+	if err != nil {
+		return nil, downloadAttachmentOutput{}, toolError(err)
+	}
+	return nil, downloadAttachmentOutput{
+		AttachmentID: download.Attachment.ID.String(),
+		URI:          download.Attachment.URI(),
+		Path:         download.Path,
+		Filename:     download.Attachment.Filename,
+		MediaType:    download.Attachment.MediaType,
+		Size:         download.Attachment.Size,
+	}, nil
 }
 
 func (s *Server) updateAttachment(ctx context.Context, _ *mcpgo.CallToolRequest, input updateAttachmentInput) (*mcpgo.CallToolResult, attachmentView, error) {
