@@ -115,6 +115,7 @@ func (a *App) Run(ctx context.Context, args []string) error {
 			Download:  a.downloadAttachment,
 			Update:    a.updateAttachment,
 			Supersede: a.supersedeAttachment,
+			Delete:    a.deleteAttachment,
 		},
 		Search: cli.SearchDeps{
 			Search: a.searchRecords,
@@ -513,6 +514,16 @@ func (a *App) updateAttachment(ctx context.Context, input attachment.UpdateInput
 	defer db.Close()
 
 	return a.attachmentService(db).Update(ctx, input)
+}
+
+func (a *App) deleteAttachment(ctx context.Context, id core.AttachmentID) (attachment.DeleteResult, error) {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return attachment.DeleteResult{}, err
+	}
+	defer db.Close()
+
+	return a.attachmentService(db).Delete(ctx, id)
 }
 
 func (a *App) supersedeAttachment(ctx context.Context, id, supersededBy core.AttachmentID) (attachment.Attachment, error) {

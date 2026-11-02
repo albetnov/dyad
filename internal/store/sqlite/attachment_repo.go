@@ -76,6 +76,58 @@ func (r *AttachmentRepository) Supersede(ctx context.Context, id, supersededBy c
 	return nil
 }
 
+// DeleteRevisions removes the given revisions and applies relinks to surviving
+// revisions in one transaction, then returns the removed rows.
+func (r *AttachmentRepository) DeleteRevisions(ctx context.Context, ids []core.AttachmentID, relinks map[core.AttachmentID]*core.AttachmentID) ([]attachment.Attachment, error) {
+	if len(ids) == 0 {
+		return nil, fmt.Errorf("%w: at least one attachment id is required", core.ErrInvalidInput)
+	}
+	raw := make([]int64, 0, len(ids))
+	for _, id := range ids {
+		raw = append(raw, int64(id))
+	}
+
+	var deleted []attachment.Attachment
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		for id, successor := range relinks {
+			value := any(optionalAttachmentID(successor))
+			if successor == nil {
+				value = gorm.Expr("NULL")
+			}
+			updated, err := gorm.G[attachmentRow](tx).
+				Where("id = ?", int64(id)).
+				Update(ctx, "superseded_by_id", value)
+			if err != nil {
+				return err
+			}
+			if updated == 0 {
+				return core.ErrNotFound
+			}
+		}
+
+		rows, err := gorm.G[attachmentRow](tx).Where("id IN ?", raw).Find(ctx)
+		if err != nil {
+			return err
+		}
+		if len(rows) != len(raw) {
+			return core.ErrNotFound
+		}
+		if _, err := gorm.G[attachmentRow](tx).Where("id IN ?", raw).Delete(ctx); err != nil {
+			return err
+		}
+
+		deleted = make([]attachment.Attachment, 0, len(rows))
+		for _, row := range rows {
+			deleted = append(deleted, attachmentFromRow(row))
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, translateError(err)
+	}
+	return deleted, nil
+}
+
 // Get returns an attachment by ID.
 func (r *AttachmentRepository) Get(ctx context.Context, id core.AttachmentID) (attachment.Attachment, error) {
 	row, err := gorm.G[attachmentRow](r.db).

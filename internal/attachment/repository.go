@@ -15,6 +15,9 @@ type Repository interface {
 	CreateRevision(ctx context.Context, attachment Attachment, indexedText string, supersedes core.AttachmentID) (Attachment, error)
 	// Supersede marks id as superseded by supersededBy.
 	Supersede(ctx context.Context, id, supersededBy core.AttachmentID) error
+	// DeleteRevisions removes the given revisions and applies relinks to
+	// surviving revisions in one transaction. It returns the deleted rows.
+	DeleteRevisions(ctx context.Context, ids []core.AttachmentID, relinks map[core.AttachmentID]*core.AttachmentID) ([]Attachment, error)
 	Get(ctx context.Context, id core.AttachmentID) (Attachment, error)
 	List(ctx context.Context, input ListInput) ([]Attachment, error)
 }

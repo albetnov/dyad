@@ -228,6 +228,11 @@ func New(ctx context.Context, projectID core.ProjectID, projects *project.Servic
 	}, s.supersedeAttachment)
 
 	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+		Name:        "delete_attachment",
+		Description: "Permanently delete an attachment. A text attachment is stored as delta revisions, so deleting it removes the whole revision chain; a non-text attachment deletes only the given revision and relinks the chain. The bytes are removed and the ID stops resolving.",
+	}, s.deleteAttachment)
+
+	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
 		Name:        "declare_release",
 		Description: "Declare a planned release milestone with passive Git metadata. Tasks and questions can then be assigned to it.",
 	}, s.declareRelease)

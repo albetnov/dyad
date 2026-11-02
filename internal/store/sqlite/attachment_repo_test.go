@@ -236,3 +236,85 @@ func TestSearchSkipsSupersededAttachments(t *testing.T) {
 		t.Fatalf("results = %+v", results)
 	}
 }
+
+func TestAttachmentRepositoryDeleteRevisions(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+
+	registered := createTestProject(t, NewProjectRepository(db.Gorm), "Alpha", "/tmp/alpha")
+	repo := NewAttachmentRepository(db.Gorm)
+	first := createTestAttachment(t, repo, attachment.Attachment{
+		ProjectID: registered.ID,
+		Filename:  "spec.md",
+		Path:      "/tmp/alpha/spec-1.md",
+		MediaType: "text/markdown",
+		Size:      6,
+		CreatedAt: testNow,
+	}, "alpha revision text")
+	second, err := repo.CreateRevision(ctx, attachment.Attachment{
+		ProjectID: registered.ID,
+		Filename:  "spec.md",
+		Path:      "/tmp/alpha/spec-2.md",
+		MediaType: "text/markdown",
+		Size:      6,
+		CreatedAt: testNow,
+	}, "beta revision text", first.ID)
+	if err != nil {
+		t.Fatalf("CreateRevision() error = %v", err)
+	}
+	third, err := repo.CreateRevision(ctx, attachment.Attachment{
+		ProjectID: registered.ID,
+		Filename:  "spec.md",
+		Path:      "/tmp/alpha/spec-3.md",
+		MediaType: "text/markdown",
+		Size:      7,
+		CreatedAt: testNow,
+	}, "gamma revision text", second.ID)
+	if err != nil {
+		t.Fatalf("CreateRevision() error = %v", err)
+	}
+
+	deleted, err := repo.DeleteRevisions(ctx, []core.AttachmentID{second.ID}, map[core.AttachmentID]*core.AttachmentID{first.ID: &third.ID})
+	if err != nil {
+		t.Fatalf("DeleteRevisions() error = %v", err)
+	}
+	if len(deleted) != 1 || deleted[0].ID != second.ID {
+		t.Fatalf("deleted = %+v, want the middle revision", deleted)
+	}
+
+	relinked, err := repo.Get(ctx, first.ID)
+	if err != nil {
+		t.Fatalf("Get(first) error = %v", err)
+	}
+	if relinked.SupersededByID == nil || *relinked.SupersededByID != third.ID {
+		t.Fatalf("first successor = %v, want %s", relinked.SupersededByID, third.ID)
+	}
+
+	searching := search.NewService(NewSearchRepository(db.Gorm))
+	results, err := searching.Search(ctx, search.Input{Text: "beta"})
+	if err != nil {
+		t.Fatalf("Search() error = %v", err)
+	}
+	if len(results) != 0 {
+		t.Fatalf("deleted revision remains indexed: %+v", results)
+	}
+
+	deleted, err = repo.DeleteRevisions(ctx, []core.AttachmentID{first.ID, third.ID}, nil)
+	if err != nil {
+		t.Fatalf("DeleteRevisions(chain) error = %v", err)
+	}
+	if len(deleted) != 2 {
+		t.Fatalf("deleted chain = %+v", deleted)
+	}
+	remaining, err := repo.List(ctx, attachment.ListInput{ProjectID: registered.ID, IncludeSuperseded: true})
+	if err != nil {
+		t.Fatalf("List() error = %v", err)
+	}
+	if len(remaining) != 0 {
+		t.Fatalf("remaining revisions = %+v", remaining)
+	}
+
+	if _, err := repo.DeleteRevisions(ctx, []core.AttachmentID{first.ID}, nil); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("DeleteRevisions(missing) error = %v, want ErrNotFound", err)
+	}
+}

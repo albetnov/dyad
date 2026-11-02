@@ -1565,3 +1565,91 @@ func TestAttachmentDownloadTool(t *testing.T) {
 		t.Fatalf("download_attachment(missing) = %+v", result)
 	}
 }
+
+func TestAttachmentDeleteTool(t *testing.T) {
+	server, service := newTestServer(t)
+	created, err := service.Add(context.Background(), task.AddInput{ProjectID: 1, Title: "Files"})
+	if err != nil {
+		t.Fatalf("Add() error = %v", err)
+	}
+	taskID := created.ID.String()
+
+	dir := t.TempDir()
+	write := func(name, content string) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+		return path
+	}
+
+	session := connectTestClient(t, server)
+
+	// A text attachment keeps deltas, so any delete removes the whole chain.
+	base := strings.Repeat("stable line for the delta codec\n", 40)
+	first := callTool[attachmentView](t, session, "attach_file", map[string]any{
+		"task_id": taskID,
+		"path":    write("spec.md", base),
+	})
+	second := callTool[attachmentView](t, session, "update_attachment", map[string]any{
+		"attachment_id": first.ID,
+		"path":          write("spec-v2.md", strings.Replace(base, "stable line", "revised line", 1)),
+	})
+	third := callTool[attachmentView](t, session, "update_attachment", map[string]any{
+		"attachment_id": second.ID,
+		"path":          write("spec-v3.md", strings.Replace(base, "stable line", "third line", 1)),
+	})
+
+	chain := callTool[deleteAttachmentOutput](t, session, "delete_attachment", map[string]any{
+		"attachment_id": second.ID,
+	})
+	if len(chain.Deleted) != 3 || chain.Current != "" {
+		t.Fatalf("delete_attachment(text) = %+v", chain)
+	}
+	if chain.Deleted[0] != first.ID || chain.Deleted[2] != third.ID {
+		t.Fatalf("deleted chain = %v", chain.Deleted)
+	}
+	for _, id := range chain.Deleted {
+		result, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
+			Name:      "get_attachment",
+			Arguments: map[string]any{"attachment_id": id},
+		})
+		if err != nil {
+			t.Fatalf("CallTool() error = %v", err)
+		}
+		if !result.IsError {
+			t.Fatalf("get_attachment(%s) after delete = %+v", id, result)
+		}
+	}
+
+	// A non-text attachment stores full copies, so one revision is removable.
+	document := callTool[attachmentView](t, session, "attach_file", map[string]any{
+		"task_id": taskID,
+		"path":    write("doc.pdf", "%PDF-1.7 first"),
+	})
+	revision := callTool[attachmentView](t, session, "update_attachment", map[string]any{
+		"attachment_id": document.ID,
+		"path":          write("doc-v2.pdf", "%PDF-1.7 second"),
+	})
+	single := callTool[deleteAttachmentOutput](t, session, "delete_attachment", map[string]any{
+		"attachment_id": document.ID,
+	})
+	if len(single.Deleted) != 1 || single.Deleted[0] != document.ID || single.Current != revision.ID {
+		t.Fatalf("delete_attachment(binary) = %+v", single)
+	}
+	if current := callTool[getAttachmentOutput](t, session, "get_attachment", map[string]any{"attachment_id": revision.ID}); current.ID != revision.ID {
+		t.Fatalf("remaining revision = %+v", current)
+	}
+
+	result, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
+		Name:      "delete_attachment",
+		Arguments: map[string]any{"attachment_id": "ATT-999"},
+	})
+	if err != nil {
+		t.Fatalf("CallTool() error = %v", err)
+	}
+	if !result.IsError {
+		t.Fatalf("delete_attachment(missing) = %+v", result)
+	}
+}

@@ -342,3 +342,63 @@ func TestAttachmentCheckoutCommand(t *testing.T) {
 		t.Fatalf("output = %+v", output)
 	}
 }
+
+func TestAttachmentDeleteCommand(t *testing.T) {
+	var (
+		got    core.AttachmentID
+		result = attachment.DeleteResult{
+			Deleted: []core.AttachmentID{5},
+			Current: new(core.AttachmentID(3)),
+		}
+	)
+	deps := Deps{
+		Attachments: AttachmentDeps{
+			Delete: func(_ context.Context, id core.AttachmentID) (attachment.DeleteResult, error) {
+				got = id
+				return result, nil
+			},
+		},
+	}
+
+	if _, _, err := execute(t, deps, "attachment", "delete", "ATT-5"); !errors.Is(err, core.ErrInvalidInput) {
+		t.Fatalf("Execute(without --yes) error = %v, want ErrInvalidInput", err)
+	}
+
+	out, errOut, err := execute(t, deps, "attachment", "delete", "ATT-5", "--yes")
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if errOut != "" {
+		t.Fatalf("stderr = %q", errOut)
+	}
+	if got != 5 {
+		t.Fatalf("Delete id = %v", got)
+	}
+	if want := "Deleted ATT-5\nATT-3 is now current\n"; out != want {
+		t.Fatalf("stdout = %q, want %q", out, want)
+	}
+
+	result = attachment.DeleteResult{Deleted: []core.AttachmentID{1, 2, 3}}
+	out, _, err = execute(t, deps, "attachment", "delete", "ATT-2", "--yes", "--json")
+	if err != nil {
+		t.Fatalf("Execute(--json) error = %v", err)
+	}
+	var output attachmentDeleteOutput
+	if err := json.Unmarshal([]byte(out), &output); err != nil {
+		t.Fatalf("decode JSON %q: %v", out, err)
+	}
+	if len(output.Deleted) != 3 || output.Current != "" {
+		t.Fatalf("output = %+v", output)
+	}
+	if output.Deleted[0] != "ATT-1" || output.Deleted[2] != "ATT-3" {
+		t.Fatalf("deleted = %v", output.Deleted)
+	}
+
+	out, _, err = execute(t, deps, "attachment", "delete", "ATT-2", "--yes")
+	if err != nil {
+		t.Fatalf("Execute(chain) error = %v", err)
+	}
+	if want := "Deleted 3 revisions: ATT-1, ATT-2, ATT-3\n"; out != want {
+		t.Fatalf("stdout = %q, want %q", out, want)
+	}
+}

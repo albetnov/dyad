@@ -217,6 +217,9 @@ dyad attachment path ATT-1
 dyad attachment update ATT-1 ./docs/oauth.md --caption "OAuth spec, rev 2"
 dyad attachment supersede ATT-1 --by ATT-2
 
+# Permanently delete a non-text revision, or a text attachment's whole chain
+dyad attachment delete ATT-5 --yes
+
 # Materialize a revision for editing with your own tools, then store it back
 dyad attachment checkout ATT-1 --out /tmp/work
 dyad attachment update ATT-1 /tmp/work/ATT-1-oauth.md
@@ -232,6 +235,8 @@ Identifiers are project-local. Every project numbers its tasks, decisions, quest
 Attachments are never written into the repository. Stored paths live under XDG config, and `dyad://attachment/ATT-n` is the stable URI used in execution bundles. The URI resolves as an MCP resource and through the `get_attachment` tool, so an agent reads bytes without the host path: text media returns UTF-8 content, binary media returns base64, and raster images return MCP image content. Reads page with `offset` and `limit`, so a large specification is consumed in bounded chunks. `dyad attachment path ATT-n` remains the deliberate local escape hatch for humans.
 
 Attachments are revised rather than duplicated. `dyad attachment update ATT-n PATH` stores a new revision and marks the previous one superseded, and `dyad attachment supersede ATT-n --by ATT-m` repairs a chain without new bytes. `list`, bundles, and search show current revisions only (`list --all` includes history), while every revision keeps its URI and stays readable. Text revisions are stored as gzip-compressed line deltas over the previous revision, with a full copy whenever the patch is not smaller, the media is binary, or a chain reaches eight deltas; a delta is applied and byte-compared before it is stored, and a mismatch falls back to a full copy. Exports materialize every revision to full bytes, carry the `superseded_by` link, and imports restore it.
+
+Deletion is explicit and permanent. `dyad attachment delete ATT-n --yes` and MCP `delete_attachment` remove a non-text revision alone and relink the chain, or every revision of a text attachment, because its deltas depend on their base. Payload files are removed, search drops the rows, and the ID stops resolving.
 
 Agents edit attachments with their own tools instead of re-uploading the document. `download_attachment` (MCP) or `dyad attachment checkout ATT-n [--out DIR]` materializes a revision to a local file and returns its path; the client edits that file, then passes the path to `update_attachment`. The MCP server writes downloads into one temporary directory per session and removes it on exit, so a file never lands in the repository. An upload path is only a byte source: the revision keeps the attachment's filename and media type, so an extensionless scratch file cannot rename the attachment or disable delta storage and text indexing. Uploading against a revision that was superseded while the file was out is a conflict, not a lost update.
 
@@ -373,6 +378,7 @@ Navigate to **MCP Settings** and add a new stdio server:
 | `download_attachment` | Writes one revision to a local file and returns its path, filename, media type, and size. Edit the file with your own tools and pass that path to `update_attachment`; the file is removed when the server exits. |
 | `update_attachment` | Stores a new revision from a local path and supersedes the target atomically. The revision keeps the attachment's filename and media type; text revisions use delta storage when it is smaller than a full copy. |
 | `supersede_attachment` | Marks an existing attachment as replaced by a newer revision without storing new bytes. |
+| `delete_attachment` | Permanently deletes a non-text revision and relinks the chain, or the entire revision chain of a text attachment. Returns the removed IDs and the revision that is now current. |
 | `declare_release` | Declares a planned release with `name`, `version_tag`, and passive `git_commit`, `git_tag`, and `git_remote_url` metadata. |
 | `list_releases` | Lists release milestones in the resolved project, optionally filtered by status. |
 | `get_release` | Returns one release with Git metadata and the open critical questions that block its cut. |

@@ -851,6 +851,11 @@ func attachmentToOutput(a attachment.Attachment) attachmentOutput {
 	return output
 }
 
+type attachmentDeleteOutput struct {
+	Deleted []string `json:"deleted"`
+	Current string   `json:"current,omitempty"`
+}
+
 type attachmentDownloadOutput struct {
 	ID        string `json:"id"`
 	Path      string `json:"path"`

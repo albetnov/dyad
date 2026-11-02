@@ -107,6 +107,15 @@ type updateAttachmentInput struct {
 	Caption      *string `json:"caption,omitempty" jsonschema:"replacement caption; omitted keeps the previous one"`
 }
 
+type deleteAttachmentInput struct {
+	AttachmentID string `json:"attachment_id" jsonschema:"attachment identifier such as ATT-1 or dyad://attachment/ATT-1"`
+}
+
+type deleteAttachmentOutput struct {
+	Deleted []string `json:"deleted" jsonschema:"removed revision identifiers, oldest first"`
+	Current string   `json:"current,omitempty" jsonschema:"revision that is current after deleting one non-text revision"`
+}
+
 type supersedeAttachmentInput struct {
 	AttachmentID string `json:"attachment_id" jsonschema:"older attachment identifier such as ATT-1"`
 	SupersededBy string `json:"superseded_by" jsonschema:"newer revision identifier such as ATT-2"`
@@ -1116,6 +1125,29 @@ func (s *Server) updateAttachment(ctx context.Context, _ *mcpgo.CallToolRequest,
 	s.registerAttachmentResource(updated)
 	s.unregisterAttachmentResource(id)
 	return nil, newAttachmentView(updated), nil
+}
+
+func (s *Server) deleteAttachment(ctx context.Context, _ *mcpgo.CallToolRequest, input deleteAttachmentInput) (*mcpgo.CallToolResult, deleteAttachmentOutput, error) {
+	id, err := attachment.ParseReference(input.AttachmentID)
+	if err != nil {
+		return nil, deleteAttachmentOutput{}, toolError(err)
+	}
+
+	result, err := s.attachments.Delete(ctx, id)
+	if err != nil {
+		return nil, deleteAttachmentOutput{}, toolError(err)
+	}
+
+	deleted := make([]string, 0, len(result.Deleted))
+	for _, revision := range result.Deleted {
+		deleted = append(deleted, revision.String())
+		s.unregisterAttachmentResource(revision)
+	}
+	output := deleteAttachmentOutput{Deleted: deleted}
+	if result.Current != nil {
+		output.Current = result.Current.String()
+	}
+	return nil, output, nil
 }
 
 func (s *Server) supersedeAttachment(ctx context.Context, _ *mcpgo.CallToolRequest, input supersedeAttachmentInput) (*mcpgo.CallToolResult, attachmentView, error) {

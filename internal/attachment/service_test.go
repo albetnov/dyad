@@ -58,6 +58,47 @@ func (f *fakeRepository) Supersede(_ context.Context, id, supersededBy core.Atta
 	return core.ErrNotFound
 }
 
+func (f *fakeRepository) DeleteRevisions(_ context.Context, ids []core.AttachmentID, relinks map[core.AttachmentID]*core.AttachmentID) ([]Attachment, error) {
+	for id, successor := range relinks {
+		found := false
+		for position := range f.items {
+			if f.items[position].ID == id {
+				f.items[position].SupersededByID = cloneAttachmentID(successor)
+				found = true
+				break
+			}
+		}
+		if !found {
+			return nil, core.ErrNotFound
+		}
+	}
+
+	deleted := make([]Attachment, 0, len(ids))
+	for _, id := range ids {
+		position := -1
+		for index := range f.items {
+			if f.items[index].ID == id {
+				position = index
+				break
+			}
+		}
+		if position < 0 {
+			return nil, core.ErrNotFound
+		}
+		deleted = append(deleted, f.items[position])
+		f.items = append(f.items[:position], f.items[position+1:]...)
+	}
+	return deleted, nil
+}
+
+func cloneAttachmentID(id *core.AttachmentID) *core.AttachmentID {
+	if id == nil {
+		return nil
+	}
+	value := *id
+	return &value
+}
+
 func (f *fakeRepository) Get(_ context.Context, id core.AttachmentID) (Attachment, error) {
 	for _, item := range f.items {
 		if item.ID == id {
