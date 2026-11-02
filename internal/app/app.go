@@ -31,6 +31,7 @@ import (
 	"github.com/albetnov/dyad/internal/store/sqlite"
 	"github.com/albetnov/dyad/internal/task"
 	"github.com/albetnov/dyad/internal/tui"
+	"github.com/albetnov/dyad/internal/version"
 )
 
 // App is the composition root for the Dyad binary.
@@ -70,6 +71,7 @@ func New(out, errOut io.Writer) (*App, error) {
 // Run executes the CLI with the supplied arguments.
 func (a *App) Run(ctx context.Context, args []string) error {
 	root := cli.NewRootCommand(cli.Deps{
+		Version:  version.Current(),
 		Register: a.register,
 		Projects: cli.ProjectDeps{
 			Current:           a.currentProject,

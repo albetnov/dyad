@@ -21,6 +21,7 @@ import (
 	"github.com/albetnov/dyad/internal/release"
 	"github.com/albetnov/dyad/internal/search"
 	"github.com/albetnov/dyad/internal/task"
+	"github.com/albetnov/dyad/internal/version"
 )
 
 const serverInstructions = `Dyad is a local project task ledger.
@@ -78,7 +79,7 @@ func New(ctx context.Context, projectID core.ProjectID, projects *project.Servic
 	s.sdk = mcpgo.NewServer(
 		&mcpgo.Implementation{
 			Name:    "dyad",
-			Version: "0.1.0",
+			Version: version.Current().Version,
 		},
 		&mcpgo.ServerOptions{
 			Instructions: serverInstructions,

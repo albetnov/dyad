@@ -13,6 +13,16 @@ fi
 bin_dir="${HOME}/.local/bin"
 target="${bin_dir}/dyad"
 
+version="$(git -C "$repo_root" describe --tags --always --dirty 2>/dev/null || true)"
+version="${version#v}"
+version="${version:-dev}"
+commit="$(git -C "$repo_root" rev-parse --short HEAD 2>/dev/null || true)"
+built_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+ldflags="-s -w -X github.com/albetnov/dyad/internal/version.Version=${version} -X github.com/albetnov/dyad/internal/version.Date=${built_at}"
+if [[ -n "$commit" ]]; then
+	ldflags+=" -X github.com/albetnov/dyad/internal/version.Commit=${commit}"
+fi
+
 mkdir -p "$bin_dir"
 staging="$(mktemp "${bin_dir}/.dyad.XXXXXX")"
 trap 'rm -f "$staging"' EXIT
@@ -21,7 +31,7 @@ trap 'rm -f "$staging"' EXIT
 	cd "$repo_root"
 	CGO_ENABLED=0 go build \
 		-trimpath \
-		-ldflags="-s -w" \
+		-ldflags="$ldflags" \
 		-o "$staging" \
 		./cmd/dyad
 )
@@ -30,4 +40,4 @@ chmod 0755 "$staging"
 mv -f "$staging" "$target"
 trap - EXIT
 
-printf 'installed %s\n' "$target"
+printf 'installed %s (dyad %s)\n' "$target" "$version"

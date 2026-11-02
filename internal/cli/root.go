@@ -10,6 +10,7 @@ import (
 
 	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/project"
+	"github.com/albetnov/dyad/internal/version"
 )
 
 // RegisterFunc registers a project.
@@ -39,6 +40,7 @@ type Deps struct {
 	Search      SearchDeps
 	Portability PortabilityDeps
 	Resolve     ResolveDeps
+	Version     version.Info
 	MCP         MCPFunc
 	TUI         TUIFunc
 	Setup       SetupFunc
@@ -67,6 +69,9 @@ func NewRootCommand(deps Deps) *cobra.Command {
 	if deps.Err == nil {
 		deps.Err = os.Stderr
 	}
+	if deps.Version.Version == "" {
+		deps.Version = version.Current()
+	}
 
 	var (
 		uninstall bool
@@ -82,6 +87,7 @@ func NewRootCommand(deps Deps) *cobra.Command {
 		Args:          cobra.NoArgs,
 		SilenceUsage:  true,
 		SilenceErrors: true,
+		Version:       deps.Version.String(),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if clear && !uninstall {
 				return fmt.Errorf("%w: --clear requires --uninstall", core.ErrInvalidInput)
@@ -95,6 +101,7 @@ func NewRootCommand(deps Deps) *cobra.Command {
 	root.SetIn(deps.In)
 	root.SetOut(deps.Out)
 	root.SetErr(deps.Err)
+	root.SetVersionTemplate("dyad {{.Version}}\n")
 	root.Flags().BoolVar(&uninstall, "uninstall", false, "remove the dyad binary and all local data")
 	root.Flags().BoolVar(&clear, "clear", false, "skip the uninstall confirmation prompt")
 	root.AddCommand(newRegisterCommand(deps))
@@ -110,6 +117,7 @@ func NewRootCommand(deps Deps) *cobra.Command {
 	root.AddCommand(newMCPCommand(deps))
 	root.AddCommand(newTUICommand(deps))
 	root.AddCommand(newSetupCommand(deps))
+	root.AddCommand(newVersionCommand(deps))
 
 	return root
 }

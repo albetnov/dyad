@@ -74,7 +74,14 @@ go install github.com/albetnov/dyad/cmd/dyad@latest
 # Or using Homebrew
 brew install dyad-dev/tap/dyad
 
+# Report the build identity; release builds carry the git tag and commit
+dyad version
+dyad version --json
+dyad --version
+
 ```
+
+Release builds stamp the release version, commit, and UTC build date at link time. The repository's `scripts/install_local.sh` derives them from `git describe --tags --always --dirty`, `HEAD`, and the current time; a plain `go install` reports the module version the Go toolchain embedded, and a bare `go build` reports `dev`.
 
 #### Let your coding agent do the install
 
