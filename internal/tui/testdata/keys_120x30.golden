@@ -10,21 +10,21 @@
 ║ [1;7m│[m[1;7m [m[1;7;2magent-a · omp · deepsee...[m[1;7m [m━━━       [1;7m [m[1;7;2m6m[m[1;7m [m[1;7m│[m ║ │ [2m───────────────────────────────────────────────────────────────────[m │
 ║ [1;7m│[m[1;7m [m[1;7mPARTIAL 60%[m[1;7;2m·ACCEPT 1/2[m[1;7;2m·REL-1[m[1;7m   [m[1;7m [m[1;7;2mMOVED 6m[m[1;7m [m[1;7m│[m ║ │                                                                     │
 ║ [1;7m╰──────────────────────────────────────────╯[m ║ │ [2mDESCRIPTION[m                                                         │
-║                                              ║ │ Refresh-token rotation for the [1mOAuth[m flow.                          │
-║   ╭─ [1mTSK-3[m ───────────────── [2mSELF-REPORTED[m ╮ ║ │                                                                     │
-║   │ [2m [m? Route wiring               [1;7m REVIEW [m │ ║ │ • Keep callbacks stable                                             │
-║   │ [2munknown[m                 ━━━━━━━━━━ [2m20m[m │ ║ │                                                                     │
-║   │ [2mREL-1[m                        [2mMOVED 20m[m │ ║ │ [2mPATH SCOPES[m                                                         │
-║   ╰────────────────────────────────────────╯ ║ │   src/auth/**                                                       │
-║   ╭─ [1mTSK-4[m ───────────────── [2mSELF-REPORTED[m ╮ ║ │   tests/auth_test.go                                                │
-║   │ [2m [m! FTS search                [1;7m BLOCKED [m │ ║ │                                                                     │
-║   │ [2munknown[m                  ━━         [2m2m[m │ ║ │ [2mACCEPTANCE CRITERIA[m                                                 │
-║   │ [2mREL-2[m                         [2mMOVED 2m[m │ ║ │   [x] Unit tests pass                                               │
-║   ╰────────────────────────────────────────╯ ║ │   [ ] Integration test passes                                       │
-║ ╭─ [1mTSK-5[m ──────────────────────────────────╮ ║ │                                                                     │
-║ │ [2m [m  TUI shell                      [1;7m OPEN [m │ ║ │ [2mDECISIONS[m                                                           │
-║ │ [2munclaimed[m                                │ ║ │   DEC-1  Use WAL mode                                               │
-║ │ [2mREL-3[m                          [2mMOVED 37m[m │ ║ │   DEC-3  Defer refresh token rotation                               │
-║ ╰──────────────────────────────────────────╯ ║ │                                                                     │
+║   ╭─ [1mTSK-3[m ───────────────── [2mSELF-REPORTED[m ╮ ║ │ Refresh-token rotation for the [1mOAuth[m flow.                          │
+║   │ [2m [m? Route wiring               [1;7m REVIEW [m │ ║ │                                                                     │
+║   │ [2munknown[m                 ━━━━━━━━━━ [2m20m[m │ ║ │ • Keep callbacks stable                                             │
+║   │ [2mREL-1[m                        [2mMOVED 20m[m │ ║ │                                                                     │
+║   ╰────────────────────────────────────────╯ ║ │ [2mPATH SCOPES[m                                                         │
+║   ╭─ [1mTSK-4[m ───────────────── [2mSELF-REPORTED[m ╮ ║ │   src/auth/**                                                       │
+║   │ [2m [m! FTS search                [1;7m BLOCKED [m │ ║ │   tests/auth_test.go                                                │
+║   │ [2munknown[m                  ━━         [2m2m[m │ ║ │                                                                     │
+║   │ [2mREL-2[m                         [2mMOVED 2m[m │ ║ │ [2mACCEPTANCE CRITERIA[m                                                 │
+║   ╰────────────────────────────────────────╯ ║ │   [x] Unit tests pass                                               │
+║ ╭─ [1mTSK-5[m ──────────────────────────────────╮ ║ │   [ ] Integration test passes                                       │
+║ │ [2m [m  TUI shell                      [1;7m OPEN [m │ ║ │                                                                     │
+║ │ [2munclaimed[m                                │ ║ │ [2mDECISIONS[m                                                           │
+║ │ [2mREL-3[m                          [2mMOVED 37m[m │ ║ │   DEC-1  Use WAL mode                                               │
+║ ╰──────────────────────────────────────────╯ ║ │   DEC-3  Defer refresh token rotation                               │
+║                                              ║ │                                                                     │
 ╚══════════════════════════════════════════════╝ ╰─────────────────────────────────────────────────────────────────────╯
  [2mKEYS[m  [1mt[m[2m task[m[2m · [m[1mf[m[2m files[m[2m · [m[1md[m[2m decisions[m[2m · [m[1mq[m[2m questions[m[2m · [m[1mr[m[2m releases[m[2m · [m[1mp[m[2m describe project[m[2m · [m[1mv[m[2m view[m                 [2mesc close[m

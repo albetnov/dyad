@@ -382,6 +382,70 @@ func TestTileGapYieldsBeforeBlankRows(t *testing.T) {
 	}
 }
 
+func TestTileSeparatorsKeepOnePitch(t *testing.T) {
+	f := newFilterFixture()
+	tasks := append([]task.Task{}, f.tasks...)
+	for i := range 4 {
+		tasks = append(tasks, task.Task{
+			ID:     core.TaskID(20 + i),
+			Number: core.TaskNumber(20 + i),
+			Title:  "Extra",
+			Status: task.StatusUnassigned,
+		})
+	}
+	m := New(theme.New(false, false), keys.Default(), func() time.Time { return f.now })
+	m.SetLoadState(true, nil)
+	m.SetTasks(tasks)
+
+	// 22 content rows hold four five-row tiles and two spare rows. The next
+	// record peeks in those rows so no separator grows and the card's bottom
+	// edge is met.
+	m.SetGeometry(56, 22, 0)
+	count, pitch := m.Tiles()
+	if count != 4 || pitch != tileFolioRows {
+		t.Fatalf("22 rows: tiles = %d, %d; want 4, %d", count, pitch, tileFolioRows)
+	}
+	slots := m.layout()
+	if len(slots) != 5 {
+		t.Fatalf("22 rows: slots = %d, want 5", len(slots))
+	}
+	if !slots[4].Partial {
+		t.Fatal("22 rows: the fifth slot is not the peeking record")
+	}
+	for i := 1; i < len(slots); i++ {
+		if pitch := slots[i].Top - slots[i-1].Top; pitch != tileFolioRows {
+			t.Fatalf("22 rows: pitch at slot %d = %d, want %d", i, pitch, tileFolioRows)
+		}
+	}
+	lines := m.Content()
+	peek := m.rows[slots[4].Index].Task.Number.String()
+	if !strings.Contains(lines[20], peek) {
+		t.Fatalf("22 rows: peeking tile missing from row 20: %q", lines[20])
+	}
+	if strings.TrimSpace(lines[21]) == "" {
+		t.Fatal("22 rows: peeking tile left its title row empty")
+	}
+	if strings.TrimSpace(lines[len(lines)-1]) == "" {
+		t.Fatalf("22 rows: card bottom is still blank:\n%s", strings.Join(lines, "\n"))
+	}
+
+	// 24 rows cover four tiles and a full blank row for every separator; the
+	// one remaining row sits below the stack and no next record can peek.
+	m.SetGeometry(56, 24, 0)
+	slots = m.layout()
+	if len(slots) != 4 {
+		t.Fatalf("24 rows: slots = %d, want 4", len(slots))
+	}
+	for i := 1; i < len(slots); i++ {
+		if pitch := slots[i].Top - slots[i-1].Top; pitch != tileFolioRows+1 {
+			t.Fatalf("24 rows: pitch at slot %d = %d, want %d", i, pitch, tileFolioRows+1)
+		}
+	}
+	if end := slots[len(slots)-1].Top + tileFolioRows; end != 23 {
+		t.Fatalf("24 rows: tiles end at row %d, want 23 so one row is left below", end)
+	}
+}
+
 func TestOverflowingListFillsTheCard(t *testing.T) {
 	f := newFilterFixture()
 	m := New(theme.New(false, false), keys.Default(), func() time.Time { return f.now })

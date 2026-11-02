@@ -250,6 +250,7 @@ func frameCases() []frameCase {
 		},
 		{name: "wide_90x24", width: 90, height: 24},
 		{name: "wide_80x24", width: 80, height: 24},
+		{name: "wide_80x26", width: 80, height: 26},
 		{name: "narrow_60x24", width: 60, height: 24},
 		{name: "narrow_inspector_60x24", width: 60, height: 24, inspectorTab: true},
 		{name: "narrow_60x12", width: 60, height: 12},

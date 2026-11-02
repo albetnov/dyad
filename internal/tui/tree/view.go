@@ -149,16 +149,19 @@ func (m *Model) StripRows() int {
 }
 
 // TileSlot is one visible tile's top content row, after the search and filter
-// strips.
+// strips. A partial slot is the next record peeking below the last complete
+// tile so an overflowing list reaches the card's bottom edge.
 type TileSlot struct {
-	Index int
-	Top   int
+	Index   int
+	Top     int
+	Partial bool
 }
 
-// layout places the visible tiles in the card's content rows. When the list
-// continues past the window, the leftover rows are dealt into the separators so
-// the last tile meets the card's bottom edge; when the list ends inside the
-// window, the separators stay at most one row and the rest is left empty.
+// layout places the visible tiles in the card's content rows. Every separator
+// carries the same number of rows, at most one, so the stack keeps one pitch
+// while it scrolls. When the list continues and at least a tile's top edge and
+// title still fit below the last complete tile, that next record peeks through
+// instead of leaving the rows empty.
 func (m *Model) layout() []TileSlot {
 	height := m.tileRows()
 	rows := max(0, m.height-m.StripRows())
@@ -173,39 +176,49 @@ func (m *Model) layout() []TileSlot {
 	count = min(count, remaining)
 	slack := max(0, rows-count*height)
 	gaps := count - 1
-	extra := make([]int, gaps)
-	if gaps > 0 && slack > 0 {
-		spread := slack
-		if m.offset+count >= len(m.rows) {
-			// The list ends here; keep the one-row rhythm and leave the rest.
-			spread = min(slack, gaps)
-		}
-		for i := range gaps {
-			// Deal the rows from the middle out so a single leftover row does
-			// not always land on the last separator.
-			extra[i] = ((i+1)*spread+gaps/2)/gaps - (i*spread+gaps/2)/gaps
-		}
+	// A separator takes a blank row only when the slack covers every separator.
+	// Dealing a partial slack out unevenly would alternate tight and wide gaps.
+	extra := 0
+	if gaps > 0 && slack >= gaps {
+		extra = 1
 	}
-	slots := make([]TileSlot, 0, count)
+	slots := make([]TileSlot, 0, count+1)
 	top := 0
 	for i := range count {
 		slots = append(slots, TileSlot{Index: m.offset + i, Top: top})
 		if i < gaps {
-			top += height + extra[i]
+			top += height + extra
+		}
+	}
+	if m.offset+count < len(m.rows) {
+		peek := top + height + extra
+		if rows-peek >= 2 {
+			slots = append(slots, TileSlot{Index: m.offset + count, Top: peek, Partial: true})
 		}
 	}
 	return slots
 }
 
 // Tiles reports how many complete tiles the card shows and the pitch between
-// the first two. The pitch can vary by a row when the list overflows and the
-// leftover rows are dealt into the separators.
+// the first two. Separators share one height, so the pitch is constant while
+// the list scrolls; the peeking record is not counted.
 func (m *Model) Tiles() (count, pitch int) {
 	slots := m.layout()
-	if len(slots) < 2 {
-		return max(1, len(slots)), m.tileRows()
+	if len(slots) == 0 {
+		return 1, m.tileRows()
 	}
-	return len(slots), slots[1].Top - slots[0].Top
+	count = len(slots)
+	if slots[count-1].Partial {
+		count--
+	}
+	if count == 0 {
+		count = 1
+	}
+	pitch = m.tileRows()
+	if len(slots) >= 2 {
+		pitch = slots[1].Top - slots[0].Top
+	}
+	return count, pitch
 }
 
 // TitleLine is the content row of a visible tile's title row.

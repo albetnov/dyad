@@ -10,9 +10,8 @@
 │ │ [2magent-a · omp · deepsee...[m ━━━        [2m6m[m │ │ ║ [2mPREVIEW [m  enter · Markdown + ToC                                    ║
 │ │ [1mPARTIAL 60%[m[2m·ACCEPT 1/2[m[2m·REL-1[m    [2mMOVED 6m[m │ │ ║ [2mOPEN    [m  o · system file manager                                   ║
 │ ╰──────────────────────────────────────────╯ │ ║ [2mCAPTION [m  OAuth flow and refresh-token notes                        ║
-│                                              │ ║ [2mURI     [m  dyad://attachment/ATT-1                                   ║
-│   ╭─ [1mTSK-3[m ───────────────── [2mSELF-REPORTED[m ╮ │ ║ [2mPATH    [m  /home/dev/.config/dyad/attachments/proj_1/ab12-oauth.md   ║
-│   │ [2m [m? Route wiring               [1;7m REVIEW [m │ │ ║                                                                     ║
+│   ╭─ [1mTSK-3[m ───────────────── [2mSELF-REPORTED[m ╮ │ ║ [2mURI     [m  dyad://attachment/ATT-1                                   ║
+│   │ [2m [m? Route wiring               [1;7m REVIEW [m │ │ ║ [2mPATH    [m  /home/dev/.config/dyad/attachments/proj_1/ab12-oauth.md   ║
 │   │ [2munknown[m                 ━━━━━━━━━━ [2m20m[m │ │ ║                                                                     ║
 │   │ [2mREL-1[m                        [2mMOVED 20m[m │ │ ║                                                                     ║
 │   ╰────────────────────────────────────────╯ │ ║                                                                     ║
@@ -26,5 +25,6 @@
 │ │ [2munclaimed[m                                │ │ ║                                                                     ║
 │ │ [2mREL-3[m                          [2mMOVED 37m[m │ │ ║                                                                     ║
 │ ╰──────────────────────────────────────────╯ │ ║                                                                     ║
+│                                              │ ║                                                                     ║
 ╰──────────────────────────────────────────────╯ ╚═════════════════════════════════════════════════════════════════════╝
  [1mspace[m [2mkeys[m  [1menter[m [2mpreview[m  [1mo[m [2msystem[m  [1mj/k[m [2mmove[m  [1mesc[m [2mclose[m                                                               
