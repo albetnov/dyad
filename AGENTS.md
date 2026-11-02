@@ -2,7 +2,7 @@
 
 Dyad is a local-first, TUI-first project tracker and operational ledger for humans and AI coding agents.
 
-Product behavior is defined by the Dyad ledger: the authoritative technical specification is the attachment on task TSK-38. Read it with `dyad attachment list TSK-38 --json` (or MCP `list_attachments`) and open the stored path; `dyad search "technical specification"` finds it when the task ID is unknown. `README.md` is the public overview. This file is the engineering contract for the repository. Follow it unless a task explicitly overrides it. If the code and this document disagree, fix both in the same change.
+Product behavior is defined by the Dyad ledger: the authoritative technical specification is the attachment on task TSK-38. Read it with MCP `get_attachment` (or `dyad attachment show ATT-n --content`); `list_attachments` and `dyad attachment list TSK-38 --json` give the attachment IDs, and `dyad search "technical specification"` finds it when the task ID is unknown. `README.md` is the public overview. This file is the engineering contract for the repository. Follow it unless a task explicitly overrides it. If the code and this document disagree, fix both in the same change.
 
 ## Self-tracking
 
@@ -71,7 +71,7 @@ internal/
   decision/      # feature: ADR model, lifecycle, service, repository port
   question/       # feature: open question model, resolution, service, repository port
   release/        # feature: release milestones, guarded cut, passive Git metadata
-  attachment/     # feature: central file storage, metadata, and text indexing
+  attachment/     # feature: central file storage, revision chains, guarded content reads, metadata, and text indexing
   glance/         # feature: Glance queues, intake tally, and status band
   pathcomplete/   # feature: lazy filesystem path completion with ignore rules
   search/        # feature: FTS cross-project queries

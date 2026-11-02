@@ -419,6 +419,26 @@ func parseAttachment(item AttachmentSnapshot, source snapshotSource) (attachment
 		return attachment.Attachment{}, "", err
 	}
 
+	var supersededBy *core.AttachmentID
+	if value := strings.TrimSpace(item.SupersededBy); value != "" {
+		parsed, err := core.ParseAttachmentID(value)
+		if err != nil {
+			return attachment.Attachment{}, "", fmt.Errorf(
+				"snapshot attachment %s successor: %w",
+				id,
+				err,
+			)
+		}
+		if parsed == id {
+			return attachment.Attachment{}, "", fmt.Errorf(
+				"%w: attachment %s cannot supersede itself",
+				core.ErrInvalidInput,
+				id,
+			)
+		}
+		supersededBy = &parsed
+	}
+
 	file := strings.TrimSpace(item.File)
 	if source.open == nil && file != "" {
 		return attachment.Attachment{}, "", fmt.Errorf(
@@ -446,13 +466,14 @@ func parseAttachment(item AttachmentSnapshot, source snapshotSource) (attachment
 	}
 
 	return attachment.Attachment{
-		ID:        id,
-		TaskID:    taskID,
-		Filename:  filename,
-		MediaType: strings.TrimSpace(item.MediaType),
-		Size:      item.Size,
-		Caption:   strings.TrimSpace(item.Caption),
-		CreatedAt: created,
+		ID:             id,
+		TaskID:         taskID,
+		Filename:       filename,
+		MediaType:      strings.TrimSpace(item.MediaType),
+		Size:           item.Size,
+		Caption:        strings.TrimSpace(item.Caption),
+		CreatedAt:      created,
+		SupersededByID: supersededBy,
 	}, file, nil
 }
 
@@ -540,16 +561,25 @@ func validateReferences(parsed *parsedSnapshot) error {
 			)
 		}
 	}
+	attachmentIDs := make(map[core.AttachmentID]bool, len(parsed.attachments))
 	for _, item := range parsed.attachments {
-		if item.TaskID == nil {
-			continue
-		}
-		if !tasks[*item.TaskID] {
+		attachmentIDs[item.ID] = true
+	}
+	for _, item := range parsed.attachments {
+		if item.TaskID != nil && !tasks[*item.TaskID] {
 			return fmt.Errorf(
 				"%w: attachment %s references missing task %s",
 				core.ErrInvalidInput,
 				item.ID,
 				*item.TaskID,
+			)
+		}
+		if item.SupersededByID != nil && !attachmentIDs[*item.SupersededByID] {
+			return fmt.Errorf(
+				"%w: attachment %s references missing successor %s",
+				core.ErrInvalidInput,
+				item.ID,
+				*item.SupersededByID,
 			)
 		}
 	}

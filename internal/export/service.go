@@ -14,20 +14,28 @@ import (
 	"github.com/albetnov/dyad/internal/core"
 )
 
+// AttachmentReader reconstructs stored attachment bytes, including delta
+// revisions.
+type AttachmentReader interface {
+	Read(ctx context.Context, input attachment.ReadInput) (attachment.Content, error)
+}
+
 // Service implements snapshot export, inspection, and import.
 type Service struct {
 	repo           Repository
+	contents       AttachmentReader
 	clock          core.Clock
 	attachmentsDir string
 }
 
 // NewService constructs an export service. attachmentsDir is the local central
-// attachment root that imported files are re-anchored into.
-func NewService(repo Repository, clock core.Clock, attachmentsDir string) *Service {
+// attachment root that imported files are re-anchored into and contents
+// materializes delta revisions for export.
+func NewService(repo Repository, contents AttachmentReader, clock core.Clock, attachmentsDir string) *Service {
 	if clock == nil {
 		clock = core.SystemClock{}
 	}
-	return &Service{repo: repo, clock: clock, attachmentsDir: attachmentsDir}
+	return &Service{repo: repo, contents: contents, clock: clock, attachmentsDir: attachmentsDir}
 }
 
 // Export writes a project snapshot. A .dyadpack archive carries attachment
@@ -59,7 +67,7 @@ func (s *Service) Export(ctx context.Context, input ExportInput) (ExportResult, 
 			files[id] = name
 		}
 	}
-	if err := writeSnapshot(input.Writer, snapshot, dataset, files); err != nil {
+	if err := s.writeSnapshot(ctx, input.Writer, snapshot, dataset, files); err != nil {
 		return ExportResult{}, err
 	}
 
@@ -317,7 +325,8 @@ func removeFiles(paths []string) {
 	}
 }
 
-func writeSnapshot(
+func (s *Service) writeSnapshot(
+	ctx context.Context,
 	w io.Writer,
 	snapshot Snapshot,
 	dataset Dataset,
@@ -357,10 +366,6 @@ func writeSnapshot(
 		if !ok {
 			return fmt.Errorf("attachment %s has no archive entry", item.ID)
 		}
-		file, err := os.Open(item.Path)
-		if err != nil {
-			return fmt.Errorf("open attachment %s: %w", item.ID, err)
-		}
 		header := &zip.FileHeader{
 			Name:     name,
 			Method:   zip.Deflate,
@@ -368,8 +373,29 @@ func writeSnapshot(
 		}
 		target, err := archive.CreateHeader(header)
 		if err != nil {
-			_ = file.Close()
 			return fmt.Errorf("create attachment entry %s: %w", header.Name, err)
+		}
+
+		if item.IsDelta() {
+			if s.contents == nil {
+				return fmt.Errorf("attachment %s is a delta and no content reader is configured", item.ID)
+			}
+			content, err := s.contents.Read(ctx, attachment.ReadInput{ID: item.ID, Limit: attachment.MaxReadLimit})
+			if err != nil {
+				return fmt.Errorf("read attachment %s: %w", item.ID, err)
+			}
+			if content.Truncated {
+				return fmt.Errorf("attachment %s exceeds the export size limit", item.ID)
+			}
+			if _, err := target.Write(content.Data); err != nil {
+				return fmt.Errorf("write attachment %s: %w", item.ID, err)
+			}
+			continue
+		}
+
+		file, err := os.Open(item.Path)
+		if err != nil {
+			return fmt.Errorf("open attachment %s: %w", item.ID, err)
 		}
 		if _, err := io.Copy(target, file); err != nil {
 			_ = file.Close()

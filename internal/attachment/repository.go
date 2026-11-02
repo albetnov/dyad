@@ -10,6 +10,11 @@ import (
 // that the full-text index stores; it is never returned to callers.
 type Repository interface {
 	Create(ctx context.Context, attachment Attachment, indexedText string) (Attachment, error)
+	// CreateRevision inserts a revision and marks supersedes as superseded by
+	// it in one transaction.
+	CreateRevision(ctx context.Context, attachment Attachment, indexedText string, supersedes core.AttachmentID) (Attachment, error)
+	// Supersede marks id as superseded by supersededBy.
+	Supersede(ctx context.Context, id, supersededBy core.AttachmentID) error
 	Get(ctx context.Context, id core.AttachmentID) (Attachment, error)
-	List(ctx context.Context, projectID core.ProjectID, taskID *core.TaskID) ([]Attachment, error)
+	List(ctx context.Context, input ListInput) ([]Attachment, error)
 }

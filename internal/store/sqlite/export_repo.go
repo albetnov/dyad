@@ -6,6 +6,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/albetnov/dyad/internal/attachment"
 	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/decision"
 	"github.com/albetnov/dyad/internal/export"
@@ -333,18 +334,10 @@ func upsertQuestion(ctx context.Context, tx *gorm.DB, record export.Record[quest
 }
 
 func upsertAttachment(ctx context.Context, tx *gorm.DB, record export.AttachmentRecord) error {
-	row := attachmentRow{
-		ID:        int64(record.Value.ID),
-		ProjectID: int64(record.Value.ProjectID),
-		TaskID:    optionalInt64(record.Value.TaskID),
-		Filename:  record.Value.Filename,
-		Path:      record.Value.Path,
-		MediaType: record.Value.MediaType,
-		Size:      record.Value.Size,
-		Caption:   record.Value.Caption,
-		Content:   record.IndexedText,
-		CreatedAt: record.Value.CreatedAt,
-	}
+	row := attachmentRowFromAttachment(record.Value, record.IndexedText)
+	// Imported payloads are materialized, so the row is always a full copy.
+	row.StorageKind = string(attachment.StorageFull)
+	row.DeltaBaseID = nil
 	if record.Action == export.ActionUpdate {
 		if _, err := gorm.G[attachmentRow](tx).Where("id = ?", row.ID).Delete(ctx); err != nil {
 			return err

@@ -165,6 +165,36 @@ func TestParseSnapshotValidation(t *testing.T) {
 			},
 			want: "has no payload",
 		},
+		{
+			name:   "missing attachment successor",
+			source: archiveSource(),
+			mutate: func(s *Snapshot) {
+				s.Attachments = []AttachmentSnapshot{{
+					ID:           "ATT-1",
+					TaskID:       ptrString("TSK-1"),
+					Filename:     "spec.md",
+					CreatedAt:    now,
+					File:         "attachments/ATT-1-spec.md",
+					SupersededBy: "ATT-9",
+				}}
+			},
+			want: "missing successor",
+		},
+		{
+			name:   "attachment supersedes itself",
+			source: archiveSource(),
+			mutate: func(s *Snapshot) {
+				s.Attachments = []AttachmentSnapshot{{
+					ID:           "ATT-1",
+					TaskID:       ptrString("TSK-1"),
+					Filename:     "spec.md",
+					CreatedAt:    now,
+					File:         "attachments/ATT-1-spec.md",
+					SupersededBy: "ATT-1",
+				}}
+			},
+			want: "cannot supersede itself",
+		},
 	}
 
 	for _, test := range tests {

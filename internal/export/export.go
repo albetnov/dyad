@@ -184,6 +184,8 @@ type AttachmentSnapshot struct {
 	Caption   string    `json:"caption,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	File      string    `json:"file,omitempty"`
+	// SupersededBy is the newer revision that replaced this one.
+	SupersededBy string `json:"superseded_by,omitempty"`
 }
 
 // ExportInput selects the project and destination for a snapshot export.

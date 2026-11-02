@@ -13,15 +13,18 @@ import (
 // AttachmentDeps carries attachment use cases used by the CLI. The app fills in
 // the current project before add and list calls.
 type AttachmentDeps struct {
-	Add  func(context.Context, attachment.AddInput) (attachment.Attachment, error)
-	List func(context.Context, attachment.ListInput) ([]attachment.Attachment, error)
-	Get  func(context.Context, core.AttachmentID) (attachment.Attachment, error)
+	Add       func(context.Context, attachment.AddInput) (attachment.Attachment, error)
+	List      func(context.Context, attachment.ListInput) ([]attachment.Attachment, error)
+	Get       func(context.Context, core.AttachmentID) (attachment.Attachment, error)
+	Read      func(context.Context, attachment.ReadInput) (attachment.Content, error)
+	Update    func(context.Context, attachment.UpdateInput) (attachment.Attachment, error)
+	Supersede func(context.Context, core.AttachmentID, core.AttachmentID) (attachment.Attachment, error)
 }
 
 func newAttachmentCommand(deps Deps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "attachment",
-		Short: "Store and inspect files attached to tasks",
+		Short: "Store, inspect, and read files attached to tasks",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return cmd.Help()
 		},
@@ -31,12 +34,15 @@ func newAttachmentCommand(deps Deps) *cobra.Command {
 		newAttachmentAddCommand(deps),
 		newAttachmentListCommand(deps),
 		newAttachmentShowCommand(deps),
+		newAttachmentPathCommand(deps),
+		newAttachmentUpdateCommand(deps),
+		newAttachmentSupersedeCommand(deps),
 	)
 	return cmd
 }
 
 func parseAttachmentIDArg(value string) (core.AttachmentID, error) {
-	id, err := core.ParseAttachmentID(value)
+	id, err := attachment.ParseReference(value)
 	if err != nil {
 		return 0, fmt.Errorf("invalid attachment id: %w", err)
 	}

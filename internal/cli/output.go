@@ -745,16 +745,17 @@ func claimant(t task.Task) string {
 }
 
 type attachmentOutput struct {
-	ID        string `json:"id"`
-	ProjectID string `json:"project_id"`
-	TaskID    string `json:"task_id,omitempty"`
-	Filename  string `json:"filename"`
-	Path      string `json:"path"`
-	URI       string `json:"uri"`
-	MediaType string `json:"media_type"`
-	Size      int64  `json:"size"`
-	Caption   string `json:"caption,omitempty"`
-	CreatedAt string `json:"created_at"`
+	ID           string `json:"id"`
+	ProjectID    string `json:"project_id"`
+	TaskID       string `json:"task_id,omitempty"`
+	Filename     string `json:"filename"`
+	Path         string `json:"path"`
+	URI          string `json:"uri"`
+	MediaType    string `json:"media_type"`
+	Size         int64  `json:"size"`
+	Caption      string `json:"caption,omitempty"`
+	CreatedAt    string `json:"created_at"`
+	SupersededBy string `json:"superseded_by,omitempty"`
 }
 
 func attachmentOwner(a attachment.Attachment) string {
@@ -789,6 +790,11 @@ func writeAttachment(w io.Writer, a attachment.Attachment, asJSON bool) error {
 	}
 	if a.Caption != "" {
 		if _, err := fmt.Fprintf(w, "Caption: %s\n", a.Caption); err != nil {
+			return err
+		}
+	}
+	if a.SupersededByID != nil {
+		if _, err := fmt.Fprintf(w, "Superseded by: %s\n", *a.SupersededByID); err != nil {
 			return err
 		}
 	}
@@ -827,7 +833,7 @@ func attachmentToOutput(a attachment.Attachment) attachmentOutput {
 	if a.TaskID != nil {
 		taskID = a.TaskID.String()
 	}
-	return attachmentOutput{
+	output := attachmentOutput{
 		ID:        a.ID.String(),
 		ProjectID: a.ProjectID.String(),
 		TaskID:    taskID,
@@ -839,6 +845,10 @@ func attachmentToOutput(a attachment.Attachment) attachmentOutput {
 		Caption:   a.Caption,
 		CreatedAt: a.CreatedAt.UTC().Format(time.RFC3339Nano),
 	}
+	if a.SupersededByID != nil {
+		output.SupersededBy = a.SupersededByID.String()
+	}
+	return output
 }
 
 func writeSearchResults(w io.Writer, results []search.Result, asJSON bool) error {

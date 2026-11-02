@@ -8,6 +8,8 @@ import (
 	"github.com/libtnb/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
+
+	"github.com/albetnov/dyad/internal/attachment"
 )
 
 // openLegacyDatabase creates a database with the attachment schema that
@@ -71,6 +73,12 @@ func TestMigrateRelaxesAttachmentOwner(t *testing.T) {
 	}
 	if preserved.Caption != "caption" || preserved.Content != "body" {
 		t.Fatalf("preserved attachment = %+v", preserved)
+	}
+	if preserved.SupersededByID != nil || preserved.DeltaBaseID != nil {
+		t.Fatalf("preserved revision links = %+v", preserved)
+	}
+	if preserved.StorageKind != string(attachment.StorageFull) {
+		t.Fatalf("preserved storage kind = %q, want full", preserved.StorageKind)
 	}
 
 	projectOnly := attachmentRow{

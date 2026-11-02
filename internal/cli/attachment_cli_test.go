@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -92,6 +93,60 @@ func TestAttachmentListAndShowCommands(t *testing.T) {
 	}
 }
 
+func TestAttachmentShowContentAndPathCommands(t *testing.T) {
+	var got attachment.ReadInput
+	deps := Deps{
+		Attachments: AttachmentDeps{
+			Get: func(_ context.Context, id core.AttachmentID) (attachment.Attachment, error) {
+				if id != 3 {
+					t.Fatalf("Get id = %v", id)
+				}
+				return sampleAttachment(), nil
+			},
+			Read: func(_ context.Context, input attachment.ReadInput) (attachment.Content, error) {
+				got = input
+				return attachment.Content{
+					Attachment: sampleAttachment(),
+					Data:       []byte("hello"),
+					Offset:     input.Offset,
+					Size:       9,
+					Truncated:  true,
+					NextOffset: 5,
+				}, nil
+			},
+		},
+	}
+
+	out, errOut, err := execute(t, deps, "attachment", "show", "dyad://attachment/ATT-3", "--content", "--offset", "0", "--limit", "5")
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if got.ID != 3 || got.Offset != 0 || got.Limit != 5 {
+		t.Fatalf("ReadInput = %+v", got)
+	}
+	if out != "hello" {
+		t.Fatalf("stdout = %q", out)
+	}
+	if !strings.Contains(errOut, "truncated at 5 of 9 bytes; continue with --offset 5") {
+		t.Fatalf("stderr = %q", errOut)
+	}
+
+	out, errOut, err = execute(t, deps, "attachment", "path", "ATT-3")
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if out != sampleAttachment().Path+"\n" || errOut != "" {
+		t.Fatalf("stdout = %q, stderr = %q", out, errOut)
+	}
+
+	if _, _, err := execute(t, deps, "attachment", "show", "ATT-3", "--content", "--json"); !errors.Is(err, core.ErrInvalidInput) {
+		t.Fatalf("error = %v, want ErrInvalidInput", err)
+	}
+	if _, _, err := execute(t, deps, "attachment", "show", "dyad://task/TSK-1"); err == nil {
+		t.Fatal("unknown URI error = nil, want error")
+	}
+}
+
 func TestSearchCommand(t *testing.T) {
 	var got search.Input
 	deps := Deps{
@@ -173,3 +228,67 @@ func TestSearchCommandRejectsInvalidProject(t *testing.T) {
 }
 
 func ptrTaskID(id core.TaskID) *core.TaskID { return &id }
+
+func TestAttachmentUpdateAndSupersedeCommands(t *testing.T) {
+	var (
+		gotUpdate    attachment.UpdateInput
+		gotSupersede [2]core.AttachmentID
+	)
+
+	deps := Deps{
+		Attachments: AttachmentDeps{
+			Update: func(_ context.Context, input attachment.UpdateInput) (attachment.Attachment, error) {
+				gotUpdate = input
+				updated := sampleAttachment()
+				updated.ID = core.AttachmentID(4)
+				if input.Caption != nil {
+					updated.Caption = *input.Caption
+				}
+				return updated, nil
+			},
+			Supersede: func(_ context.Context, id, supersededBy core.AttachmentID) (attachment.Attachment, error) {
+				gotSupersede = [2]core.AttachmentID{id, supersededBy}
+				return sampleAttachment(), nil
+			},
+			List: func(_ context.Context, input attachment.ListInput) ([]attachment.Attachment, error) {
+				if !input.IncludeSuperseded {
+					t.Fatalf("ListInput = %+v, want superseded revisions", input)
+				}
+				return []attachment.Attachment{sampleAttachment()}, nil
+			},
+		},
+	}
+
+	out, _, err := execute(t, deps, "attachment", "update", "ATT-3", "./spec.md", "--caption", "second revision")
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if gotUpdate.ID != 3 || gotUpdate.SourcePath != "./spec.md" || gotUpdate.Caption == nil || *gotUpdate.Caption != "second revision" {
+		t.Fatalf("UpdateInput = %+v", gotUpdate)
+	}
+	if !strings.Contains(out, "ATT-4") {
+		t.Fatalf("stdout = %q", out)
+	}
+
+	if _, _, err := execute(t, deps, "attachment", "update", "ATT-3", "./spec.md"); err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if gotUpdate.Caption != nil {
+		t.Fatalf("UpdateInput caption = %v, want nil", *gotUpdate.Caption)
+	}
+
+	if _, _, err := execute(t, deps, "attachment", "supersede", "ATT-3", "--by", "dyad://attachment/ATT-4"); err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if gotSupersede != [2]core.AttachmentID{3, 4} {
+		t.Fatalf("Supersede args = %v", gotSupersede)
+	}
+
+	if _, _, err := execute(t, deps, "attachment", "supersede", "ATT-3"); !errors.Is(err, core.ErrInvalidInput) {
+		t.Fatalf("error = %v, want ErrInvalidInput", err)
+	}
+
+	if _, _, err := execute(t, deps, "attachment", "list", "TSK-7", "--all"); err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+}

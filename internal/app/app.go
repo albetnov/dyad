@@ -106,9 +106,12 @@ func (a *App) Run(ctx context.Context, args []string) error {
 			Cut:      a.cutRelease,
 		},
 		Attachments: cli.AttachmentDeps{
-			Add:  a.attachFile,
-			List: a.listAttachments,
-			Get:  a.getAttachment,
+			Add:       a.attachFile,
+			List:      a.listAttachments,
+			Get:       a.getAttachment,
+			Read:      a.readAttachment,
+			Update:    a.updateAttachment,
+			Supersede: a.supersedeAttachment,
 		},
 		Search: cli.SearchDeps{
 			Search: a.searchRecords,
@@ -473,6 +476,36 @@ func (a *App) getAttachment(ctx context.Context, id core.AttachmentID) (attachme
 	return a.attachmentService(db).Get(ctx, id)
 }
 
+func (a *App) readAttachment(ctx context.Context, input attachment.ReadInput) (attachment.Content, error) {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return attachment.Content{}, err
+	}
+	defer db.Close()
+
+	return a.attachmentService(db).Read(ctx, input)
+}
+
+func (a *App) updateAttachment(ctx context.Context, input attachment.UpdateInput) (attachment.Attachment, error) {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return attachment.Attachment{}, err
+	}
+	defer db.Close()
+
+	return a.attachmentService(db).Update(ctx, input)
+}
+
+func (a *App) supersedeAttachment(ctx context.Context, id, supersededBy core.AttachmentID) (attachment.Attachment, error) {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return attachment.Attachment{}, err
+	}
+	defer db.Close()
+
+	return a.attachmentService(db).Supersede(ctx, id, supersededBy)
+}
+
 func (a *App) searchRecords(ctx context.Context, input search.Input) ([]search.Result, error) {
 	db, err := a.openDB(ctx)
 	if err != nil {
@@ -496,7 +529,7 @@ func (a *App) exportProject(ctx context.Context, input export.ExportInput) (expo
 	}
 	input.ProjectID = current.ID
 
-	service := export.NewService(sqlite.NewExportRepository(db.Gorm), a.clock, a.paths.AttachmentsDir)
+	service := export.NewService(sqlite.NewExportRepository(db.Gorm), a.attachmentService(db), a.clock, a.paths.AttachmentsDir)
 	if input.JSON && strings.TrimSpace(input.Path) == "" {
 		return service.Export(ctx, input)
 	}
@@ -523,7 +556,7 @@ func (a *App) importProject(ctx context.Context, input export.ImportInput) (expo
 	}
 	defer db.Close()
 
-	service := export.NewService(sqlite.NewExportRepository(db.Gorm), a.clock, a.paths.AttachmentsDir)
+	service := export.NewService(sqlite.NewExportRepository(db.Gorm), a.attachmentService(db), a.clock, a.paths.AttachmentsDir)
 	info, err := service.Inspect(ctx, input.Path)
 	if err != nil {
 		return export.ImportResult{}, err
@@ -685,6 +718,7 @@ func (a *App) runMCPTransport(ctx context.Context, transport mcpgo.Transport) er
 	}))
 
 	server := dyadmcp.New(
+		ctx,
 		currentProject.ID,
 		projectService,
 		taskService,

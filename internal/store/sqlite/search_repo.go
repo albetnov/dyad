@@ -45,7 +45,9 @@ func (r *SearchRepository) Search(ctx context.Context, query search.Query) ([]se
 		snippet(search_index, -1, '[', ']', ' … ', 16) AS snippet
 		FROM search_index
 		JOIN projects p ON p.id = search_index.project_id
-		WHERE search_index MATCH ?`)
+		LEFT JOIN attachments a ON search_index.kind = 'attachment' AND a.id = search_index.record_id
+		WHERE search_index MATCH ?
+			AND (a.id IS NULL OR a.superseded_by_id IS NULL)`)
 	args := []any{match}
 	if query.Kind != nil {
 		statement.WriteString(" AND search_index.kind = ?")

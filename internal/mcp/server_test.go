@@ -1,7 +1,9 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -66,7 +68,7 @@ func newTestServer(t *testing.T) (*Server, *task.Service) {
 	)
 	searchService := search.NewService(sqlite.NewSearchRepository(db.Gorm))
 	projectService := project.NewService(projectRepo)
-	return New(core.ProjectID(1), projectService, service, decisionService, questionService, releaseService, attachmentService, searchService, nil), service
+	return New(context.Background(), core.ProjectID(1), projectService, service, decisionService, questionService, releaseService, attachmentService, searchService, nil), service
 }
 
 func connectTestClient(t *testing.T, server *Server) *mcpgo.ClientSession {
@@ -154,7 +156,7 @@ func TestServerListsTools(t *testing.T) {
 		"raise_decision_request", "list_decisions", "get_decision",
 		"update_decision_status", "supersede_decision",
 		"raise_open_question", "list_questions", "get_question", "resolve_open_question",
-		"search", "attach_file", "list_attachments",
+		"search", "attach_file", "list_attachments", "get_attachment",
 		"get_project", "update_project",
 		"declare_release", "list_releases", "get_release", "cut_release",
 	} {
@@ -1099,6 +1101,151 @@ func TestSearchAndAttachmentTools(t *testing.T) {
 	}
 }
 
+func TestAttachmentContentSurfaces(t *testing.T) {
+	server, service := newTestServer(t)
+	created, err := service.Add(context.Background(), task.AddInput{ProjectID: 1, Title: "Spec work"})
+	if err != nil {
+		t.Fatalf("Add() error = %v", err)
+	}
+
+	dir := t.TempDir()
+	text := "# OAuth discovery\nRefresh tokens rotate.\n"
+	specPath := filepath.Join(dir, "spec.md")
+	if err := os.WriteFile(specPath, []byte(text), 0o600); err != nil {
+		t.Fatalf("write spec: %v", err)
+	}
+	imagePath := filepath.Join(dir, "mock.png")
+	imageBytes := []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}
+	if err := os.WriteFile(imagePath, imageBytes, 0o600); err != nil {
+		t.Fatalf("write image: %v", err)
+	}
+	pdfPath := filepath.Join(dir, "schema.pdf")
+	pdfBytes := []byte("%PDF-1.7\n")
+	if err := os.WriteFile(pdfPath, pdfBytes, 0o600); err != nil {
+		t.Fatalf("write pdf: %v", err)
+	}
+
+	session := connectTestClient(t, server)
+	taskID := created.ID.String()
+	spec := callTool[attachmentView](t, session, "attach_file", map[string]any{"task_id": taskID, "path": specPath})
+	image := callTool[attachmentView](t, session, "attach_file", map[string]any{"task_id": taskID, "path": imagePath})
+	pdf := callTool[attachmentView](t, session, "attach_file", map[string]any{"task_id": taskID, "path": pdfPath})
+
+	t.Run("reads text by URI", func(t *testing.T) {
+		full := callTool[getAttachmentOutput](t, session, "get_attachment", map[string]any{"attachment_id": spec.URI})
+		if full.Encoding != "utf8" || full.Content != text || full.Truncated || full.Size != int64(len(text)) {
+			t.Fatalf("get_attachment = %+v", full)
+		}
+		if full.URI != spec.URI || full.TaskID != taskID {
+			t.Fatalf("get_attachment metadata = %+v", full)
+		}
+	})
+
+	t.Run("pages text by offset", func(t *testing.T) {
+		var assembled strings.Builder
+		offset := int64(0)
+		for range 64 {
+			page := callTool[getAttachmentOutput](t, session, "get_attachment", map[string]any{
+				"attachment_id": spec.ID,
+				"offset":        offset,
+				"limit":         11,
+			})
+			assembled.WriteString(page.Content)
+			if !page.Truncated {
+				if page.Next != nil {
+					t.Fatalf("next_offset on final page = %d", *page.Next)
+				}
+				break
+			}
+			if page.Next == nil || *page.Next <= offset {
+				t.Fatalf("page = %+v", page)
+			}
+			offset = *page.Next
+		}
+		if assembled.String() != text {
+			t.Fatalf("assembled = %q, want %q", assembled.String(), text)
+		}
+	})
+
+	t.Run("serves the dyad URI as a resource", func(t *testing.T) {
+		res, err := session.ReadResource(context.Background(), &mcpgo.ReadResourceParams{URI: spec.URI})
+		if err != nil {
+			t.Fatalf("ReadResource() error = %v", err)
+		}
+		if len(res.Contents) != 1 || res.Contents[0].Text != text || res.Contents[0].MIMEType != "text/markdown" {
+			t.Fatalf("resource = %+v", res.Contents[0])
+		}
+
+		listed, err := session.ListResources(context.Background(), nil)
+		if err != nil {
+			t.Fatalf("ListResources() error = %v", err)
+		}
+		uris := make(map[string]bool)
+		for _, resource := range listed.Resources {
+			uris[resource.URI] = true
+		}
+		for _, want := range []string{spec.URI, image.URI, pdf.URI} {
+			if !uris[want] {
+				t.Fatalf("resource %s not listed; got %v", want, uris)
+			}
+		}
+	})
+
+	t.Run("returns image content", func(t *testing.T) {
+		result, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
+			Name:      "get_attachment",
+			Arguments: map[string]any{"attachment_id": image.ID},
+		})
+		if err != nil {
+			t.Fatalf("CallTool() error = %v", err)
+		}
+		if result.IsError || len(result.Content) != 1 {
+			t.Fatalf("result = %+v", result)
+		}
+		content, ok := result.Content[0].(*mcpgo.ImageContent)
+		if !ok {
+			t.Fatalf("content = %T, want image", result.Content[0])
+		}
+		if !bytes.Equal(content.Data, imageBytes) || content.MIMEType != "image/png" {
+			t.Fatalf("image = %+v", content)
+		}
+		data, err := json.Marshal(result.StructuredContent)
+		if err != nil {
+			t.Fatalf("marshal structured content: %v", err)
+		}
+		var output getAttachmentOutput
+		if err := json.Unmarshal(data, &output); err != nil {
+			t.Fatalf("unmarshal structured content: %v", err)
+		}
+		if output.Encoding != "image" || output.MediaType != "image/png" {
+			t.Fatalf("output = %+v", output)
+		}
+	})
+
+	t.Run("returns binary as base64", func(t *testing.T) {
+		found := callTool[getAttachmentOutput](t, session, "get_attachment", map[string]any{"attachment_id": pdf.ID})
+		if found.Encoding != "base64" || found.Data != base64.StdEncoding.EncodeToString(pdfBytes) {
+			t.Fatalf("output = %+v", found)
+		}
+		if found.Content != "" {
+			t.Fatalf("text content = %q, want empty", found.Content)
+		}
+	})
+
+	t.Run("reports unknown attachments as tool errors", func(t *testing.T) {
+		result, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
+			Name:      "get_attachment",
+			Arguments: map[string]any{"attachment_id": "ATT-999"},
+		})
+		if err != nil {
+			t.Fatalf("CallTool() error = %v", err)
+		}
+		if !result.IsError || !strings.Contains(toolText(t, result), "not found") {
+			t.Fatalf("result = %+v, text = %q", result, toolText(t, result))
+		}
+	})
+}
+
 func TestReleaseToolsGuardCriticalQuestions(t *testing.T) {
 	server, _ := newTestServer(t)
 	session := connectTestClient(t, server)
@@ -1220,5 +1367,110 @@ func TestProjectProfileTools(t *testing.T) {
 	cleared := callTool[projectView](t, session, "update_project", map[string]any{"description": ""})
 	if cleared.Description != "" {
 		t.Fatalf("cleared description = %q", cleared.Description)
+	}
+}
+
+func TestAttachmentRevisionTools(t *testing.T) {
+	server, service := newTestServer(t)
+	created, err := service.Add(context.Background(), task.AddInput{ProjectID: 1, Title: "Spec work"})
+	if err != nil {
+		t.Fatalf("Add() error = %v", err)
+	}
+	taskID := created.ID.String()
+
+	dir := t.TempDir()
+	base := strings.Repeat("stable line for the delta codec\n", 40)
+	write := func(name, content string) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+		return path
+	}
+	v1 := base
+	v2 := strings.Replace(base, "stable line", "revised line", 1)
+	v3 := strings.Replace(v2, "stable line", "third line", 1)
+
+	session := connectTestClient(t, server)
+
+	first := callTool[attachmentView](t, session, "attach_file", map[string]any{
+		"task_id": taskID,
+		"path":    write("spec.md", v1),
+	})
+	second := callTool[attachmentView](t, session, "update_attachment", map[string]any{
+		"attachment_id": first.URI,
+		"path":          write("spec-v2.md", v2),
+		"caption":       "second revision",
+	})
+	if second.ID == first.ID || second.SupersededBy != "" || second.Caption != "second revision" {
+		t.Fatalf("update_attachment = %+v", second)
+	}
+
+	previous := callTool[listAttachmentsOutput](t, session, "list_attachments", map[string]any{
+		"task_id":            taskID,
+		"include_superseded": true,
+	})
+	if len(previous.Attachments) != 2 {
+		t.Fatalf("include_superseded = %+v", previous)
+	}
+	superseded := ""
+	for _, item := range previous.Attachments {
+		if item.ID == first.ID {
+			superseded = item.SupersededBy
+		}
+	}
+	if superseded != second.ID {
+		t.Fatalf("previous successor = %q, want %q", superseded, second.ID)
+	}
+
+	current := callTool[listAttachmentsOutput](t, session, "list_attachments", map[string]any{"task_id": taskID})
+	if len(current.Attachments) != 1 || current.Attachments[0].ID != second.ID {
+		t.Fatalf("current attachments = %+v", current)
+	}
+
+	bundle := callTool[executionBundleView](t, session, "get_task_execution_bundle", map[string]any{"task_id": taskID})
+	if len(bundle.Attachments) != 1 || bundle.Attachments[0].ID != second.ID {
+		t.Fatalf("bundle attachments = %+v", bundle.Attachments)
+	}
+	if strings.Contains(bundle.Markdown, first.URI) || !strings.Contains(bundle.Markdown, second.URI) {
+		t.Fatalf("bundle markdown = %q", bundle.Markdown)
+	}
+
+	oldContent := callTool[getAttachmentOutput](t, session, "get_attachment", map[string]any{"attachment_id": first.ID})
+	if oldContent.Content != v1 {
+		t.Fatalf("old revision content = %q", oldContent.Content)
+	}
+	newContent := callTool[getAttachmentOutput](t, session, "get_attachment", map[string]any{"attachment_id": second.URI})
+	if newContent.Content != v2 || !newContent.Truncated && newContent.Content == "" {
+		t.Fatalf("new revision content = %+v", newContent)
+	}
+
+	third := callTool[attachmentView](t, session, "attach_file", map[string]any{
+		"task_id": taskID,
+		"path":    write("spec-v3.md", v3),
+	})
+	linked := callTool[attachmentView](t, session, "supersede_attachment", map[string]any{
+		"attachment_id": second.ID,
+		"superseded_by": third.ID,
+	})
+	if linked.ID != third.ID {
+		t.Fatalf("supersede_attachment = %+v", linked)
+	}
+
+	final := callTool[listAttachmentsOutput](t, session, "list_attachments", map[string]any{"task_id": taskID})
+	if len(final.Attachments) != 1 || final.Attachments[0].ID != third.ID {
+		t.Fatalf("final attachments = %+v", final)
+	}
+
+	result, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
+		Name:      "update_attachment",
+		Arguments: map[string]any{"attachment_id": "ATT-999", "path": write("nope.md", "x")},
+	})
+	if err != nil {
+		t.Fatalf("CallTool() error = %v", err)
+	}
+	if !result.IsError {
+		t.Fatalf("update_attachment(missing) = %+v", result)
 	}
 }

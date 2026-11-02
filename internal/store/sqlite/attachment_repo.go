@@ -23,21 +23,50 @@ var _ attachment.Repository = (*AttachmentRepository)(nil)
 
 // Create inserts attachment metadata and the text indexed into search.
 func (r *AttachmentRepository) Create(ctx context.Context, a attachment.Attachment, indexedText string) (attachment.Attachment, error) {
-	row := attachmentRow{
-		ProjectID: int64(a.ProjectID),
-		TaskID:    optionalInt64(a.TaskID),
-		Filename:  a.Filename,
-		Path:      a.Path,
-		MediaType: a.MediaType,
-		Size:      a.Size,
-		Caption:   a.Caption,
-		Content:   indexedText,
-		CreatedAt: a.CreatedAt,
-	}
+	row := attachmentRowFromAttachment(a, indexedText)
 	if err := gorm.G[attachmentRow](r.db).Create(ctx, &row); err != nil {
 		return attachment.Attachment{}, translateError(err)
 	}
 	return r.Get(ctx, core.AttachmentID(row.ID))
+}
+
+// CreateRevision inserts a revision and marks supersedes as superseded by it
+// in one transaction.
+func (r *AttachmentRepository) CreateRevision(ctx context.Context, a attachment.Attachment, indexedText string, supersedes core.AttachmentID) (attachment.Attachment, error) {
+	row := attachmentRowFromAttachment(a, indexedText)
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := gorm.G[attachmentRow](tx).Create(ctx, &row); err != nil {
+			return err
+		}
+		updated, err := gorm.G[attachmentRow](tx).
+			Where("id = ?", int64(supersedes)).
+			Update(ctx, "superseded_by_id", row.ID)
+		if err != nil {
+			return err
+		}
+		if updated == 0 {
+			return core.ErrNotFound
+		}
+		return nil
+	})
+	if err != nil {
+		return attachment.Attachment{}, translateError(err)
+	}
+	return r.Get(ctx, core.AttachmentID(row.ID))
+}
+
+// Supersede marks id as superseded by supersededBy.
+func (r *AttachmentRepository) Supersede(ctx context.Context, id, supersededBy core.AttachmentID) error {
+	updated, err := gorm.G[attachmentRow](r.db).
+		Where("id = ?", int64(id)).
+		Update(ctx, "superseded_by_id", int64(supersededBy))
+	if err != nil {
+		return translateError(err)
+	}
+	if updated == 0 {
+		return core.ErrNotFound
+	}
+	return nil
 }
 
 // Get returns an attachment by ID.
@@ -51,11 +80,15 @@ func (r *AttachmentRepository) Get(ctx context.Context, id core.AttachmentID) (a
 	return attachmentFromRow(row), nil
 }
 
-// List returns attachments for a project, optionally limited to one task.
-func (r *AttachmentRepository) List(ctx context.Context, projectID core.ProjectID, taskID *core.TaskID) ([]attachment.Attachment, error) {
-	query := gorm.G[attachmentRow](r.db).Where("project_id = ?", int64(projectID))
-	if taskID != nil {
-		query = query.Where("task_id = ?", int64(*taskID))
+// List returns attachments for a project, optionally limited to one task and
+// to current revisions.
+func (r *AttachmentRepository) List(ctx context.Context, input attachment.ListInput) ([]attachment.Attachment, error) {
+	query := gorm.G[attachmentRow](r.db).Where("project_id = ?", int64(input.ProjectID))
+	if input.TaskID != nil {
+		query = query.Where("task_id = ?", int64(*input.TaskID))
+	}
+	if !input.IncludeSuperseded {
+		query = query.Where("superseded_by_id IS NULL")
 	}
 
 	rows, err := query.Order("id ASC").Find(ctx)
@@ -70,17 +103,42 @@ func (r *AttachmentRepository) List(ctx context.Context, projectID core.ProjectI
 	return attachments, nil
 }
 
+func attachmentRowFromAttachment(a attachment.Attachment, indexedText string) attachmentRow {
+	kind := a.StorageKind
+	if kind == "" {
+		kind = attachment.StorageFull
+	}
+	return attachmentRow{
+		ID:             int64(a.ID),
+		ProjectID:      int64(a.ProjectID),
+		TaskID:         optionalInt64(a.TaskID),
+		Filename:       a.Filename,
+		Path:           a.Path,
+		MediaType:      a.MediaType,
+		Size:           a.Size,
+		Caption:        a.Caption,
+		Content:        indexedText,
+		CreatedAt:      a.CreatedAt,
+		SupersededByID: optionalAttachmentID(a.SupersededByID),
+		StorageKind:    string(kind),
+		DeltaBaseID:    optionalAttachmentID(a.DeltaBaseID),
+	}
+}
+
 func attachmentFromRow(row attachmentRow) attachment.Attachment {
 	return attachment.Attachment{
-		ID:        core.AttachmentID(row.ID),
-		ProjectID: core.ProjectID(row.ProjectID),
-		TaskID:    int64TaskID(row.TaskID),
-		Filename:  row.Filename,
-		Path:      row.Path,
-		MediaType: row.MediaType,
-		Size:      row.Size,
-		Caption:   row.Caption,
-		CreatedAt: row.CreatedAt,
+		ID:             core.AttachmentID(row.ID),
+		ProjectID:      core.ProjectID(row.ProjectID),
+		TaskID:         int64TaskID(row.TaskID),
+		Filename:       row.Filename,
+		Path:           row.Path,
+		MediaType:      row.MediaType,
+		Size:           row.Size,
+		Caption:        row.Caption,
+		CreatedAt:      row.CreatedAt,
+		SupersededByID: attachmentIDFromInt64(row.SupersededByID),
+		StorageKind:    attachment.StorageKind(row.StorageKind),
+		DeltaBaseID:    attachmentIDFromInt64(row.DeltaBaseID),
 	}
 }
 
@@ -97,5 +155,21 @@ func int64TaskID(id *int64) *core.TaskID {
 		return nil
 	}
 	value := core.TaskID(*id)
+	return &value
+}
+
+func optionalAttachmentID(id *core.AttachmentID) *int64 {
+	if id == nil {
+		return nil
+	}
+	value := int64(*id)
+	return &value
+}
+
+func attachmentIDFromInt64(id *int64) *core.AttachmentID {
+	if id == nil {
+		return nil
+	}
+	value := core.AttachmentID(*id)
 	return &value
 }

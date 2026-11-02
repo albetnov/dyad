@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -50,8 +51,9 @@ type Server struct {
 	sdk         *mcpgo.Server
 }
 
-// New constructs the MCP server and registers its tools.
-func New(projectID core.ProjectID, projects *project.Service, tasks *task.Service, decisions *decision.Service, questions *question.Service, releases *release.Service, attachments *attachment.Service, searching *search.Service, logger *slog.Logger) *Server {
+// New constructs the MCP server, registers its tools, and advertises the
+// attachments already stored for the project as resources.
+func New(ctx context.Context, projectID core.ProjectID, projects *project.Service, tasks *task.Service, decisions *decision.Service, questions *question.Service, releases *release.Service, attachments *attachment.Service, searching *search.Service, logger *slog.Logger) *Server {
 	s := &Server{
 		projectID:   projectID,
 		projects:    projects,
@@ -196,6 +198,21 @@ func New(projectID core.ProjectID, projects *project.Service, tasks *task.Servic
 	}, s.listAttachments)
 
 	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+		Name:        "get_attachment",
+		Description: "Read one attachment by ID or dyad:// URI. Text media returns UTF-8 content, binary media returns base64 data, and raster images return image content. Page with offset and limit.",
+	}, s.getAttachment)
+
+	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+		Name:        "update_attachment",
+		Description: "Store a new revision of an attachment and supersede the previous one. Text revisions are stored as a delta when that is smaller than a full copy.",
+	}, s.updateAttachment)
+
+	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+		Name:        "supersede_attachment",
+		Description: "Mark an attachment as replaced by a newer revision without storing new bytes.",
+	}, s.supersedeAttachment)
+
+	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
 		Name:        "declare_release",
 		Description: "Declare a planned release milestone with passive Git metadata. Tasks and questions can then be assigned to it.",
 	}, s.declareRelease)
@@ -215,7 +232,81 @@ func New(projectID core.ProjectID, projects *project.Service, tasks *task.Servic
 		Description: "Cut a planned release. Open critical questions tagged to the release or its tasks block the cut unless force is set.",
 	}, s.cutRelease)
 
+	s.sdk.AddResourceTemplate(&mcpgo.ResourceTemplate{
+		Name:        "attachment",
+		Title:       "Dyad attachment",
+		URITemplate: "dyad://attachment/{id}",
+		Description: "Content of one stored attachment. Text media returns text; binary media returns base64.",
+	}, s.readAttachmentResource)
+
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	listed, err := attachments.List(ctx, attachment.ListInput{ProjectID: projectID})
+	if err != nil && logger != nil {
+		logger.Warn("list attachments for MCP resources", "error", err)
+	}
+	for _, item := range listed {
+		s.registerAttachmentResource(item)
+	}
+
 	return s
+}
+
+// registerAttachmentResource advertises one stored file in resources/list. It
+// is called at boot and whenever this server stores a new file; the URI
+// template covers files added by other processes.
+func (s *Server) registerAttachmentResource(item attachment.Attachment) {
+	s.sdk.AddResource(&mcpgo.Resource{
+		URI:         item.URI(),
+		Name:        item.ID.String(),
+		Title:       item.Filename,
+		Description: attachmentResourceDescription(item),
+		MIMEType:    item.MediaType,
+		Size:        item.Size,
+	}, s.readAttachmentResource)
+}
+
+// unregisterAttachmentResource drops a superseded revision from resources/list.
+// Its URI still resolves through the template.
+func (s *Server) unregisterAttachmentResource(id core.AttachmentID) {
+	s.sdk.RemoveResources(attachment.Attachment{ID: id}.URI())
+}
+
+// readAttachmentResource serves the dyad://attachment/{id} URI published in
+// bundles, CLI output, and exports.
+func (s *Server) readAttachmentResource(ctx context.Context, req *mcpgo.ReadResourceRequest) (*mcpgo.ReadResourceResult, error) {
+	uri := req.Params.URI
+	id, err := attachment.ParseReference(uri)
+	if err != nil {
+		return nil, mcpgo.ResourceNotFoundError(uri)
+	}
+
+	content, err := s.attachments.Read(ctx, attachment.ReadInput{ID: id, Limit: attachment.MaxReadLimit})
+	if err != nil {
+		if errors.Is(err, core.ErrNotFound) {
+			return nil, mcpgo.ResourceNotFoundError(uri)
+		}
+		return nil, fmt.Errorf("read attachment %s: %w", id, err)
+	}
+	if content.Truncated {
+		return nil, fmt.Errorf("attachment %s exceeds %d bytes; read it with get_attachment", id, attachment.MaxReadLimit)
+	}
+
+	contents := &mcpgo.ResourceContents{URI: content.Attachment.URI(), MIMEType: content.Attachment.MediaType}
+	if attachment.IsTextMedia(content.Attachment.MediaType) {
+		contents.Text = string(content.Data)
+	} else {
+		contents.Blob = content.Data
+	}
+	return &mcpgo.ReadResourceResult{Contents: []*mcpgo.ResourceContents{contents}}, nil
+}
+
+func attachmentResourceDescription(item attachment.Attachment) string {
+	if item.Caption != "" {
+		return item.Caption
+	}
+	return fmt.Sprintf("%s attachment %s", item.ID, item.Filename)
 }
 
 // SDK exposes the underlying MCP server for clients, tests, and transports.

@@ -7,14 +7,17 @@ import (
 )
 
 func newAttachmentListCommand(deps Deps) *cobra.Command {
-	var asJSON bool
+	var (
+		asJSON            bool
+		includeSuperseded bool
+	)
 
 	cmd := &cobra.Command{
 		Use:   "list [TSK-n]",
-		Short: "List attachments in the current project",
+		Short: "List current attachments in the current project",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			input := attachment.ListInput{}
+			input := attachment.ListInput{IncludeSuperseded: includeSuperseded}
 			if len(args) == 1 {
 				taskID, err := parseTaskIDArg(args[0])
 				if err != nil {
@@ -31,6 +34,7 @@ func newAttachmentListCommand(deps Deps) *cobra.Command {
 		},
 	}
 
+	cmd.Flags().BoolVar(&includeSuperseded, "all", false, "include superseded revisions")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print machine-readable JSON")
 
 	return cmd

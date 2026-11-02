@@ -201,7 +201,14 @@ dyad attachment add TSK-1 ./docs/oauth.md
 dyad attachment add TSK-1 ./mockups/dashboard.png --caption "Dashboard mock"
 
 dyad attachment list
+dyad attachment list --all
 dyad attachment show ATT-1
+dyad attachment show ATT-1 --content --offset 0 --limit 4096
+dyad attachment path ATT-1
+
+# Store a new revision; the previous one stays readable by ID
+dyad attachment update ATT-1 ./docs/oauth.md --caption "OAuth spec, rev 2"
+dyad attachment supersede ATT-1 --by ATT-2
 
 # Global FTS5 search across every registered project
 dyad search refresh tokens
@@ -209,7 +216,9 @@ dyad search oauth --kind decision --project PROJ-1
 dyad search mock --kind attachment --json
 ```
 
-Attachments are never written into the repository. Stored paths live under XDG config, and `dyad://attachment/ATT-n` is the stable URI used in execution bundles.
+Attachments are never written into the repository. Stored paths live under XDG config, and `dyad://attachment/ATT-n` is the stable URI used in execution bundles. The URI resolves as an MCP resource and through the `get_attachment` tool, so an agent reads bytes without the host path: text media returns UTF-8 content, binary media returns base64, and raster images return MCP image content. Reads page with `offset` and `limit`, so a large specification is consumed in bounded chunks. `dyad attachment path ATT-n` remains the deliberate local escape hatch for humans.
+
+Attachments are revised rather than duplicated. `dyad attachment update ATT-n PATH` stores a new revision and marks the previous one superseded, and `dyad attachment supersede ATT-n --by ATT-m` repairs a chain without new bytes. `list`, bundles, and search show current revisions only (`list --all` includes history), while every revision keeps its URI and stays readable. Text revisions are stored as gzip-compressed line deltas over the previous revision, with a full copy whenever the patch is not smaller, the media is binary, or a chain reaches eight deltas; a delta is applied and byte-compared before it is stored, and a mismatch falls back to a full copy. Exports materialize every revision to full bytes, carry the `superseded_by` link, and imports restore it.
 
 ### 4. Launch the TUI
 
@@ -336,7 +345,10 @@ Navigate to **MCP Settings** and add a new stdio server:
 | `resolve_open_question` | Resolves a question into an accepted ADR and links both records. |
 | `search` | Searches tasks, decisions, questions, and attachments across all registered projects with FTS5; optional `kind`, `project_id`, and `limit`. |
 | `attach_file` | Copies a local file into the central attachment store, links it to a task, and indexes text content or the supplied caption. |
-| `list_attachments` | Lists attachments in the resolved project, optionally limited to one task. |
+| `list_attachments` | Lists current attachments in the resolved project, optionally limited to one task; `include_superseded` adds older revisions. |
+| `get_attachment` | Reads one attachment by `ATT-n` or its `dyad://attachment/ATT-n` URI, current or superseded. Text media returns UTF-8 `content`, binary media returns base64 `data`, raster images return image content, and `offset`/`limit` page large files with `truncated` and `next_offset`. |
+| `update_attachment` | Stores a new revision from a local path and supersedes the target atomically. Text revisions use delta storage when it is smaller than a full copy. |
+| `supersede_attachment` | Marks an existing attachment as replaced by a newer revision without storing new bytes. |
 | `declare_release` | Declares a planned release with `name`, `version_tag`, and passive `git_commit`, `git_tag`, and `git_remote_url` metadata. |
 | `list_releases` | Lists release milestones in the resolved project, optionally filtered by status. |
 | `get_release` | Returns one release with Git metadata and the open critical questions that block its cut. |

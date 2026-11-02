@@ -43,7 +43,7 @@ func TestAttachmentRepositoryCreateGetList(t *testing.T) {
 		t.Fatalf("Get() = %+v", got)
 	}
 
-	all, err := repo.List(ctx, registered.ID, nil)
+	all, err := repo.List(ctx, attachment.ListInput{ProjectID: registered.ID})
 	if err != nil {
 		t.Fatalf("List() error = %v", err)
 	}
@@ -51,7 +51,7 @@ func TestAttachmentRepositoryCreateGetList(t *testing.T) {
 		t.Fatalf("List() = %+v", all)
 	}
 
-	limited, err := repo.List(ctx, registered.ID, &second.ID)
+	limited, err := repo.List(ctx, attachment.ListInput{ProjectID: registered.ID, TaskID: &second.ID})
 	if err != nil {
 		t.Fatalf("List(task) error = %v", err)
 	}
@@ -105,4 +105,115 @@ func createTestAttachment(t *testing.T, repo *AttachmentRepository, record attac
 		t.Fatalf("Create() error = %v", err)
 	}
 	return created
+}
+
+func TestAttachmentRepositoryRevisions(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+
+	registered := createTestProject(t, NewProjectRepository(db.Gorm), "Alpha", "/tmp/alpha")
+	taskRepo := NewTaskRepository(db.Gorm)
+	tsk := createTestTask(t, taskRepo, task.Task{ProjectID: registered.ID, Title: "Spec"})
+
+	repo := NewAttachmentRepository(db.Gorm)
+	first := createTestAttachment(t, repo, attachment.Attachment{
+		ProjectID: registered.ID,
+		TaskID:    &tsk.ID,
+		Filename:  "spec.md",
+		Path:      "/tmp/alpha/spec-1.md",
+		MediaType: "text/markdown",
+		Size:      6,
+		CreatedAt: testNow,
+	}, "shared first revision")
+
+	revision, err := repo.CreateRevision(ctx, attachment.Attachment{
+		ProjectID:   registered.ID,
+		TaskID:      &tsk.ID,
+		Filename:    "spec.md",
+		Path:        "/tmp/alpha/spec-2.md",
+		MediaType:   "text/markdown",
+		Size:        7,
+		CreatedAt:   testNow,
+		StorageKind: attachment.StorageDelta,
+		DeltaBaseID: &first.ID,
+	}, "shared second revision", first.ID)
+	if err != nil {
+		t.Fatalf("CreateRevision() error = %v", err)
+	}
+	if revision.StorageKind != attachment.StorageDelta || revision.DeltaBaseID == nil || *revision.DeltaBaseID != first.ID {
+		t.Fatalf("revision = %+v", revision)
+	}
+
+	superseded, err := repo.Get(ctx, first.ID)
+	if err != nil {
+		t.Fatalf("Get(previous) error = %v", err)
+	}
+	if superseded.SupersededByID == nil || *superseded.SupersededByID != revision.ID {
+		t.Fatalf("previous successor = %v", superseded.SupersededByID)
+	}
+
+	current, err := repo.List(ctx, attachment.ListInput{ProjectID: registered.ID})
+	if err != nil {
+		t.Fatalf("List() error = %v", err)
+	}
+	if len(current) != 1 || current[0].ID != revision.ID {
+		t.Fatalf("current revisions = %+v", current)
+	}
+
+	all, err := repo.List(ctx, attachment.ListInput{ProjectID: registered.ID, IncludeSuperseded: true})
+	if err != nil {
+		t.Fatalf("List(all) error = %v", err)
+	}
+	if len(all) != 2 {
+		t.Fatalf("all revisions = %+v", all)
+	}
+
+	if err := repo.Supersede(ctx, core.AttachmentID(99), revision.ID); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("Supersede(missing) error = %v, want ErrNotFound", err)
+	}
+	if _, err := repo.CreateRevision(ctx, attachment.Attachment{
+		ProjectID: registered.ID,
+		Filename:  "spec.md",
+		Path:      "/tmp/alpha/spec-3.md",
+		MediaType: "text/markdown",
+		CreatedAt: testNow,
+	}, "third", core.AttachmentID(99)); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("CreateRevision(missing) error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestSearchSkipsSupersededAttachments(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+
+	registered := createTestProject(t, NewProjectRepository(db.Gorm), "Alpha", "/tmp/alpha")
+	repo := NewAttachmentRepository(db.Gorm)
+	first := createTestAttachment(t, repo, attachment.Attachment{
+		ProjectID: registered.ID,
+		Filename:  "spec.md",
+		Path:      "/tmp/alpha/spec-1.md",
+		MediaType: "text/markdown",
+		Size:      10,
+		CreatedAt: testNow,
+	}, "shared legacy specification text")
+	revision, err := repo.CreateRevision(ctx, attachment.Attachment{
+		ProjectID: registered.ID,
+		Filename:  "spec.md",
+		Path:      "/tmp/alpha/spec-2.md",
+		MediaType: "text/markdown",
+		Size:      11,
+		CreatedAt: testNow,
+	}, "shared current specification text", first.ID)
+	if err != nil {
+		t.Fatalf("CreateRevision() error = %v", err)
+	}
+
+	searching := search.NewService(NewSearchRepository(db.Gorm))
+	results, err := searching.Search(ctx, search.Input{Text: "shared"})
+	if err != nil {
+		t.Fatalf("Search() error = %v", err)
+	}
+	if len(results) != 1 || results[0].ID != revision.ID.String() {
+		t.Fatalf("results = %+v", results)
+	}
 }

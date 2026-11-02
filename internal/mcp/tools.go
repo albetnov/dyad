@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"strings"
 	"time"
@@ -83,11 +84,47 @@ type attachFileInput struct {
 }
 
 type listAttachmentsInput struct {
-	TaskID string `json:"task_id,omitempty" jsonschema:"optional task identifier such as TSK-1"`
+	TaskID            string `json:"task_id,omitempty" jsonschema:"optional task identifier such as TSK-1"`
+	IncludeSuperseded bool   `json:"include_superseded,omitempty" jsonschema:"include superseded revisions; defaults to current revisions only"`
+}
+
+type updateAttachmentInput struct {
+	AttachmentID string  `json:"attachment_id" jsonschema:"attachment identifier such as ATT-1 or dyad://attachment/ATT-1"`
+	Path         string  `json:"path" jsonschema:"local file path with the new revision"`
+	Caption      *string `json:"caption,omitempty" jsonschema:"replacement caption; omitted keeps the previous one"`
+}
+
+type supersedeAttachmentInput struct {
+	AttachmentID string `json:"attachment_id" jsonschema:"older attachment identifier such as ATT-1"`
+	SupersededBy string `json:"superseded_by" jsonschema:"newer revision identifier such as ATT-2"`
 }
 
 type listAttachmentsOutput struct {
 	Attachments []attachmentView `json:"attachments" jsonschema:"attachments in the current project"`
+}
+
+type getAttachmentInput struct {
+	AttachmentID string `json:"attachment_id" jsonschema:"attachment identifier such as ATT-1 or dyad://attachment/ATT-1"`
+	Offset       int64  `json:"offset,omitempty" jsonschema:"byte offset to start reading; defaults to 0"`
+	Limit        int    `json:"limit,omitempty" jsonschema:"maximum bytes to return between 1 and 8388608; defaults to 65536"`
+}
+
+type getAttachmentOutput struct {
+	ID        string `json:"id" jsonschema:"attachment identifier"`
+	ProjectID string `json:"project_id" jsonschema:"project identifier"`
+	TaskID    string `json:"task_id,omitempty" jsonschema:"owning task, or absent for a project-owned file"`
+	Filename  string `json:"filename" jsonschema:"original file name"`
+	URI       string `json:"uri" jsonschema:"stable dyad:// attachment reference"`
+	MediaType string `json:"media_type" jsonschema:"detected media type"`
+	Size      int64  `json:"size" jsonschema:"file size in bytes"`
+	Caption   string `json:"caption,omitempty" jsonschema:"text summary indexed for visual assets"`
+	Encoding  string `json:"encoding" jsonschema:"payload encoding: utf8 text, base64 bytes, or image in the tool result"`
+	Content   string `json:"content,omitempty" jsonschema:"decoded UTF-8 text for text media"`
+	Data      string `json:"data,omitempty" jsonschema:"base64 payload for binary media"`
+	Offset    int64  `json:"offset" jsonschema:"offset of the returned payload"`
+	Returned  int    `json:"returned_bytes" jsonschema:"number of bytes returned"`
+	Truncated bool   `json:"truncated" jsonschema:"whether more bytes remain"`
+	Next      *int64 `json:"next_offset,omitempty" jsonschema:"offset to request next; present when truncated"`
 }
 
 type declareReleaseInput struct {
@@ -141,16 +178,16 @@ type releaseView struct {
 }
 
 type attachmentView struct {
-	ID        string `json:"id" jsonschema:"attachment identifier"`
-	ProjectID string `json:"project_id" jsonschema:"project identifier"`
-	TaskID    string `json:"task_id,omitempty" jsonschema:"owning task, or absent for a project-owned file"`
-	Filename  string `json:"filename" jsonschema:"original file name"`
-	Path      string `json:"path" jsonschema:"absolute path inside the central attachment store"`
-	URI       string `json:"uri" jsonschema:"stable dyad:// attachment reference"`
-	MediaType string `json:"media_type" jsonschema:"detected media type"`
-	Size      int64  `json:"size" jsonschema:"file size in bytes"`
-	Caption   string `json:"caption,omitempty" jsonschema:"text summary indexed for visual assets"`
-	CreatedAt string `json:"created_at" jsonschema:"upload timestamp"`
+	ID           string `json:"id" jsonschema:"attachment identifier"`
+	ProjectID    string `json:"project_id" jsonschema:"project identifier"`
+	TaskID       string `json:"task_id,omitempty" jsonschema:"owning task, or absent for a project-owned file"`
+	Filename     string `json:"filename" jsonschema:"original file name"`
+	URI          string `json:"uri" jsonschema:"stable dyad:// attachment reference"`
+	MediaType    string `json:"media_type" jsonschema:"detected media type"`
+	Size         int64  `json:"size" jsonschema:"logical file size in bytes"`
+	Caption      string `json:"caption,omitempty" jsonschema:"text summary indexed for visual assets"`
+	CreatedAt    string `json:"created_at" jsonschema:"upload timestamp"`
+	SupersededBy string `json:"superseded_by,omitempty" jsonschema:"newer revision that replaced this one; absent on the current revision"`
 }
 
 type raiseDecisionRequestInput struct {
@@ -999,11 +1036,12 @@ func (s *Server) attachFile(ctx context.Context, _ *mcpgo.CallToolRequest, input
 	if err != nil {
 		return nil, attachmentView{}, toolError(err)
 	}
+	s.registerAttachmentResource(created)
 	return nil, newAttachmentView(created), nil
 }
 
 func (s *Server) listAttachments(ctx context.Context, _ *mcpgo.CallToolRequest, input listAttachmentsInput) (*mcpgo.CallToolResult, listAttachmentsOutput, error) {
-	request := attachment.ListInput{ProjectID: s.projectID}
+	request := attachment.ListInput{ProjectID: s.projectID, IncludeSuperseded: input.IncludeSuperseded}
 	if strings.TrimSpace(input.TaskID) != "" {
 		taskID, err := core.ParseTaskID(input.TaskID)
 		if err != nil {
@@ -1022,6 +1060,102 @@ func (s *Server) listAttachments(ctx context.Context, _ *mcpgo.CallToolRequest, 
 		views = append(views, newAttachmentView(item))
 	}
 	return nil, listAttachmentsOutput{Attachments: views}, nil
+}
+
+func (s *Server) updateAttachment(ctx context.Context, _ *mcpgo.CallToolRequest, input updateAttachmentInput) (*mcpgo.CallToolResult, attachmentView, error) {
+	id, err := attachment.ParseReference(input.AttachmentID)
+	if err != nil {
+		return nil, attachmentView{}, toolError(err)
+	}
+
+	updated, err := s.attachments.Update(ctx, attachment.UpdateInput{
+		ID:         id,
+		SourcePath: input.Path,
+		Caption:    input.Caption,
+	})
+	if err != nil {
+		return nil, attachmentView{}, toolError(err)
+	}
+	s.registerAttachmentResource(updated)
+	s.unregisterAttachmentResource(id)
+	return nil, newAttachmentView(updated), nil
+}
+
+func (s *Server) supersedeAttachment(ctx context.Context, _ *mcpgo.CallToolRequest, input supersedeAttachmentInput) (*mcpgo.CallToolResult, attachmentView, error) {
+	id, err := attachment.ParseReference(input.AttachmentID)
+	if err != nil {
+		return nil, attachmentView{}, toolError(err)
+	}
+	successor, err := attachment.ParseReference(input.SupersededBy)
+	if err != nil {
+		return nil, attachmentView{}, toolError(err)
+	}
+
+	updated, err := s.attachments.Supersede(ctx, id, successor)
+	if err != nil {
+		return nil, attachmentView{}, toolError(err)
+	}
+	s.unregisterAttachmentResource(id)
+	return nil, newAttachmentView(updated), nil
+}
+
+func (s *Server) getAttachment(ctx context.Context, _ *mcpgo.CallToolRequest, input getAttachmentInput) (*mcpgo.CallToolResult, getAttachmentOutput, error) {
+	id, err := attachment.ParseReference(input.AttachmentID)
+	if err != nil {
+		return nil, getAttachmentOutput{}, toolError(err)
+	}
+
+	found, err := s.attachments.Get(ctx, id)
+	if err != nil {
+		return nil, getAttachmentOutput{}, toolError(err)
+	}
+
+	limit := input.Limit
+	if limit == 0 && attachment.IsRasterImageMedia(found.MediaType) && found.Size <= attachment.MaxReadLimit {
+		limit = int(found.Size)
+	}
+	content, err := s.attachments.Read(ctx, attachment.ReadInput{ID: id, Offset: input.Offset, Limit: limit})
+	if err != nil {
+		return nil, getAttachmentOutput{}, toolError(err)
+	}
+
+	mediaType := content.Attachment.MediaType
+	output := getAttachmentOutput{
+		ID:        content.Attachment.ID.String(),
+		ProjectID: content.Attachment.ProjectID.String(),
+		Filename:  content.Attachment.Filename,
+		URI:       content.Attachment.URI(),
+		MediaType: mediaType,
+		Size:      content.Size,
+		Caption:   content.Attachment.Caption,
+		Offset:    content.Offset,
+		Returned:  len(content.Data),
+		Truncated: content.Truncated,
+	}
+	if content.Attachment.TaskID != nil {
+		output.TaskID = content.Attachment.TaskID.String()
+	}
+	if content.Truncated {
+		output.Next = new(content.NextOffset)
+	}
+
+	if attachment.IsRasterImageMedia(mediaType) && content.Offset == 0 && !content.Truncated {
+		output.Encoding = "image"
+		result := &mcpgo.CallToolResult{Content: []mcpgo.Content{
+			&mcpgo.ImageContent{Data: content.Data, MIMEType: mediaType},
+		}}
+		return result, output, nil
+	}
+
+	if attachment.IsTextMedia(mediaType) {
+		output.Encoding = "utf8"
+		output.Content = string(content.Data)
+		return nil, output, nil
+	}
+
+	output.Encoding = "base64"
+	output.Data = base64.StdEncoding.EncodeToString(content.Data)
+	return nil, output, nil
 }
 
 func (s *Server) declareRelease(ctx context.Context, _ *mcpgo.CallToolRequest, input declareReleaseInput) (*mcpgo.CallToolResult, releaseView, error) {
@@ -1139,18 +1273,21 @@ func newAttachmentView(a attachment.Attachment) attachmentView {
 	if a.TaskID != nil {
 		taskID = a.TaskID.String()
 	}
-	return attachmentView{
+	view := attachmentView{
 		ID:        a.ID.String(),
 		ProjectID: a.ProjectID.String(),
 		TaskID:    taskID,
 		Filename:  a.Filename,
-		Path:      a.Path,
 		URI:       a.URI(),
 		MediaType: a.MediaType,
 		Size:      a.Size,
 		Caption:   a.Caption,
 		CreatedAt: a.CreatedAt.UTC().Format(time.RFC3339Nano),
 	}
+	if a.SupersededByID != nil {
+		view.SupersededBy = a.SupersededByID.String()
+	}
+	return view
 }
 
 func newQuestionView(q question.Question) questionView {

@@ -118,7 +118,7 @@ func snapshotFromDataset(dataset Dataset, exportedAt time.Time) Snapshot {
 	attachments := append([]attachment.Attachment(nil), dataset.Attachments...)
 	sort.Slice(attachments, func(i, j int) bool { return attachments[i].ID < attachments[j].ID })
 	for _, item := range attachments {
-		snapshot.Attachments = append(snapshot.Attachments, AttachmentSnapshot{
+		entry := AttachmentSnapshot{
 			ID:        item.ID.String(),
 			TaskID:    taskIDString(item.TaskID),
 			Filename:  item.Filename,
@@ -126,7 +126,11 @@ func snapshotFromDataset(dataset Dataset, exportedAt time.Time) Snapshot {
 			Size:      item.Size,
 			Caption:   item.Caption,
 			CreatedAt: item.CreatedAt.UTC(),
-		})
+		}
+		if item.SupersededByID != nil {
+			entry.SupersededBy = item.SupersededByID.String()
+		}
+		snapshot.Attachments = append(snapshot.Attachments, entry)
 	}
 
 	return snapshot
