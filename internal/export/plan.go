@@ -162,6 +162,7 @@ func parseRelease(item ReleaseSnapshot) (release.Release, error) {
 	}
 	return release.Release{
 		ID:           id,
+		Number:       core.ReleaseNumber(id),
 		Name:         name,
 		VersionTag:   versionTag,
 		GitCommit:    strings.TrimSpace(item.GitCommit),
@@ -220,6 +221,7 @@ func parseDecision(item DecisionSnapshot) (decision.Decision, error) {
 	}
 	return decision.Decision{
 		ID:                id,
+		Number:            core.DecisionNumber(id),
 		Title:             title,
 		Context:           strings.TrimSpace(item.Context),
 		OptionsConsidered: options,
@@ -302,6 +304,7 @@ func parseTask(item TaskSnapshot) (task.Task, error) {
 	}
 	return task.Task{
 		ID:                      id,
+		Number:                  core.TaskNumber(id),
 		ParentID:                parent,
 		Title:                   title,
 		Description:             strings.TrimSpace(item.Description),
@@ -379,6 +382,7 @@ func parseQuestion(item QuestionSnapshot) (question.Question, error) {
 	}
 	return question.Question{
 		ID:                   id,
+		Number:               core.QuestionNumber(id),
 		TaskID:               taskID,
 		ReleaseID:            releaseID,
 		PathScopes:           scopes,
@@ -632,9 +636,11 @@ func buildPlan(parsed *parsedSnapshot, inventory Inventory, target core.ProjectI
 	releaseIDs := make(map[core.ReleaseID]core.ReleaseID, len(parsed.releases))
 	nextRelease := int64(inventory.MaxReleaseID) + 1
 	for _, item := range parsed.releases {
-		finalID, action := assignID(item.ID, inventory.ReleaseOwners, target, &nextRelease, strategy)
-		releaseIDs[item.ID] = finalID
+		original := item.ID
+		finalID, action := assignNumber(core.ReleaseNumber(original), inventory.ReleaseNumbers, &nextRelease, strategy)
+		releaseIDs[original] = finalID
 		item.ID = finalID
+		item.Number = core.ReleaseNumber(original)
 		item.ProjectID = target
 		plan.Releases = append(plan.Releases, Record[release.Release]{Action: action, Value: item})
 	}
@@ -643,9 +649,11 @@ func buildPlan(parsed *parsedSnapshot, inventory Inventory, target core.ProjectI
 	nextDecision := int64(inventory.MaxDecisionID) + 1
 	decisions := make([]Record[decision.Decision], 0, len(parsed.decisions))
 	for _, item := range parsed.decisions {
-		finalID, action := assignID(item.ID, inventory.DecisionOwners, target, &nextDecision, strategy)
-		decisionIDs[item.ID] = finalID
+		original := item.ID
+		finalID, action := assignNumber(core.DecisionNumber(original), inventory.DecisionNumbers, &nextDecision, strategy)
+		decisionIDs[original] = finalID
 		item.ID = finalID
+		item.Number = core.DecisionNumber(original)
 		item.ProjectID = target
 		decisions = append(decisions, Record[decision.Decision]{Action: action, Value: item})
 	}
@@ -660,9 +668,11 @@ func buildPlan(parsed *parsedSnapshot, inventory Inventory, target core.ProjectI
 	nextTask := int64(inventory.MaxTaskID) + 1
 	tasks := make([]Record[task.Task], 0, len(parsed.tasks))
 	for _, item := range parsed.tasks {
-		finalID, action := assignID(item.ID, inventory.TaskOwners, target, &nextTask, strategy)
-		taskIDs[item.ID] = finalID
+		original := item.ID
+		finalID, action := assignNumber(core.TaskNumber(original), inventory.TaskNumbers, &nextTask, strategy)
+		taskIDs[original] = finalID
 		item.ID = finalID
+		item.Number = core.TaskNumber(original)
 		item.ProjectID = target
 		tasks = append(tasks, Record[task.Task]{Action: action, Value: item})
 	}
@@ -676,8 +686,10 @@ func buildPlan(parsed *parsedSnapshot, inventory Inventory, target core.ProjectI
 
 	nextQuestion := int64(inventory.MaxQuestionID) + 1
 	for _, item := range parsed.questions {
-		finalID, action := assignID(item.ID, inventory.QuestionOwners, target, &nextQuestion, strategy)
+		original := item.ID
+		finalID, action := assignNumber(core.QuestionNumber(original), inventory.QuestionNumbers, &nextQuestion, strategy)
 		item.ID = finalID
+		item.Number = core.QuestionNumber(original)
 		item.ProjectID = target
 		item.TaskID = mapOptionalTaskID(item.TaskID, taskIDs)
 		item.ReleaseID = mapOptionalReleaseID(item.ReleaseID, releaseIDs)
@@ -702,6 +714,30 @@ func buildPlan(parsed *parsedSnapshot, inventory Inventory, target core.ProjectI
 	}
 
 	return plan, nil
+}
+
+func assignNumber[N ~int64, K ~int64](
+	number N,
+	existing map[N]K,
+	next *int64,
+	strategy Strategy,
+) (K, Action) {
+	key, exists := existing[number]
+	if !exists {
+		allocated := K(*next)
+		*next++
+		return allocated, ActionInsert
+	}
+	switch strategy {
+	case StrategySkip:
+		return key, ActionSkip
+	case StrategyOverwrite:
+		allocated := K(*next)
+		*next++
+		return allocated, ActionInsert
+	default:
+		return key, ActionUpdate
+	}
 }
 
 func assignID[T ~int64](

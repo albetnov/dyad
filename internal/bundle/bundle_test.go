@@ -71,6 +71,7 @@ func baseTask() task.ExecutionBundle {
 		Task: task.Task{
 			ID:         core.TaskID(7),
 			ProjectID:  core.ProjectID(1),
+			Number:     core.TaskNumber(7),
 			Title:      "Task",
 			Status:     task.StatusInProgress,
 			PathScopes: []string{"src/**"},
@@ -81,9 +82,10 @@ func baseTask() task.ExecutionBundle {
 func TestBuildEnrichesAndSorts(t *testing.T) {
 	tasks := &fakeTaskBundler{bundle: baseTask()}
 	decisions := &fakeDecisionMatcher{decisions: []decision.Decision{
-		{ID: core.DecisionID(2), Title: "Use tables", Decision: "Render tables."},
+		{ID: core.DecisionID(2), Number: core.DecisionNumber(2), Title: "Use tables", Decision: "Render tables."},
 		{
 			ID:           core.DecisionID(1),
+			Number:       core.DecisionNumber(1),
 			Title:        "Use WAL mode",
 			PathScopes:   []string{"internal/store/sqlite/**"},
 			Decision:     "Enable WAL through the DSN.",
@@ -91,13 +93,15 @@ func TestBuildEnrichesAndSorts(t *testing.T) {
 		},
 	}}
 	questions := &fakeQuestionMatcher{questions: []question.Question{
-		{ID: core.QuestionID(2), Question: "Project-wide?", Priority: question.PriorityMedium},
+		{ID: core.QuestionID(2), Number: core.QuestionNumber(2), Question: "Project-wide?", Priority: question.PriorityMedium},
 		{
-			ID:       core.QuestionID(1),
-			TaskID:   ptrTaskID(7),
-			Question: "Should claims expire?",
-			Context:  "Audit metadata ages.",
-			Priority: question.PriorityHigh,
+			ID:         core.QuestionID(1),
+			Number:     core.QuestionNumber(1),
+			TaskID:     ptrTaskID(7),
+			TaskNumber: new(core.TaskNumber(7)),
+			Question:   "Should claims expire?",
+			Context:    "Audit metadata ages.",
+			Priority:   question.PriorityHigh,
 		},
 	}}
 
@@ -311,7 +315,9 @@ func TestBuildErrors(t *testing.T) {
 func TestBuildPassesReleaseToQuestionMatcher(t *testing.T) {
 	base := baseTask()
 	releaseID := core.ReleaseID(3)
+	releaseNumber := core.ReleaseNumber(3)
 	base.Task.ReleaseID = &releaseID
+	base.Task.ReleaseNumber = &releaseNumber
 
 	questions := &fakeQuestionMatcher{}
 	got, err := bundle.Build(

@@ -199,7 +199,7 @@ func (m *Model) tileStyles(index int) (base, edge, id, title lipgloss.Style) {
 // tileTop draws the tile's top edge with the task ID and, when the task carries
 // claim metadata, the self-reported mark.
 func (m *Model) tileTop(width int, base, edge, id lipgloss.Style, t task.Task) string {
-	label := t.ID.String()
+	label := t.Number.String()
 	claim := hasClaim(t) && tileMarkFits(width, lipgloss.Width(label))
 	fill := max(1, width-5-lipgloss.Width(label))
 	if claim {
@@ -271,7 +271,7 @@ func (m *Model) tileClaim(index, width, indentWidth int, base, edge lipgloss.Sty
 	inner := max(1, width-4)
 	indent := strings.Repeat(" ", indentWidth)
 	mark := ""
-	if hasClaim(r.Task) && !tileMarkFits(width, lipgloss.Width(r.Task.ID.String())) {
+	if hasClaim(r.Task) && !tileMarkFits(width, lipgloss.Width(r.Task.Number.String())) {
 		mark = "SELF-REPORTED "
 	}
 	block, blockWidth := m.tileMeter(r, m.railWidth, base)

@@ -38,6 +38,7 @@ type Deps struct {
 	Attachments AttachmentDeps
 	Search      SearchDeps
 	Portability PortabilityDeps
+	Resolve     ResolveDeps
 	MCP         MCPFunc
 	TUI         TUIFunc
 	Setup       SetupFunc
@@ -45,6 +46,14 @@ type Deps struct {
 	In          io.Reader
 	Out         io.Writer
 	Err         io.Writer
+}
+
+// ResolveDeps maps public project-local numbers to internal storage keys.
+type ResolveDeps struct {
+	Task     func(context.Context, core.TaskNumber) (core.TaskID, error)
+	Decision func(context.Context, core.DecisionNumber) (core.DecisionID, error)
+	Question func(context.Context, core.QuestionNumber) (core.QuestionID, error)
+	Release  func(context.Context, core.ReleaseNumber) (core.ReleaseID, error)
 }
 
 // NewRootCommand builds the Dyad command tree.

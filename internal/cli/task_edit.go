@@ -75,7 +75,7 @@ func newTaskEditCommand(deps Deps) *cobra.Command {
 				if strings.TrimSpace(parentValue) == "" {
 					input.ClearParent = true
 				} else {
-					parentID, err := parseTaskIDArg(parentValue)
+					parentID, err := parseTaskIDArg(deps, cmd.Context(), parentValue)
 					if err != nil {
 						return err
 					}
@@ -91,7 +91,7 @@ func newTaskEditCommand(deps Deps) *cobra.Command {
 				return fmt.Errorf("%w: --release and --clear-release cannot be used together", core.ErrInvalidInput)
 			}
 			if cmd.Flags().Changed("release") {
-				releaseID, err := parseOptionalReleaseID(releaseValue)
+				releaseID, err := parseOptionalReleaseID(deps, cmd.Context(), releaseValue)
 				if err != nil {
 					return err
 				}
@@ -111,7 +111,7 @@ func newTaskEditCommand(deps Deps) *cobra.Command {
 			}
 
 			if len(args) == 1 {
-				taskID, err := parseTaskIDArg(args[0])
+				taskID, err := parseTaskIDArg(deps, cmd.Context(), args[0])
 				if err != nil {
 					return err
 				}
@@ -125,8 +125,8 @@ func newTaskEditCommand(deps Deps) *cobra.Command {
 
 			results := make([]bulkTaskOutcome, len(args))
 			for index, value := range args {
-				taskID, err := parseTaskIDArg(value)
-				outcome := bulkTaskOutcome{Index: index, ID: taskID}
+				taskID, number, err := parseTaskRef(deps, cmd.Context(), value)
+				outcome := bulkTaskOutcome{Index: index, ID: number}
 				if err != nil {
 					outcome.Err = err
 					results[index] = outcome

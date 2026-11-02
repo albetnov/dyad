@@ -17,14 +17,14 @@ type ExecutionBundle struct {
 func (b ExecutionBundle) Markdown() string {
 	var builder strings.Builder
 
-	fmt.Fprintf(&builder, "# %s — %s\n\n", b.Task.ID, b.Task.Title)
+	fmt.Fprintf(&builder, "# %s — %s\n\n", b.Task.Number, b.Task.Title)
 	fmt.Fprintf(&builder, "- Status: %s\n", b.Task.Status)
 	fmt.Fprintf(&builder, "- Project: %s\n", b.Task.ProjectID)
 	if b.Parent != nil {
-		fmt.Fprintf(&builder, "- Parent: %s — %s (%s)\n", b.Parent.ID, b.Parent.Title, b.Parent.Status)
+		fmt.Fprintf(&builder, "- Parent: %s — %s (%s)\n", b.Parent.Number, b.Parent.Title, b.Parent.Status)
 	}
-	if b.Task.ReleaseID != nil {
-		fmt.Fprintf(&builder, "- Release: %s\n", b.Task.ReleaseID)
+	if b.Task.ReleaseNumber != nil {
+		fmt.Fprintf(&builder, "- Release: %s\n", b.Task.ReleaseNumber)
 	}
 	if claim := claimSummary(b.Task); claim != "" {
 		fmt.Fprintf(&builder, "- Claimed by: %s\n", claim)
@@ -35,8 +35,8 @@ func (b ExecutionBundle) Markdown() string {
 	if b.Task.CompletionRatio != nil {
 		fmt.Fprintf(&builder, "- Completion ratio: %s\n", formatRatio(*b.Task.CompletionRatio))
 	}
-	if b.Task.PartialReasonDecisionID != nil {
-		fmt.Fprintf(&builder, "- Partial reason: %s\n", b.Task.PartialReasonDecisionID)
+	if b.Task.PartialReasonDecisionNumber != nil {
+		fmt.Fprintf(&builder, "- Partial reason: %s\n", b.Task.PartialReasonDecisionNumber)
 	}
 
 	builder.WriteString("\n## Description\n\n")
@@ -68,7 +68,7 @@ func (b ExecutionBundle) Markdown() string {
 		builder.WriteString("_None._\n")
 	} else {
 		for _, child := range b.Children {
-			fmt.Fprintf(&builder, "- %s — %s (%s)\n", child.ID, child.Title, child.Status)
+			fmt.Fprintf(&builder, "- %s — %s (%s)\n", child.Number, child.Title, child.Status)
 		}
 	}
 

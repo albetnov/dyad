@@ -128,6 +128,21 @@ func (s *Service) Get(ctx context.Context, id core.ReleaseID) (Release, error) {
 	return found, nil
 }
 
+// GetByNumber resolves a project-local release number.
+func (s *Service) GetByNumber(ctx context.Context, projectID core.ProjectID, number core.ReleaseNumber) (Release, error) {
+	if !projectID.Valid() {
+		return Release{}, fmt.Errorf("%w: project id is required", core.ErrInvalidInput)
+	}
+	if !number.Valid() {
+		return Release{}, fmt.Errorf("%w: release number is required", core.ErrInvalidInput)
+	}
+	found, err := s.repo.GetByNumber(ctx, projectID, number)
+	if err != nil {
+		return Release{}, fmt.Errorf("get release %s: %w", number, err)
+	}
+	return found, nil
+}
+
 // List returns releases for a project, optionally filtered by status.
 func (s *Service) List(ctx context.Context, input ListInput) ([]Release, error) {
 	if !input.ProjectID.Valid() {

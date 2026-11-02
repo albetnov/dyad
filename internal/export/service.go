@@ -134,7 +134,7 @@ func (s *Service) Import(ctx context.Context, input ImportInput) (ImportResult, 
 		return ImportResult{}, err
 	}
 
-	inventory, err := s.repo.Inventory(ctx)
+	inventory, err := s.repo.Inventory(ctx, input.ProjectID)
 	if err != nil {
 		return ImportResult{}, fmt.Errorf("inventory records: %w", err)
 	}

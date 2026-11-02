@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,7 @@ import (
 
 	mcpgo "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/project"
 )
 
@@ -313,7 +315,7 @@ func TestRunBulkTaskCommands(t *testing.T) {
 	}
 }
 
-func TestTaskCommandsAllowCrossProjectAccess(t *testing.T) {
+func TestTaskNumbersResolveWithinTheProject(t *testing.T) {
 	configRoot := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configRoot)
 
@@ -345,44 +347,44 @@ func TestTaskCommandsAllowCrossProjectAccess(t *testing.T) {
 	runIn(repoA, "register")
 	runIn(repoB, "register")
 	runIn(repoA, "task", "add", "Belongs to A")
+	runIn(repoB, "task", "add", "Belongs to B")
 
+	// Every project numbers its own records from one, so TSK-1 in B is B's
+	// task and never touches A's ledger.
 	claimOut := runIn(repoB, "task", "claim", "TSK-1", "--agent", "agent-b", "--json")
 	var claimed taskJSON
 	if err := json.Unmarshal([]byte(claimOut), &claimed); err != nil {
 		t.Fatalf("decode claim output %q: %v", claimOut, err)
 	}
-	if claimed.Status != "in_progress" || claimed.ClaimedBy != "agent-b" {
-		t.Fatalf("cross-project claim = %+v", claimed)
+	if claimed.ID != "TSK-1" || claimed.Title != "Belongs to B" || claimed.Status != "in_progress" {
+		t.Fatalf("claim in B = %+v", claimed)
 	}
 
-	updateOut := runIn(repoB, "task", "update", "TSK-1", "--status", "awaiting_review", "--json")
-	var updated taskJSON
-	if err := json.Unmarshal([]byte(updateOut), &updated); err != nil {
-		t.Fatalf("decode update output %q: %v", updateOut, err)
+	var projectA []taskJSON
+	if err := json.Unmarshal([]byte(runIn(repoA, "task", "list", "--json")), &projectA); err != nil {
+		t.Fatalf("decode A tasks: %v", err)
 	}
-	if updated.Status != "awaiting_review" {
-		t.Fatalf("cross-project update = %+v", updated)
+	if len(projectA) != 1 || projectA[0].ID != "TSK-1" || projectA[0].Title != "Belongs to A" {
+		t.Fatalf("project A tasks = %+v", projectA)
 	}
-
-	editOut := runIn(repoB, "task", "edit", "TSK-1", "--title", "Edited from B", "--clear-parent", "--json")
-	var edited taskJSON
-	if err := json.Unmarshal([]byte(editOut), &edited); err != nil {
-		t.Fatalf("decode edit output %q: %v", editOut, err)
-	}
-	if edited.Title != "Edited from B" {
-		t.Fatalf("cross-project edit = %+v", edited)
+	if projectA[0].Status != "unassigned" || projectA[0].ClaimedBy != "" {
+		t.Fatalf("claim in B leaked into A = %+v", projectA[0])
 	}
 
-	deleteOut := runIn(repoB, "task", "delete", "TSK-1", "--json")
-	var deleted struct {
-		ID      string `json:"id"`
-		Deleted bool   `json:"deleted"`
+	var projectB []taskJSON
+	if err := json.Unmarshal([]byte(runIn(repoB, "task", "list", "--json")), &projectB); err != nil {
+		t.Fatalf("decode B tasks: %v", err)
 	}
-	if err := json.Unmarshal([]byte(deleteOut), &deleted); err != nil {
-		t.Fatalf("decode delete output %q: %v", deleteOut, err)
+	if len(projectB) != 1 || projectB[0].ID != "TSK-1" || projectB[0].ClaimedBy != "agent-b" {
+		t.Fatalf("project B tasks = %+v", projectB)
 	}
-	if !deleted.Deleted {
-		t.Fatalf("cross-project delete = %+v", deleted)
+
+	// A number that no project record owns resolves to nothing.
+	t.Chdir(repoB)
+	out.Reset()
+	errOut.Reset()
+	if err := application.Run(context.Background(), []string{"task", "claim", "TSK-9", "--json"}); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("claim TSK-9 error = %v, want ErrNotFound", err)
 	}
 }
 

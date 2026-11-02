@@ -16,13 +16,21 @@ type AcceptanceCriterion struct {
 type Task struct {
 	ID                 core.TaskID
 	ProjectID          core.ProjectID
+	Number             core.TaskNumber
 	ParentID           *core.TaskID
 	Title              string
 	Description        string
 	PathScopes         []string
 	AcceptanceCriteria []AcceptanceCriterion
 	ReleaseID          *core.ReleaseID
-	Status             Status
+	// ParentNumber, ReleaseNumber, and PartialReasonDecisionNumber are display
+	// values resolved by the repository so adapters never format an internal
+	// key. They are nil when the corresponding reference is absent.
+	ParentNumber                *core.TaskNumber
+	ReleaseNumber               *core.ReleaseNumber
+	PartialReasonDecisionNumber *core.DecisionNumber
+
+	Status Status
 
 	// CompletionRatio tracks partial delivery between 0.1 and 0.9. It is nil
 	// when the task carries no partial tracking.

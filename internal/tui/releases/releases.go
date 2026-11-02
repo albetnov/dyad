@@ -277,7 +277,7 @@ func (m *Model) releaseRow(width int, base lipgloss.Style, item release.Detail) 
 	if width >= 40 {
 		title = strings.TrimSpace(item.Release.VersionTag + "  " + item.Release.Name)
 	}
-	id := fmt.Sprintf("%-*s", m.idWidth(), item.Release.ID.String())
+	id := fmt.Sprintf("%-*s", m.idWidth(), item.Release.Number.String())
 	left := render.Spans(width-lipgloss.Width(chip.Text)-2, base,
 		render.Span{Text: id, Style: m.styles.Muted},
 		render.Span{Text: "  " + title},
@@ -300,7 +300,7 @@ func (m *Model) detailCard(width int) (render.CardSpec, []string) {
 	if !ok {
 		return spec, []string{m.styles.Muted.Render("Select a release.")}
 	}
-	spec.Title = item.Release.ID.String() + "  " + item.Release.Name
+	spec.Title = item.Release.Number.String() + "  " + item.Release.Name
 	lines := m.detailLines(item, max(1, width-4))
 	return spec, m.window(lines, m.visibleRows())
 }
@@ -344,11 +344,11 @@ func (m *Model) detailLines(item release.Detail, width int) []string {
 		lines = append(lines, m.styles.Muted.Render("TASKS"))
 		idWidth := 0
 		for _, item := range assigned {
-			idWidth = max(idWidth, len(item.ID.String()))
+			idWidth = max(idWidth, len(item.Number.String()))
 		}
 		for _, item := range assigned {
 			lines = append(lines, fmt.Sprintf("  %-*s  %s  %s",
-				idWidth, item.ID.String(), item.Title, m.styles.Muted.Render(item.Status.String())))
+				idWidth, item.Number.String(), item.Title, m.styles.Muted.Render(item.Status.String())))
 		}
 	} else {
 		lines = append(lines, detailText(m.styles, "TASKS", "none", width)...)
@@ -396,7 +396,7 @@ func (m *Model) start(rows int) int {
 func (m *Model) idWidth() int {
 	width := 5
 	for _, item := range m.releases {
-		width = max(width, len(item.Release.ID.String()))
+		width = max(width, len(item.Release.Number.String()))
 	}
 	return width
 }

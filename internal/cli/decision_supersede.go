@@ -15,11 +15,11 @@ func newDecisionSupersedeCommand(deps Deps) *cobra.Command {
 		Short: "Mark an accepted decision as superseded by another accepted decision",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			decisionID, err := parseDecisionIDArg(args[0])
+			decisionID, err := parseDecisionIDArg(deps, cmd.Context(), args[0])
 			if err != nil {
 				return err
 			}
-			supersededBy, err := parseDecisionIDArg(supersededByValue)
+			supersededBy, err := parseDecisionIDArg(deps, cmd.Context(), supersededByValue)
 			if err != nil {
 				return err
 			}

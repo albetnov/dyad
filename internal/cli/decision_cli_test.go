@@ -16,20 +16,23 @@ var decisionTestNow = time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
 
 func sampleDecision() decision.Decision {
 	supersededBy := core.DecisionID(2)
+	supersededByNumber := core.DecisionNumber(2)
 	return decision.Decision{
-		ID:                core.DecisionID(1),
-		ProjectID:         core.ProjectID(1),
-		Title:             "Use SQLite",
-		Context:           "Local-first",
-		OptionsConsidered: []string{"Postgres", "DuckDB"},
-		Decision:          "Use embedded SQLite",
-		Consequences:      "No server",
-		PathScopes:        []string{"internal/store/**"},
-		Status:            decision.StatusSuperseded,
-		SupersededByID:    &supersededBy,
-		DecidedAt:         &decisionTestNow,
-		CreatedAt:         decisionTestNow,
-		UpdatedAt:         decisionTestNow,
+		ID:                 core.DecisionID(1),
+		ProjectID:          core.ProjectID(1),
+		Number:             core.DecisionNumber(1),
+		Title:              "Use SQLite",
+		Context:            "Local-first",
+		OptionsConsidered:  []string{"Postgres", "DuckDB"},
+		Decision:           "Use embedded SQLite",
+		Consequences:       "No server",
+		PathScopes:         []string{"internal/store/**"},
+		Status:             decision.StatusSuperseded,
+		SupersededByID:     &supersededBy,
+		SupersededByNumber: &supersededByNumber,
+		DecidedAt:          &decisionTestNow,
+		CreatedAt:          decisionTestNow,
+		UpdatedAt:          decisionTestNow,
 	}
 }
 

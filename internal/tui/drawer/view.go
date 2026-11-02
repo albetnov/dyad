@@ -122,7 +122,7 @@ func (m *Model) listLines(width int) []string {
 		idWidth := render.DecisionIDWidth(m.decisions)
 		for i, d := range m.decisions {
 			spans := []render.Span{
-				{Text: fmt.Sprintf("%-*s  ", idWidth, d.ID.String()), Style: m.styles.Muted},
+				{Text: fmt.Sprintf("%-*s  ", idWidth, d.Number.String()), Style: m.styles.Muted},
 				render.DecisionChip(m.styles, d.Status),
 				{Text: "  " + d.Title},
 			}
@@ -134,7 +134,7 @@ func (m *Model) listLines(width int) []string {
 		idWidth := render.QuestionIDWidth(m.questions)
 		for i, q := range m.questions {
 			spans := []render.Span{
-				{Text: fmt.Sprintf("%-*s  ", idWidth, q.ID.String()), Style: m.styles.Muted},
+				{Text: fmt.Sprintf("%-*s  ", idWidth, q.Number.String()), Style: m.styles.Muted},
 				render.PriorityChip(m.styles, q.Priority),
 				{Text: "  " + q.Question},
 			}
@@ -214,7 +214,7 @@ func (m *Model) detailLines(width int) []string {
 }
 
 func (m *Model) decisionDetail(d decision.Decision, width int) []string {
-	lines := []string{m.styles.Ink.Render(d.ID.String() + "  " + d.Title), ""}
+	lines := []string{m.styles.Ink.Render(d.Number.String() + "  " + d.Title), ""}
 	lines = append(lines, m.detailText("STATUS", d.Status.String(), width)...)
 	lines = append(lines, m.detailText("CONTEXT", d.Context, width)...)
 	lines = append(lines, m.detailText("DECISION", d.Decision, width)...)
@@ -225,7 +225,7 @@ func (m *Model) decisionDetail(d decision.Decision, width int) []string {
 }
 
 func (m *Model) questionDetail(q question.Question, width int) []string {
-	lines := []string{m.styles.Ink.Render(q.ID.String() + "  " + q.Question), ""}
+	lines := []string{m.styles.Ink.Render(q.Number.String() + "  " + q.Question), ""}
 	lines = append(lines, m.detailText("PRIORITY", q.Priority.String(), width)...)
 	lines = append(lines, m.detailText("STATUS", q.Status.String(), width)...)
 	if q.TaskID != nil {

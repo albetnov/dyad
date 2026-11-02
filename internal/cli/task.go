@@ -45,19 +45,32 @@ func newTaskCommand(deps Deps) *cobra.Command {
 	return cmd
 }
 
-func parseTaskIDArg(value string) (core.TaskID, error) {
-	id, err := core.ParseTaskID(value)
+// parseTaskRef resolves a public number and keeps it for report output.
+func parseTaskRef(deps Deps, ctx context.Context, value string) (core.TaskID, core.TaskNumber, error) {
+	number, err := core.ParseTaskNumber(value)
 	if err != nil {
-		return 0, fmt.Errorf("invalid task id: %w", err)
+		return 0, 0, fmt.Errorf("invalid task number: %w", err)
 	}
-	return id, nil
+	if deps.Resolve.Task == nil {
+		return 0, 0, fmt.Errorf("task resolution is not configured")
+	}
+	id, err := deps.Resolve.Task(ctx, number)
+	if err != nil {
+		return 0, 0, fmt.Errorf("resolve task %s: %w", number, err)
+	}
+	return id, number, nil
 }
 
-func parseParentID(value string) (*core.TaskID, error) {
+func parseTaskIDArg(deps Deps, ctx context.Context, value string) (core.TaskID, error) {
+	id, _, err := parseTaskRef(deps, ctx, value)
+	return id, err
+}
+
+func parseParentID(deps Deps, ctx context.Context, value string) (*core.TaskID, error) {
 	if strings.TrimSpace(value) == "" {
 		return nil, nil
 	}
-	id, err := parseTaskIDArg(value)
+	id, err := parseTaskIDArg(deps, ctx, value)
 	if err != nil {
 		return nil, err
 	}

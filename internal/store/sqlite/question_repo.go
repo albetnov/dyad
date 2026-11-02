@@ -28,6 +28,11 @@ func (r *QuestionRepository) Create(ctx context.Context, q question.Question) (q
 	var createdID core.QuestionID
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		row := questionRowFromQuestion(q)
+		number, err := nextProjectNumber(ctx, tx, "questions", int64(q.ProjectID))
+		if err != nil {
+			return err
+		}
+		row.Number = number
 		if err := gorm.G[questionRow](tx).Create(ctx, &row); err != nil {
 			return err
 		}
@@ -56,6 +61,28 @@ func (r *QuestionRepository) Get(ctx context.Context, id core.QuestionID) (quest
 	if err := attachQuestionPathScopes(ctx, r.db, questions); err != nil {
 		return question.Question{}, translateError(err)
 	}
+	if err := attachQuestionNumbers(ctx, r.db, questions); err != nil {
+		return question.Question{}, err
+	}
+	return questions[0], nil
+}
+
+// GetByNumber returns a project's question by its project-local number.
+func (r *QuestionRepository) GetByNumber(ctx context.Context, projectID core.ProjectID, number core.QuestionNumber) (question.Question, error) {
+	row, err := gorm.G[questionRow](r.db).
+		Where("project_id = ? AND number = ?", int64(projectID), int64(number)).
+		First(ctx)
+	if err != nil {
+		return question.Question{}, translateError(err)
+	}
+
+	questions := []question.Question{questionFromRow(row)}
+	if err := attachQuestionPathScopes(ctx, r.db, questions); err != nil {
+		return question.Question{}, translateError(err)
+	}
+	if err := attachQuestionNumbers(ctx, r.db, questions); err != nil {
+		return question.Question{}, err
+	}
 	return questions[0], nil
 }
 
@@ -78,6 +105,9 @@ func (r *QuestionRepository) List(ctx context.Context, projectID core.ProjectID,
 	}
 	if err := attachQuestionPathScopes(ctx, r.db, questions); err != nil {
 		return nil, translateError(err)
+	}
+	if err := attachQuestionNumbers(ctx, r.db, questions); err != nil {
+		return nil, err
 	}
 	return questions, nil
 }
@@ -130,6 +160,9 @@ func (r *QuestionRepository) CriticalOpenForRelease(ctx context.Context, project
 	if err := attachQuestionPathScopes(ctx, r.db, questions); err != nil {
 		return nil, translateError(err)
 	}
+	if err := attachQuestionNumbers(ctx, r.db, questions); err != nil {
+		return nil, err
+	}
 	return questions, nil
 }
 
@@ -137,6 +170,7 @@ func questionRowFromQuestion(q question.Question) questionRow {
 	row := questionRow{
 		ID:                   int64(q.ID),
 		ProjectID:            int64(q.ProjectID),
+		Number:               int64(q.Number),
 		Question:             q.Question,
 		Context:              q.Context,
 		Priority:             string(q.Priority),
@@ -162,6 +196,7 @@ func questionFromRow(row questionRow) question.Question {
 	q := question.Question{
 		ID:         core.QuestionID(row.ID),
 		ProjectID:  core.ProjectID(row.ProjectID),
+		Number:     core.QuestionNumber(row.Number),
 		Question:   row.Question,
 		Context:    row.Context,
 		Priority:   question.Priority(row.Priority),

@@ -18,7 +18,7 @@ func newQuestionResolveCommand(deps Deps) *cobra.Command {
 		Short: "Resolve a question into an accepted decision",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			questionID, err := parseQuestionIDArg(args[0])
+			questionID, err := parseQuestionIDArg(deps, cmd.Context(), args[0])
 			if err != nil {
 				return err
 			}

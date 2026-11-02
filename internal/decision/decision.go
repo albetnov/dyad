@@ -10,6 +10,7 @@ import (
 type Decision struct {
 	ID                core.DecisionID
 	ProjectID         core.ProjectID
+	Number            core.DecisionNumber
 	Title             string
 	Context           string
 	OptionsConsidered []string
@@ -20,8 +21,12 @@ type Decision struct {
 
 	SupersedesID   *core.DecisionID
 	SupersededByID *core.DecisionID
-	DecidedAt      *time.Time
-	SupersededAt   *time.Time
+	// SupersedesNumber and SupersededByNumber are display values resolved by
+	// the repository.
+	SupersedesNumber   *core.DecisionNumber
+	SupersededByNumber *core.DecisionNumber
+	DecidedAt          *time.Time
+	SupersededAt       *time.Time
 
 	CreatedAt time.Time
 	UpdatedAt time.Time

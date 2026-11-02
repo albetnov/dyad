@@ -22,7 +22,7 @@ func newQuestionListCommand(deps Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			releaseID, err := parseOptionalReleaseID(releaseValue)
+			releaseID, err := parseOptionalReleaseID(deps, cmd.Context(), releaseValue)
 			if err != nil {
 				return err
 			}

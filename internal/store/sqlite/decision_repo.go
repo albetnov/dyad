@@ -32,6 +32,11 @@ func (r *DecisionRepository) Create(ctx context.Context, d decision.Decision) (d
 		if err != nil {
 			return err
 		}
+		number, err := nextProjectNumber(ctx, tx, "decisions", int64(d.ProjectID))
+		if err != nil {
+			return err
+		}
+		row.Number = number
 		if err := gorm.G[decisionRow](tx).Create(ctx, &row); err != nil {
 			return err
 		}
@@ -64,6 +69,32 @@ func (r *DecisionRepository) Get(ctx context.Context, id core.DecisionID) (decis
 	if err := attachDecisionPathScopes(ctx, r.db, decisions); err != nil {
 		return decision.Decision{}, translateError(err)
 	}
+	if err := attachDecisionNumbers(ctx, r.db, decisions); err != nil {
+		return decision.Decision{}, err
+	}
+	return decisions[0], nil
+}
+
+// GetByNumber returns a project's decision by its project-local number.
+func (r *DecisionRepository) GetByNumber(ctx context.Context, projectID core.ProjectID, number core.DecisionNumber) (decision.Decision, error) {
+	row, err := gorm.G[decisionRow](r.db).
+		Where("project_id = ? AND number = ?", int64(projectID), int64(number)).
+		First(ctx)
+	if err != nil {
+		return decision.Decision{}, translateError(err)
+	}
+
+	found, err := decisionFromRow(row)
+	if err != nil {
+		return decision.Decision{}, err
+	}
+	decisions := []decision.Decision{found}
+	if err := attachDecisionPathScopes(ctx, r.db, decisions); err != nil {
+		return decision.Decision{}, translateError(err)
+	}
+	if err := attachDecisionNumbers(ctx, r.db, decisions); err != nil {
+		return decision.Decision{}, err
+	}
 	return decisions[0], nil
 }
 
@@ -90,6 +121,9 @@ func (r *DecisionRepository) List(ctx context.Context, projectID core.ProjectID,
 	}
 	if err := attachDecisionPathScopes(ctx, r.db, decisions); err != nil {
 		return nil, translateError(err)
+	}
+	if err := attachDecisionNumbers(ctx, r.db, decisions); err != nil {
+		return nil, err
 	}
 	return decisions, nil
 }
@@ -163,6 +197,7 @@ func decisionRowFromDecision(d decision.Decision) (decisionRow, error) {
 	row := decisionRow{
 		ID:           int64(d.ID),
 		ProjectID:    int64(d.ProjectID),
+		Number:       int64(d.Number),
 		Title:        d.Title,
 		Context:      d.Context,
 		OptionsJSON:  string(optionsJSON),
@@ -196,6 +231,7 @@ func decisionFromRow(row decisionRow) (decision.Decision, error) {
 	d := decision.Decision{
 		ID:                core.DecisionID(row.ID),
 		ProjectID:         core.ProjectID(row.ProjectID),
+		Number:            core.DecisionNumber(row.Number),
 		Title:             row.Title,
 		Context:           row.Context,
 		OptionsConsidered: options,

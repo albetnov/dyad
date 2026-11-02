@@ -6,6 +6,7 @@ import "time"
 type releaseRow struct {
 	ID           int64  `gorm:"primaryKey;autoIncrement"`
 	ProjectID    int64  `gorm:"not null;uniqueIndex:idx_releases_project_version,priority:1"`
+	Number       int64  `gorm:"not null;default:0"`
 	Name         string `gorm:"not null"`
 	VersionTag   string `gorm:"not null;uniqueIndex:idx_releases_project_version,priority:2"`
 	GitCommit    string `gorm:"not null;default:''"`

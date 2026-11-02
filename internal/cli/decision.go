@@ -42,10 +42,17 @@ func newDecisionCommand(deps Deps) *cobra.Command {
 	return cmd
 }
 
-func parseDecisionIDArg(value string) (core.DecisionID, error) {
-	id, err := core.ParseDecisionID(value)
+func parseDecisionIDArg(deps Deps, ctx context.Context, value string) (core.DecisionID, error) {
+	number, err := core.ParseDecisionNumber(value)
 	if err != nil {
-		return 0, fmt.Errorf("invalid decision id: %w", err)
+		return 0, fmt.Errorf("invalid decision number: %w", err)
+	}
+	if deps.Resolve.Decision == nil {
+		return 0, fmt.Errorf("decision resolution is not configured")
+	}
+	id, err := deps.Resolve.Decision(ctx, number)
+	if err != nil {
+		return 0, fmt.Errorf("resolve decision %s: %w", number, err)
 	}
 	return id, nil
 }

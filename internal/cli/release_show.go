@@ -12,7 +12,7 @@ func newReleaseShowCommand(deps Deps) *cobra.Command {
 		Short: "Show a release milestone and its critical-question blockers",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			releaseID, err := parseReleaseIDArg(args[0])
+			releaseID, err := parseReleaseIDArg(deps, cmd.Context(), args[0])
 			if err != nil {
 				return err
 			}

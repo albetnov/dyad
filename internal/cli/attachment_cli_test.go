@@ -15,16 +15,18 @@ import (
 )
 
 func sampleAttachment() attachment.Attachment {
+	taskNumber := core.TaskNumber(7)
 	return attachment.Attachment{
-		ID:        core.AttachmentID(3),
-		ProjectID: core.ProjectID(1),
-		TaskID:    ptrTaskID(7),
-		Filename:  "spec.md",
-		Path:      "/tmp/dyad/attachments/proj_1/abc.md",
-		MediaType: "text/markdown",
-		Size:      42,
-		Caption:   "Auth spec",
-		CreatedAt: time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC),
+		ID:         core.AttachmentID(3),
+		ProjectID:  core.ProjectID(1),
+		TaskID:     ptrTaskID(7),
+		TaskNumber: &taskNumber,
+		Filename:   "spec.md",
+		Path:       "/tmp/dyad/attachments/proj_1/abc.md",
+		MediaType:  "text/markdown",
+		Size:       42,
+		Caption:    "Auth spec",
+		CreatedAt:  time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC),
 	}
 }
 

@@ -25,17 +25,41 @@ var _ release.Repository = (*ReleaseRepository)(nil)
 
 // Create inserts a planned release milestone.
 func (r *ReleaseRepository) Create(ctx context.Context, item release.Release) (release.Release, error) {
-	row := releaseRowFromRelease(item)
-	if err := gorm.G[releaseRow](r.db).Create(ctx, &row); err != nil {
+	var createdID core.ReleaseID
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		row := releaseRowFromRelease(item)
+		number, err := nextProjectNumber(ctx, tx, "releases", int64(item.ProjectID))
+		if err != nil {
+			return err
+		}
+		row.Number = number
+		if err := gorm.G[releaseRow](tx).Create(ctx, &row); err != nil {
+			return err
+		}
+		createdID = core.ReleaseID(row.ID)
+		return nil
+	})
+	if err != nil {
 		return release.Release{}, translateError(err)
 	}
-	return r.Get(ctx, core.ReleaseID(row.ID))
+	return r.Get(ctx, createdID)
 }
 
 // Get returns a release by ID.
 func (r *ReleaseRepository) Get(ctx context.Context, id core.ReleaseID) (release.Release, error) {
 	row, err := gorm.G[releaseRow](r.db).
 		Where("id = ?", int64(id)).
+		First(ctx)
+	if err != nil {
+		return release.Release{}, translateError(err)
+	}
+	return releaseFromRow(row), nil
+}
+
+// GetByNumber returns a project's release by its project-local number.
+func (r *ReleaseRepository) GetByNumber(ctx context.Context, projectID core.ProjectID, number core.ReleaseNumber) (release.Release, error) {
+	row, err := gorm.G[releaseRow](r.db).
+		Where("project_id = ? AND number = ?", int64(projectID), int64(number)).
 		First(ctx)
 	if err != nil {
 		return release.Release{}, translateError(err)
@@ -101,6 +125,7 @@ func releaseRowFromRelease(item release.Release) releaseRow {
 	return releaseRow{
 		ID:           int64(item.ID),
 		ProjectID:    int64(item.ProjectID),
+		Number:       int64(item.Number),
 		Name:         item.Name,
 		VersionTag:   item.VersionTag,
 		GitCommit:    item.GitCommit,
@@ -118,6 +143,7 @@ func releaseFromRow(row releaseRow) release.Release {
 	return release.Release{
 		ID:           core.ReleaseID(row.ID),
 		ProjectID:    core.ProjectID(row.ProjectID),
+		Number:       core.ReleaseNumber(row.Number),
 		Name:         row.Name,
 		VersionTag:   row.VersionTag,
 		GitCommit:    row.GitCommit,

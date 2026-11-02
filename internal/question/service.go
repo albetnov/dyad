@@ -160,6 +160,21 @@ func (s *Service) Get(ctx context.Context, id core.QuestionID) (Question, error)
 	return found, nil
 }
 
+// GetByNumber resolves a project-local question number.
+func (s *Service) GetByNumber(ctx context.Context, projectID core.ProjectID, number core.QuestionNumber) (Question, error) {
+	if !projectID.Valid() {
+		return Question{}, fmt.Errorf("%w: project id is required", core.ErrInvalidInput)
+	}
+	if !number.Valid() {
+		return Question{}, fmt.Errorf("%w: question number is required", core.ErrInvalidInput)
+	}
+	found, err := s.repo.GetByNumber(ctx, projectID, number)
+	if err != nil {
+		return Question{}, fmt.Errorf("get question %s: %w", number, err)
+	}
+	return found, nil
+}
+
 // List returns questions for a project, optionally filtered by status.
 func (s *Service) List(ctx context.Context, input ListInput) ([]Question, error) {
 	if !input.ProjectID.Valid() {
@@ -204,10 +219,10 @@ func (s *Service) Resolve(ctx context.Context, input ResolveInput) (Resolution, 
 		return Resolution{}, fmt.Errorf("load question: %w", err)
 	}
 	if current.Status != StatusOpen {
-		return Resolution{}, fmt.Errorf("%w: question %s is %s", core.ErrInvalidTransition, current.ID, current.Status)
+		return Resolution{}, fmt.Errorf("%w: question %s is %s", core.ErrInvalidTransition, current.Number, current.Status)
 	}
 	if current.ResolutionDecisionID != nil {
-		return Resolution{}, fmt.Errorf("%w: question %s already has a resolution", core.ErrConflict, current.ID)
+		return Resolution{}, fmt.Errorf("%w: question %s already has a resolution", core.ErrConflict, current.Number)
 	}
 	if s.decisions == nil {
 		return Resolution{}, fmt.Errorf("decision promoter is not configured")
@@ -284,9 +299,11 @@ func (s *Service) CriticalOpenForRelease(ctx context.Context, projectID core.Pro
 	blockers := make([]release.Blocker, 0, len(questions))
 	for _, q := range questions {
 		blockers = append(blockers, release.Blocker{
-			QuestionID: q.ID,
-			TaskID:     cloneTaskID(q.TaskID),
-			Question:   q.Question,
+			QuestionID:     q.ID,
+			TaskID:         cloneTaskID(q.TaskID),
+			Question:       q.Question,
+			QuestionNumber: q.Number,
+			TaskNumber:     cloneTaskNumber(q.TaskNumber),
 		})
 	}
 	return blockers, nil
@@ -301,6 +318,14 @@ func cloneReleaseID(value *core.ReleaseID) *core.ReleaseID {
 }
 
 func cloneTaskID(value *core.TaskID) *core.TaskID {
+	if value == nil {
+		return nil
+	}
+	cloned := *value
+	return &cloned
+}
+
+func cloneTaskNumber(value *core.TaskNumber) *core.TaskNumber {
 	if value == nil {
 		return nil
 	}

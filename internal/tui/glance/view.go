@@ -450,7 +450,7 @@ func (m Model) row(kind Kind, index, width int, base lipgloss.Style) string {
 	case KindQuestions:
 		item := m.rankedQuestions[index]
 		return rowWithChip(width, base, render.PriorityChip(m.styles, item.Priority),
-			render.Span{Text: paddedID(item.ID.String(), m.idWidth(kind)), Style: m.styles.Muted},
+			render.Span{Text: paddedID(item.Number.String(), m.idWidth(kind)), Style: m.styles.Muted},
 			render.Span{Text: "  " + item.Question},
 		)
 	case KindReleases:
@@ -461,14 +461,14 @@ func (m Model) row(kind Kind, index, width int, base lipgloss.Style) string {
 		}
 		title := strings.TrimSpace(item.Release.VersionTag + "  " + item.Release.Name)
 		return rowWithChip(width, base, chip,
-			render.Span{Text: paddedID(item.Release.ID.String(), m.idWidth(kind)), Style: m.styles.Muted},
+			render.Span{Text: paddedID(item.Release.Number.String(), m.idWidth(kind)), Style: m.styles.Muted},
 			render.Span{Text: "  " + title},
 		)
 	case KindFiles:
 		item := m.rankedAttachments[index]
 		owner := "PROJ"
-		if item.TaskID != nil {
-			owner = item.TaskID.String()
+		if item.TaskNumber != nil {
+			owner = item.TaskNumber.String()
 		}
 		right := owner + "  " + ageLabel(m.now().Sub(item.CreatedAt))
 		return rowWithRight(width, base, right, m.styles.TileMuted,
@@ -478,7 +478,7 @@ func (m Model) row(kind Kind, index, width int, base lipgloss.Style) string {
 	default:
 		item := m.rankedTasks[index]
 		return rowWithChip(width, base, render.StatusChip(m.styles, item.Status),
-			render.Span{Text: paddedID(item.ID.String(), m.idWidth(kind)), Style: m.styles.Muted},
+			render.Span{Text: paddedID(item.Number.String(), m.idWidth(kind)), Style: m.styles.Muted},
 			render.Span{Text: "  " + item.Title},
 		)
 	}
@@ -489,11 +489,11 @@ func (m Model) idWidth(kind Kind) int {
 	switch kind {
 	case KindQuestions:
 		for _, item := range m.rankedQuestions {
-			width = max(width, lipgloss.Width(item.ID.String()))
+			width = max(width, lipgloss.Width(item.Number.String()))
 		}
 	case KindReleases:
 		for _, item := range m.rankedReleases {
-			width = max(width, lipgloss.Width(item.Release.ID.String()))
+			width = max(width, lipgloss.Width(item.Release.Number.String()))
 		}
 	case KindFiles:
 		for _, item := range m.rankedAttachments {
@@ -501,7 +501,7 @@ func (m Model) idWidth(kind Kind) int {
 		}
 	default:
 		for _, item := range m.rankedTasks {
-			width = max(width, lipgloss.Width(item.ID.String()))
+			width = max(width, lipgloss.Width(item.Number.String()))
 		}
 	}
 	return width

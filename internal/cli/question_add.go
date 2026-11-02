@@ -22,7 +22,7 @@ func newQuestionAddCommand(deps Deps) *cobra.Command {
 		Short: "Create an open question",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			taskID, err := parseParentID(taskValue)
+			taskID, err := parseParentID(deps, cmd.Context(), taskValue)
 			if err != nil {
 				return err
 			}
@@ -30,7 +30,7 @@ func newQuestionAddCommand(deps Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			releaseID, err := parseOptionalReleaseID(releaseValue)
+			releaseID, err := parseOptionalReleaseID(deps, cmd.Context(), releaseValue)
 			if err != nil {
 				return err
 			}

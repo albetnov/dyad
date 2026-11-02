@@ -23,7 +23,7 @@ func newReleaseCutCommand(deps Deps) *cobra.Command {
 			"and records that the cut was forced.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			releaseID, err := parseReleaseIDArg(args[0])
+			releaseID, err := parseReleaseIDArg(deps, cmd.Context(), args[0])
 			if err != nil {
 				return err
 			}

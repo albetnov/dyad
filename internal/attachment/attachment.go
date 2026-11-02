@@ -35,6 +35,9 @@ type Attachment struct {
 	// SupersededByID is the newer revision of this file, or nil when this is
 	// the current revision.
 	SupersededByID *core.AttachmentID
+	// TaskNumber is the owning task's project-local number, resolved on read
+	// for display.
+	TaskNumber *core.TaskNumber
 	// StorageKind is StorageFull for a complete file and StorageDelta for a
 	// patch over DeltaBaseID.
 	StorageKind StorageKind

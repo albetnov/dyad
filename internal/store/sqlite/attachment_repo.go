@@ -84,7 +84,11 @@ func (r *AttachmentRepository) Get(ctx context.Context, id core.AttachmentID) (a
 	if err != nil {
 		return attachment.Attachment{}, translateError(err)
 	}
-	return attachmentFromRow(row), nil
+	found := []attachment.Attachment{attachmentFromRow(row)}
+	if err := attachAttachmentTaskNumbers(ctx, r.db, found); err != nil {
+		return attachment.Attachment{}, err
+	}
+	return found[0], nil
 }
 
 // List returns attachments for a project, optionally limited to one task and
@@ -106,6 +110,9 @@ func (r *AttachmentRepository) List(ctx context.Context, input attachment.ListIn
 	attachments := make([]attachment.Attachment, 0, len(rows))
 	for _, row := range rows {
 		attachments = append(attachments, attachmentFromRow(row))
+	}
+	if err := attachAttachmentTaskNumbers(ctx, r.db, attachments); err != nil {
+		return nil, err
 	}
 	return attachments, nil
 }

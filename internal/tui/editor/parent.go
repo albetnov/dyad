@@ -56,7 +56,7 @@ func (m *Model) FilteredParents() []task.Task {
 	}
 	filtered := make([]task.Task, 0, len(all))
 	for _, t := range all {
-		if strings.Contains(strings.ToLower(t.ID.String()), query) ||
+		if strings.Contains(strings.ToLower(t.Number.String()), query) ||
 			strings.Contains(strings.ToLower(t.Title), query) {
 			filtered = append(filtered, t)
 		}
@@ -319,7 +319,7 @@ func (m *Model) parentEntries(win pickerLayout) []string {
 		}
 		lines = append(lines, render.Spans(win.width, base,
 			render.Span{Text: win.indent + mark + " ", Style: m.styles.Muted},
-			render.Span{Text: t.ID.String() + strings.Repeat(" ", max(0, idWidth-lipgloss.Width(t.ID.String()))) + "  ", Style: m.styles.Muted},
+			render.Span{Text: t.Number.String() + strings.Repeat(" ", max(0, idWidth-lipgloss.Width(t.Number.String()))) + "  ", Style: m.styles.Muted},
 			render.Span{Text: t.Title},
 		))
 	}

@@ -525,7 +525,7 @@ func TestColorFrameUsesCommittedPalette(t *testing.T) {
 
 func TestRailKeepsYoungClaimsVisible(t *testing.T) {
 	tasks := []task.Task{{
-		ID: 1, ProjectID: 1, Title: "Fresh claim", Status: task.StatusInProgress,
+		ID: 1, ProjectID: 1, Number: 1, Title: "Fresh claim", Status: task.StatusInProgress,
 		ClaimedAt: &baseTime, CreatedAt: baseTime, UpdatedAt: baseTime,
 	}}
 	loader := &fakeLoader{project: fixtureProject(), tasks: tasks}

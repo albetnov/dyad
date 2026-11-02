@@ -20,6 +20,7 @@ type CutUpdate struct {
 type Repository interface {
 	Create(ctx context.Context, release Release) (Release, error)
 	Get(ctx context.Context, id core.ReleaseID) (Release, error)
+	GetByNumber(ctx context.Context, projectID core.ProjectID, number core.ReleaseNumber) (Release, error)
 	List(ctx context.Context, projectID core.ProjectID, status *Status) ([]Release, error)
 
 	// Cut atomically applies a planned-to-cut transition from the expected

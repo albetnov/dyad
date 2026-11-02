@@ -38,10 +38,17 @@ func newQuestionCommand(deps Deps) *cobra.Command {
 	return cmd
 }
 
-func parseQuestionIDArg(value string) (core.QuestionID, error) {
-	id, err := core.ParseQuestionID(value)
+func parseQuestionIDArg(deps Deps, ctx context.Context, value string) (core.QuestionID, error) {
+	number, err := core.ParseQuestionNumber(value)
 	if err != nil {
-		return 0, fmt.Errorf("invalid question id: %w", err)
+		return 0, fmt.Errorf("invalid question number: %w", err)
+	}
+	if deps.Resolve.Question == nil {
+		return 0, fmt.Errorf("question resolution is not configured")
+	}
+	id, err := deps.Resolve.Question(ctx, number)
+	if err != nil {
+		return 0, fmt.Errorf("resolve question %s: %w", number, err)
 	}
 	return id, nil
 }

@@ -399,7 +399,7 @@ func DerefString(value *string) string {
 func DecisionIDWidth(decisions []decision.Decision) int {
 	width := 0
 	for _, d := range decisions {
-		width = max(width, lipgloss.Width(d.ID.String()))
+		width = max(width, lipgloss.Width(d.Number.String()))
 	}
 	return width
 }
@@ -408,7 +408,7 @@ func DecisionIDWidth(decisions []decision.Decision) int {
 func QuestionIDWidth(questions []question.Question) int {
 	width := 0
 	for _, q := range questions {
-		width = max(width, lipgloss.Width(q.ID.String()))
+		width = max(width, lipgloss.Width(q.Number.String()))
 	}
 	return width
 }

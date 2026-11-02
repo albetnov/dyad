@@ -10,6 +10,7 @@ import (
 type Question struct {
 	ID         core.QuestionID
 	ProjectID  core.ProjectID
+	Number     core.QuestionNumber
 	TaskID     *core.TaskID
 	ReleaseID  *core.ReleaseID
 	PathScopes []string
@@ -22,4 +23,10 @@ type Question struct {
 	ResolvedAt           *time.Time
 	CreatedAt            time.Time
 	UpdatedAt            time.Time
+
+	// TaskNumber, ReleaseNumber, and ResolutionDecisionNumber are display
+	// values resolved by the repository.
+	TaskNumber               *core.TaskNumber
+	ReleaseNumber            *core.ReleaseNumber
+	ResolutionDecisionNumber *core.DecisionNumber
 }

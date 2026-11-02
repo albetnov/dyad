@@ -28,6 +28,15 @@ func (r *fakeRepository) Create(_ context.Context, item Release) (Release, error
 	return item, nil
 }
 
+func (r *fakeRepository) GetByNumber(_ context.Context, projectID core.ProjectID, number core.ReleaseNumber) (Release, error) {
+	for _, item := range r.releases {
+		if item.ProjectID == projectID && item.Number == number {
+			return item, nil
+		}
+	}
+	return Release{}, core.ErrNotFound
+}
+
 func (r *fakeRepository) Get(_ context.Context, id core.ReleaseID) (Release, error) {
 	found, ok := r.releases[id]
 	if !ok {

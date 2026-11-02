@@ -121,6 +121,12 @@ func (a *App) Run(ctx context.Context, args []string) error {
 			Export: a.exportProject,
 			Import: a.importProject,
 		},
+		Resolve: cli.ResolveDeps{
+			Task:     a.resolveTaskNumber,
+			Decision: a.resolveDecisionNumber,
+			Question: a.resolveQuestionNumber,
+			Release:  a.resolveReleaseNumber,
+		},
 		MCP:       a.runMCP,
 		TUI:       a.runTUI,
 		Setup:     a.runSetup,
@@ -1059,6 +1065,78 @@ func (a *App) openTaskRuntime(ctx context.Context) (*taskRuntime, error) {
 		project: currentProject,
 		service: a.taskService(db),
 	}, nil
+}
+
+func (a *App) resolveTaskNumber(ctx context.Context, number core.TaskNumber) (core.TaskID, error) {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer db.Close()
+
+	current, err := a.resolveProject(ctx, db)
+	if err != nil {
+		return 0, err
+	}
+	found, err := a.taskService(db).GetByNumber(ctx, current.ID, number)
+	if err != nil {
+		return 0, err
+	}
+	return found.ID, nil
+}
+
+func (a *App) resolveDecisionNumber(ctx context.Context, number core.DecisionNumber) (core.DecisionID, error) {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer db.Close()
+
+	current, err := a.resolveProject(ctx, db)
+	if err != nil {
+		return 0, err
+	}
+	found, err := a.decisionService(db).GetByNumber(ctx, current.ID, number)
+	if err != nil {
+		return 0, err
+	}
+	return found.ID, nil
+}
+
+func (a *App) resolveQuestionNumber(ctx context.Context, number core.QuestionNumber) (core.QuestionID, error) {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer db.Close()
+
+	current, err := a.resolveProject(ctx, db)
+	if err != nil {
+		return 0, err
+	}
+	found, err := a.questionService(db).GetByNumber(ctx, current.ID, number)
+	if err != nil {
+		return 0, err
+	}
+	return found.ID, nil
+}
+
+func (a *App) resolveReleaseNumber(ctx context.Context, number core.ReleaseNumber) (core.ReleaseID, error) {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer db.Close()
+
+	current, err := a.resolveProject(ctx, db)
+	if err != nil {
+		return 0, err
+	}
+	found, err := a.releaseService(db).GetByNumber(ctx, current.ID, number)
+	if err != nil {
+		return 0, err
+	}
+	return found.ID, nil
 }
 
 func (a *App) resolveProject(ctx context.Context, db *sqlite.DB) (project.Project, error) {

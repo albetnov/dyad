@@ -26,6 +26,7 @@ func sampleTask() task.Task {
 	return task.Task{
 		ID:               core.TaskID(1),
 		ProjectID:        core.ProjectID(1),
+		Number:           core.TaskNumber(1),
 		Title:            "Implement ledger",
 		Description:      "Details",
 		Status:           task.StatusInProgress,
@@ -405,9 +406,11 @@ func TestTaskEditClearStructuredContext(t *testing.T) {
 func TestTaskBundleCommand(t *testing.T) {
 	parent := sampleTask()
 	parent.ID = core.TaskID(2)
+	parent.Number = core.TaskNumber(2)
 	parent.Title = "Parent task"
 	child := sampleTask()
 	child.ID = core.TaskID(3)
+	child.Number = core.TaskNumber(3)
 	child.Title = "Child task"
 
 	var gotID core.TaskID
@@ -422,18 +425,21 @@ func TestTaskBundleCommand(t *testing.T) {
 					Decisions: []decision.Decision{{
 						ID:         core.DecisionID(1),
 						ProjectID:  core.ProjectID(1),
+						Number:     core.DecisionNumber(1),
 						Title:      "Use WAL",
 						Decision:   "Enable WAL through the DSN.",
 						PathScopes: []string{"src/**"},
 						Status:     decision.StatusAccepted,
 					}},
 					Questions: []question.Question{{
-						ID:        core.QuestionID(1),
-						ProjectID: core.ProjectID(1),
-						TaskID:    new(core.TaskID(1)),
-						Question:  "Should claims expire?",
-						Priority:  question.PriorityHigh,
-						Status:    question.StatusOpen,
+						ID:         core.QuestionID(1),
+						ProjectID:  core.ProjectID(1),
+						Number:     core.QuestionNumber(1),
+						TaskID:     new(core.TaskID(1)),
+						TaskNumber: new(core.TaskNumber(1)),
+						Question:   "Should claims expire?",
+						Priority:   question.PriorityHigh,
+						Status:     question.StatusOpen,
 					}},
 				}, nil
 			},

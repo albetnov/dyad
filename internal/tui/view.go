@@ -145,7 +145,7 @@ func (m Model) inspectorCard() (render.CardSpec, []string) {
 	default:
 		selected, ok := m.tree.Selected()
 		if ok {
-			spec.Title = selected.ID.String() + "  " + selected.Title
+			spec.Title = selected.Number.String() + "  " + selected.Title
 		} else {
 			spec.Title = "RECORD"
 		}

@@ -7,6 +7,7 @@ import "time"
 type decisionRow struct {
 	ID             int64  `gorm:"primaryKey;autoIncrement"`
 	ProjectID      int64  `gorm:"not null;index:idx_decisions_project_status,priority:1"`
+	Number         int64  `gorm:"not null;default:0"`
 	Title          string `gorm:"not null"`
 	Context        string `gorm:"not null;default:''"`
 	OptionsJSON    string `gorm:"not null;default:'[]'"`

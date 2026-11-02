@@ -25,11 +25,34 @@ func newFakeRepository() *fakeRepository {
 	return &fakeRepository{tasks: make(map[core.TaskID]Task)}
 }
 
+func (r *fakeRepository) decorate(item Task) Task {
+	item.Number = core.TaskNumber(item.ID)
+	if item.ParentID != nil {
+		item.ParentNumber = new(core.TaskNumber(*item.ParentID))
+	}
+	if item.ReleaseID != nil {
+		item.ReleaseNumber = new(core.ReleaseNumber(*item.ReleaseID))
+	}
+	if item.PartialReasonDecisionID != nil {
+		item.PartialReasonDecisionNumber = new(core.DecisionNumber(*item.PartialReasonDecisionID))
+	}
+	return item
+}
+
 func (r *fakeRepository) Create(_ context.Context, task Task) (Task, error) {
 	r.nextID++
 	task.ID = r.nextID
 	r.tasks[task.ID] = task
-	return task, nil
+	return r.decorate(task), nil
+}
+
+func (r *fakeRepository) GetByNumber(_ context.Context, projectID core.ProjectID, number core.TaskNumber) (Task, error) {
+	for _, item := range r.tasks {
+		if item.ProjectID == projectID && item.Number == number {
+			return r.decorate(item), nil
+		}
+	}
+	return Task{}, core.ErrNotFound
 }
 
 func (r *fakeRepository) Get(_ context.Context, id core.TaskID) (Task, error) {
@@ -37,7 +60,7 @@ func (r *fakeRepository) Get(_ context.Context, id core.TaskID) (Task, error) {
 	if !ok {
 		return Task{}, core.ErrNotFound
 	}
-	return task, nil
+	return r.decorate(task), nil
 }
 
 func (r *fakeRepository) List(_ context.Context, projectID core.ProjectID, status *Status) ([]Task, error) {
@@ -49,7 +72,7 @@ func (r *fakeRepository) List(_ context.Context, projectID core.ProjectID, statu
 		if status != nil && task.Status != *status {
 			continue
 		}
-		tasks = append(tasks, task)
+		tasks = append(tasks, r.decorate(task))
 	}
 	sort.Slice(tasks, func(i, j int) bool { return tasks[i].ID < tasks[j].ID })
 	return tasks, nil
@@ -74,7 +97,7 @@ func (r *fakeRepository) Claim(_ context.Context, id core.TaskID, agent AgentInf
 	task.ClaimedAt = timePtr(at)
 	task.UpdatedAt = at
 	r.tasks[id] = task
-	return task, nil
+	return r.decorate(task), nil
 }
 
 func (r *fakeRepository) Unclaim(_ context.Context, id core.TaskID, at time.Time) (Task, error) {
@@ -93,7 +116,7 @@ func (r *fakeRepository) Unclaim(_ context.Context, id core.TaskID, at time.Time
 	task.ClaimedAt = nil
 	task.UpdatedAt = at
 	r.tasks[id] = task
-	return task, nil
+	return r.decorate(task), nil
 }
 
 func (r *fakeRepository) UpdateStatus(_ context.Context, id core.TaskID, from Status, update StatusUpdate, at time.Time) (Task, error) {
@@ -111,7 +134,7 @@ func (r *fakeRepository) UpdateStatus(_ context.Context, id core.TaskID, from St
 	task.PartialReasonDecisionID = update.PartialReasonDecisionID
 	task.UpdatedAt = at
 	r.tasks[id] = task
-	return task, nil
+	return r.decorate(task), nil
 }
 
 func (r *fakeRepository) UpdateInfo(_ context.Context, id core.TaskID, update InfoUpdate, at time.Time) (Task, error) {
@@ -146,7 +169,7 @@ func (r *fakeRepository) UpdateInfo(_ context.Context, id core.TaskID, update In
 	}
 	task.UpdatedAt = at
 	r.tasks[id] = task
-	return task, nil
+	return r.decorate(task), nil
 }
 
 func (r *fakeRepository) Delete(_ context.Context, id core.TaskID) error {

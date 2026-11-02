@@ -197,7 +197,7 @@ func (m *Model) parentFieldValue() (string, bool) {
 func (m *Model) idWidth() int {
 	width := 0
 	for _, t := range m.tasks {
-		width = max(width, lipgloss.Width(t.ID.String()))
+		width = max(width, lipgloss.Width(t.Number.String()))
 	}
 	return clamp(width, 5, 7)
 }

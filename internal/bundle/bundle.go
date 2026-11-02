@@ -100,7 +100,7 @@ func (b Bundle) Markdown() string {
 		builder.WriteString("_None._\n\n")
 	} else {
 		for _, d := range b.Decisions {
-			fmt.Fprintf(&builder, "### %s — %s\n\n", d.ID, d.Title)
+			fmt.Fprintf(&builder, "### %s — %s\n\n", d.Number, d.Title)
 			if len(d.PathScopes) > 0 {
 				fmt.Fprintf(&builder, "- Path scopes: %s\n", strings.Join(d.PathScopes, ", "))
 			}
@@ -117,14 +117,14 @@ func (b Bundle) Markdown() string {
 		builder.WriteString("_None._\n\n")
 	} else {
 		for _, q := range b.Questions {
-			fmt.Fprintf(&builder, "### %s — %s (%s)\n\n", q.ID, q.Question, q.Priority)
+			fmt.Fprintf(&builder, "### %s — %s (%s)\n\n", q.Number, q.Question, q.Priority)
 			wroteDetail := false
-			if q.TaskID != nil {
-				fmt.Fprintf(&builder, "- Task: %s\n", q.TaskID)
+			if q.TaskNumber != nil {
+				fmt.Fprintf(&builder, "- Task: %s\n", q.TaskNumber)
 				wroteDetail = true
 			}
-			if q.ReleaseID != nil {
-				fmt.Fprintf(&builder, "- Release: %s\n", q.ReleaseID)
+			if q.ReleaseNumber != nil {
+				fmt.Fprintf(&builder, "- Release: %s\n", q.ReleaseNumber)
 				wroteDetail = true
 			}
 			if len(q.PathScopes) > 0 {

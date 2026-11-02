@@ -33,6 +33,9 @@ func Migrate(ctx context.Context, db *gorm.DB) error {
 	); err != nil {
 		return fmt.Errorf("auto migrate: %w", err)
 	}
+	if err := migrateNumbers(ctx, db); err != nil {
+		return err
+	}
 	if err := migrateSearch(ctx, db); err != nil {
 		return err
 	}

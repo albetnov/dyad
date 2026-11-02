@@ -207,7 +207,7 @@ func (m *Model) OpenEdit(t task.Task) {
 func (m *Model) OpenStatus(t task.Task) error {
 	choices := allowedStatuses(t.Status)
 	if len(choices) == 0 {
-		return fmt.Errorf("%s is %s; no further transitions", t.ID, t.Status)
+		return fmt.Errorf("%s is %s; no further transitions", t.Number, t.Status)
 	}
 	m.reset(KindStatus, t.ID, t, []inputField{{label: "SUMMARY"}})
 	m.choices = choices

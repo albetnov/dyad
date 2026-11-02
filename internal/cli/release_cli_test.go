@@ -21,6 +21,7 @@ func testRelease() release.Release {
 	return release.Release{
 		ID:           core.ReleaseID(1),
 		ProjectID:    core.ProjectID(1),
+		Number:       core.ReleaseNumber(1),
 		Name:         "Release one",
 		VersionTag:   "v1.0.0-beta",
 		GitCommit:    "abc123",
@@ -43,6 +44,7 @@ func TestReleaseDeclareCommand(t *testing.T) {
 				return release.Release{
 					ID:         core.ReleaseID(1),
 					ProjectID:  core.ProjectID(1),
+					Number:     core.ReleaseNumber(1),
 					Name:       input.Name,
 					VersionTag: input.VersionTag,
 					Status:     release.StatusPlanned,
@@ -104,7 +106,7 @@ func TestReleaseListAndShowCommands(t *testing.T) {
 					t.Fatalf("Blockers id = %v, want %v", id, item.ID)
 				}
 				return []release.Blocker{
-					{QuestionID: core.QuestionID(4), Question: "Ship?"},
+					{QuestionID: core.QuestionID(4), QuestionNumber: core.QuestionNumber(4), Question: "Ship?"},
 				}, nil
 			},
 		},
@@ -228,7 +230,7 @@ func TestReleaseCutCommandReportsConflict(t *testing.T) {
 			Cut: func(_ context.Context, _ release.CutInput) (release.Release, error) {
 				return release.Release{}, &release.BlockedError{
 					ReleaseID: 1,
-					Blockers:  []release.Blocker{{QuestionID: core.QuestionID(4)}},
+					Blockers:  []release.Blocker{{QuestionID: core.QuestionID(4), QuestionNumber: core.QuestionNumber(4)}},
 				}
 			},
 		},

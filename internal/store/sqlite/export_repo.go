@@ -69,6 +69,9 @@ func (r *ExportRepository) Load(ctx context.Context, projectID core.ProjectID) (
 	if err := attachDecisionPathScopes(ctx, r.db, decisions); err != nil {
 		return export.Dataset{}, translateError(err)
 	}
+	if err := attachDecisionNumbers(ctx, r.db, decisions); err != nil {
+		return export.Dataset{}, err
+	}
 	dataset.Decisions = decisions
 
 	taskRows, err := gorm.G[taskRow](r.db).
@@ -84,6 +87,9 @@ func (r *ExportRepository) Load(ctx context.Context, projectID core.ProjectID) (
 	}
 	if err := attachTaskContext(ctx, r.db, tasks); err != nil {
 		return export.Dataset{}, translateError(err)
+	}
+	if err := attachTaskNumbers(ctx, r.db, tasks); err != nil {
+		return export.Dataset{}, err
 	}
 	dataset.Tasks = tasks
 
@@ -101,6 +107,9 @@ func (r *ExportRepository) Load(ctx context.Context, projectID core.ProjectID) (
 	if err := attachQuestionPathScopes(ctx, r.db, questions); err != nil {
 		return export.Dataset{}, translateError(err)
 	}
+	if err := attachQuestionNumbers(ctx, r.db, questions); err != nil {
+		return export.Dataset{}, err
+	}
 	dataset.Questions = questions
 
 	attachmentRows, err := gorm.G[attachmentRow](r.db).
@@ -113,59 +122,79 @@ func (r *ExportRepository) Load(ctx context.Context, projectID core.ProjectID) (
 	for _, row := range attachmentRows {
 		dataset.Attachments = append(dataset.Attachments, attachmentFromRow(row))
 	}
+	if err := attachAttachmentTaskNumbers(ctx, r.db, dataset.Attachments); err != nil {
+		return export.Dataset{}, err
+	}
 
 	return dataset, nil
 }
 
-// Inventory reports record owners and the highest ID in every family.
-func (r *ExportRepository) Inventory(ctx context.Context) (export.Inventory, error) {
+// Inventory reports record owners, the target project's numbers, and the
+// highest ID in every family.
+func (r *ExportRepository) Inventory(ctx context.Context, target core.ProjectID) (export.Inventory, error) {
 	inventory := export.Inventory{
 		ReleaseOwners:    make(map[core.ReleaseID]core.ProjectID),
 		DecisionOwners:   make(map[core.DecisionID]core.ProjectID),
 		TaskOwners:       make(map[core.TaskID]core.ProjectID),
 		QuestionOwners:   make(map[core.QuestionID]core.ProjectID),
 		AttachmentOwners: make(map[core.AttachmentID]core.ProjectID),
+		ReleaseNumbers:   make(map[core.ReleaseNumber]core.ReleaseID),
+		DecisionNumbers:  make(map[core.DecisionNumber]core.DecisionID),
+		TaskNumbers:      make(map[core.TaskNumber]core.TaskID),
+		QuestionNumbers:  make(map[core.QuestionNumber]core.QuestionID),
 	}
 
-	releaseRows, err := gorm.G[releaseRow](r.db).Select("id", "project_id").Find(ctx)
+	releaseRows, err := gorm.G[releaseRow](r.db).Select("id", "project_id", "number").Find(ctx)
 	if err != nil {
 		return export.Inventory{}, translateError(err)
 	}
 	for _, row := range releaseRows {
 		inventory.ReleaseOwners[core.ReleaseID(row.ID)] = core.ProjectID(row.ProjectID)
+		if core.ProjectID(row.ProjectID) == target {
+			inventory.ReleaseNumbers[core.ReleaseNumber(row.Number)] = core.ReleaseID(row.ID)
+		}
 		if core.ReleaseID(row.ID) > inventory.MaxReleaseID {
 			inventory.MaxReleaseID = core.ReleaseID(row.ID)
 		}
 	}
 
-	decisionRows, err := gorm.G[decisionRow](r.db).Select("id", "project_id").Find(ctx)
+	decisionRows, err := gorm.G[decisionRow](r.db).Select("id", "project_id", "number").Find(ctx)
 	if err != nil {
 		return export.Inventory{}, translateError(err)
 	}
 	for _, row := range decisionRows {
 		inventory.DecisionOwners[core.DecisionID(row.ID)] = core.ProjectID(row.ProjectID)
+		if core.ProjectID(row.ProjectID) == target {
+			inventory.DecisionNumbers[core.DecisionNumber(row.Number)] = core.DecisionID(row.ID)
+		}
 		if core.DecisionID(row.ID) > inventory.MaxDecisionID {
 			inventory.MaxDecisionID = core.DecisionID(row.ID)
 		}
 	}
 
-	taskRows, err := gorm.G[taskRow](r.db).Select("id", "project_id").Find(ctx)
+	taskRows, err := gorm.G[taskRow](r.db).Select("id", "project_id", "number").Find(ctx)
 	if err != nil {
 		return export.Inventory{}, translateError(err)
 	}
 	for _, row := range taskRows {
 		inventory.TaskOwners[core.TaskID(row.ID)] = core.ProjectID(row.ProjectID)
+		if core.ProjectID(row.ProjectID) == target {
+			inventory.TaskNumbers[core.TaskNumber(row.Number)] = core.TaskID(row.ID)
+		}
 		if core.TaskID(row.ID) > inventory.MaxTaskID {
 			inventory.MaxTaskID = core.TaskID(row.ID)
 		}
 	}
 
-	questionRows, err := gorm.G[questionRow](r.db).Select("id", "project_id").Find(ctx)
+	questionRows, err := gorm.G[questionRow](r.db).Select("id", "project_id", "number").Find(ctx)
 	if err != nil {
 		return export.Inventory{}, translateError(err)
 	}
 	for _, row := range questionRows {
 		inventory.QuestionOwners[core.QuestionID(row.ID)] = core.ProjectID(row.ProjectID)
+		if core.ProjectID(row.ProjectID) == target {
+			inventory.QuestionNumbers[core.QuestionNumber(row.Number)] = core.QuestionID(row.ID)
+		}
 		if core.QuestionID(row.ID) > inventory.MaxQuestionID {
 			inventory.MaxQuestionID = core.QuestionID(row.ID)
 		}

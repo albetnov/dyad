@@ -28,6 +28,11 @@ func (r *TaskRepository) Create(ctx context.Context, t task.Task) (task.Task, er
 	var createdID core.TaskID
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		row := taskRowFromTask(t)
+		number, err := nextProjectNumber(ctx, tx, "tasks", int64(t.ProjectID))
+		if err != nil {
+			return err
+		}
+		row.Number = number
 		if err := gorm.G[taskRow](tx).Create(ctx, &row); err != nil {
 			return err
 		}
@@ -56,6 +61,28 @@ func (r *TaskRepository) Get(ctx context.Context, id core.TaskID) (task.Task, er
 	if err := attachTaskContext(ctx, r.db, tasks); err != nil {
 		return task.Task{}, translateError(err)
 	}
+	if err := attachTaskNumbers(ctx, r.db, tasks); err != nil {
+		return task.Task{}, err
+	}
+	return tasks[0], nil
+}
+
+// GetByNumber returns a project's task by its project-local number.
+func (r *TaskRepository) GetByNumber(ctx context.Context, projectID core.ProjectID, number core.TaskNumber) (task.Task, error) {
+	row, err := gorm.G[taskRow](r.db).
+		Where("project_id = ? AND number = ?", int64(projectID), int64(number)).
+		First(ctx)
+	if err != nil {
+		return task.Task{}, translateError(err)
+	}
+
+	tasks := []task.Task{taskFromRow(row)}
+	if err := attachTaskContext(ctx, r.db, tasks); err != nil {
+		return task.Task{}, translateError(err)
+	}
+	if err := attachTaskNumbers(ctx, r.db, tasks); err != nil {
+		return task.Task{}, err
+	}
 	return tasks[0], nil
 }
 
@@ -78,6 +105,9 @@ func (r *TaskRepository) List(ctx context.Context, projectID core.ProjectID, sta
 	}
 	if err := attachTaskContext(ctx, r.db, tasks); err != nil {
 		return nil, translateError(err)
+	}
+	if err := attachTaskNumbers(ctx, r.db, tasks); err != nil {
+		return nil, err
 	}
 	return tasks, nil
 }
@@ -270,6 +300,7 @@ func taskRowFromTask(t task.Task) taskRow {
 	row := taskRow{
 		ID:               int64(t.ID),
 		ProjectID:        int64(t.ProjectID),
+		Number:           int64(t.Number),
 		Title:            t.Title,
 		Description:      t.Description,
 		Status:           string(t.Status),
@@ -297,6 +328,7 @@ func taskFromRow(row taskRow) task.Task {
 	t := task.Task{
 		ID:               core.TaskID(row.ID),
 		ProjectID:        core.ProjectID(row.ProjectID),
+		Number:           core.TaskNumber(row.Number),
 		Title:            row.Title,
 		Description:      row.Description,
 		Status:           task.Status(row.Status),

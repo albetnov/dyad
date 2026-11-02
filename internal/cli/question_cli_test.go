@@ -16,21 +16,26 @@ var questionTestNow = time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
 
 func sampleQuestion() question.Question {
 	taskID := core.TaskID(1)
+	taskNumber := core.TaskNumber(1)
 	decisionID := core.DecisionID(2)
+	decisionNumber := core.DecisionNumber(2)
 	resolvedAt := questionTestNow
 	return question.Question{
-		ID:                   core.QuestionID(1),
-		ProjectID:            core.ProjectID(1),
-		TaskID:               &taskID,
-		PathScopes:           []string{"src/auth/**"},
-		Question:             "Should tokens rotate?",
-		Context:              "Security review",
-		Priority:             question.PriorityHigh,
-		Status:               question.StatusResolved,
-		ResolutionDecisionID: &decisionID,
-		ResolvedAt:           &resolvedAt,
-		CreatedAt:            questionTestNow,
-		UpdatedAt:            questionTestNow,
+		ID:                       core.QuestionID(1),
+		ProjectID:                core.ProjectID(1),
+		Number:                   core.QuestionNumber(1),
+		TaskID:                   &taskID,
+		TaskNumber:               &taskNumber,
+		PathScopes:               []string{"src/auth/**"},
+		Question:                 "Should tokens rotate?",
+		Context:                  "Security review",
+		Priority:                 question.PriorityHigh,
+		Status:                   question.StatusResolved,
+		ResolutionDecisionID:     &decisionID,
+		ResolutionDecisionNumber: &decisionNumber,
+		ResolvedAt:               &resolvedAt,
+		CreatedAt:                questionTestNow,
+		UpdatedAt:                questionTestNow,
 	}
 }
 

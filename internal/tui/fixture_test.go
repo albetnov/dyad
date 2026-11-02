@@ -79,7 +79,7 @@ func (f *fakeLoader) Detail(_ context.Context, id core.TaskID) (bundle.Bundle, e
 	if detail, ok := f.details[id]; ok {
 		return detail, nil
 	}
-	return bundle.Bundle{Task: task.Task{ID: id, ProjectID: 1, Title: "Task " + id.String()}}, nil
+	return bundle.Bundle{Task: task.Task{ID: id, ProjectID: 1, Number: core.TaskNumber(id), Title: "Task " + id.String()}}, nil
 }
 
 func (f *fakeLoader) Decisions(context.Context) ([]decision.Decision, error) {
@@ -195,6 +195,7 @@ func (f *fakeLoader) AddTask(_ context.Context, input task.AddInput) (task.Task,
 	created := task.Task{
 		ID:                 next,
 		ProjectID:          input.ProjectID,
+		Number:             core.TaskNumber(next),
 		ParentID:           input.ParentID,
 		Title:              input.Title,
 		Description:        input.Description,
@@ -360,7 +361,7 @@ func fixtureTasks() []task.Task {
 	release2 := core.ReleaseID(2)
 	release3 := core.ReleaseID(3)
 
-	return []task.Task{
+	tasks := []task.Task{
 		{ID: 1, ProjectID: 1, Title: "Repo contract and module path", Status: task.StatusDone,
 			ReleaseID: &release3, CreatedAt: baseTime, UpdatedAt: baseTime.Add(3 * time.Minute)},
 		{
@@ -388,10 +389,30 @@ func fixtureTasks() []task.Task {
 		{ID: 5, ProjectID: 1, Title: "TUI shell", Status: task.StatusUnassigned,
 			ReleaseID: &release3, CreatedAt: baseTime.Add(5 * time.Minute), UpdatedAt: baseTime.Add(5 * time.Minute)},
 	}
+	return decorateFixtureTasks(tasks)
+}
+
+// decorateFixtureTasks mirrors what the repository does on read: every public
+// number is present and every displayed reference resolves.
+func decorateFixtureTasks(tasks []task.Task) []task.Task {
+	for index := range tasks {
+		item := &tasks[index]
+		item.Number = core.TaskNumber(item.ID)
+		if item.ParentID != nil {
+			item.ParentNumber = new(core.TaskNumber(*item.ParentID))
+		}
+		if item.ReleaseID != nil {
+			item.ReleaseNumber = new(core.ReleaseNumber(*item.ReleaseID))
+		}
+		if item.PartialReasonDecisionID != nil {
+			item.PartialReasonDecisionNumber = new(core.DecisionNumber(*item.PartialReasonDecisionID))
+		}
+	}
+	return tasks
 }
 
 func fixtureDecisions() []decision.Decision {
-	return []decision.Decision{
+	decisions := []decision.Decision{
 		{
 			ID: 1, ProjectID: 1, Title: "Use WAL mode", Status: decision.StatusAccepted,
 			Context:  "Concurrent readers must not block the ledger writer.",
@@ -414,11 +435,15 @@ func fixtureDecisions() []decision.Decision {
 			Decision: "Ship rotation in v1.1.",
 		},
 	}
+	for index := range decisions {
+		decisions[index].Number = core.DecisionNumber(decisions[index].ID)
+	}
+	return decisions
 }
 
 func fixtureReleases() []release.Detail {
 	cutAt := baseTime.Add(6 * time.Minute)
-	return []release.Detail{
+	details := []release.Detail{
 		{Release: release.Release{
 			ID: 1, ProjectID: 1, Name: "OAuth beta", VersionTag: "v1.0.0-beta",
 			GitCommit: "4f2a9c1", GitTag: "v1.0.0-beta", GitRemoteURL: "git@example.com:maneku/app.git",
@@ -441,10 +466,17 @@ func fixtureReleases() []release.Detail {
 			CreatedAt: baseTime, UpdatedAt: cutAt,
 		}},
 	}
+	for index := range details {
+		details[index].Release.Number = core.ReleaseNumber(details[index].Release.ID)
+		for blockerIndex := range details[index].Blockers {
+			details[index].Blockers[blockerIndex].QuestionNumber = core.QuestionNumber(details[index].Blockers[blockerIndex].QuestionID)
+		}
+	}
+	return details
 }
 
 func fixtureQuestions() []question.Question {
-	return []question.Question{
+	questions := []question.Question{
 		{
 			ID: 1, ProjectID: 1, Question: "Should claims expire?", Priority: question.PriorityHigh,
 			Status:  question.StatusOpen,
@@ -456,10 +488,17 @@ func fixtureQuestions() []question.Question {
 			Context: "Security review needs an answer.",
 		},
 	}
+	for index := range questions {
+		questions[index].Number = core.QuestionNumber(questions[index].ID)
+		if questions[index].TaskID != nil {
+			questions[index].TaskNumber = new(core.TaskNumber(*questions[index].TaskID))
+		}
+	}
+	return questions
 }
 
 func fixtureAttachments() []attachment.Attachment {
-	return []attachment.Attachment{
+	attachments := []attachment.Attachment{
 		{
 			ID:        1,
 			ProjectID: 1,
@@ -483,6 +522,12 @@ func fixtureAttachments() []attachment.Attachment {
 			CreatedAt: baseTime,
 		},
 	}
+	for index := range attachments {
+		if attachments[index].TaskID != nil {
+			attachments[index].TaskNumber = new(core.TaskNumber(*attachments[index].TaskID))
+		}
+	}
+	return attachments
 }
 
 func fixtureSearchResults() []search.Result {

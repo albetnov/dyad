@@ -22,11 +22,11 @@ func newTaskAddCommand(deps Deps) *cobra.Command {
 		Short:   "Create one or more tasks in the current project",
 		Args:    cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			parentID, err := parseParentID(parentValue)
+			parentID, err := parseParentID(deps, cmd.Context(), parentValue)
 			if err != nil {
 				return err
 			}
-			releaseID, err := parseOptionalReleaseID(releaseValue)
+			releaseID, err := parseOptionalReleaseID(deps, cmd.Context(), releaseValue)
 			if err != nil {
 				return err
 			}

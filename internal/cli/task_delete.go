@@ -13,20 +13,20 @@ func newTaskDeleteCommand(deps Deps) *cobra.Command {
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 1 {
-				taskID, err := parseTaskIDArg(args[0])
+				taskID, number, err := parseTaskRef(deps, cmd.Context(), args[0])
 				if err != nil {
 					return err
 				}
 				if err := deps.Tasks.Delete(cmd.Context(), taskID); err != nil {
 					return err
 				}
-				return writeDeletedTask(cmd.OutOrStdout(), taskID, asJSON)
+				return writeDeletedTask(cmd.OutOrStdout(), number, asJSON)
 			}
 
 			results := make([]bulkTaskOutcome, len(args))
 			for index, value := range args {
-				taskID, err := parseTaskIDArg(value)
-				outcome := bulkTaskOutcome{Index: index, ID: taskID}
+				taskID, number, err := parseTaskRef(deps, cmd.Context(), value)
+				outcome := bulkTaskOutcome{Index: index, ID: number}
 				if err == nil {
 					err = deps.Tasks.Delete(cmd.Context(), taskID)
 					outcome.Deleted = err == nil

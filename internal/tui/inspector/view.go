@@ -69,7 +69,7 @@ func (m *Model) document() []string {
 	lines = append(lines, render.MastheadRow(m.styles, "WINDOW", m.windowLine(selected)))
 
 	if parent := m.detail.Parent; parent != nil {
-		lines = append(lines, render.MastheadRow(m.styles, "PARENT", parent.ID.String()+"  "+parent.Title))
+		lines = append(lines, render.MastheadRow(m.styles, "PARENT", parent.Number.String()+"  "+parent.Title))
 	}
 	if selected.ReleaseID != nil {
 		lines = append(lines, render.MastheadRow(m.styles, "RELEASE", selected.ReleaseID.String()))
@@ -104,7 +104,7 @@ func (m *Model) document() []string {
 		idWidth := render.DecisionIDWidth(decisions)
 		lines = append(lines, render.SectionLabel(m.styles, "DECISIONS"))
 		for _, d := range decisions {
-			lines = append(lines, fmt.Sprintf("  %-*s  %s", idWidth, d.ID.String(), d.Title))
+			lines = append(lines, fmt.Sprintf("  %-*s  %s", idWidth, d.Number.String(), d.Title))
 		}
 		lines = append(lines, "")
 	}
@@ -126,7 +126,7 @@ func (m *Model) document() []string {
 			if q.Priority == question.PriorityHigh || q.Priority == question.PriorityCritical {
 				priority = m.styles.Held.Render(q.Priority.String())
 			}
-			lines = append(lines, fmt.Sprintf("  %-*s  %s  %s", idWidth, q.ID.String(), q.Question, priority))
+			lines = append(lines, fmt.Sprintf("  %-*s  %s  %s", idWidth, q.Number.String(), q.Question, priority))
 		}
 		lines = append(lines, "")
 	}

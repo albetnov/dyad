@@ -28,7 +28,7 @@ func newDecisionTransitionCommand(deps Deps, use, short string, transition decis
 		Short: short,
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			decisionID, err := parseDecisionIDArg(args[0])
+			decisionID, err := parseDecisionIDArg(deps, cmd.Context(), args[0])
 			if err != nil {
 				return err
 			}

@@ -28,6 +28,15 @@ func (r *fakeRepository) Create(_ context.Context, d Decision) (Decision, error)
 	return d, nil
 }
 
+func (r *fakeRepository) GetByNumber(_ context.Context, projectID core.ProjectID, number core.DecisionNumber) (Decision, error) {
+	for _, item := range r.decisions {
+		if item.ProjectID == projectID && item.Number == number {
+			return item, nil
+		}
+	}
+	return Decision{}, core.ErrNotFound
+}
+
 func (r *fakeRepository) Get(_ context.Context, id core.DecisionID) (Decision, error) {
 	d, ok := r.decisions[id]
 	if !ok {

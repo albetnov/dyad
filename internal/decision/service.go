@@ -109,6 +109,21 @@ func (s *Service) Get(ctx context.Context, id core.DecisionID) (Decision, error)
 	return found, nil
 }
 
+// GetByNumber resolves a project-local decision number.
+func (s *Service) GetByNumber(ctx context.Context, projectID core.ProjectID, number core.DecisionNumber) (Decision, error) {
+	if !projectID.Valid() {
+		return Decision{}, fmt.Errorf("%w: project id is required", core.ErrInvalidInput)
+	}
+	if !number.Valid() {
+		return Decision{}, fmt.Errorf("%w: decision number is required", core.ErrInvalidInput)
+	}
+	found, err := s.repo.GetByNumber(ctx, projectID, number)
+	if err != nil {
+		return Decision{}, fmt.Errorf("get decision %s: %w", number, err)
+	}
+	return found, nil
+}
+
 // List returns decisions for a project, optionally filtered by status.
 func (s *Service) List(ctx context.Context, input ListInput) ([]Decision, error) {
 	if !input.ProjectID.Valid() {

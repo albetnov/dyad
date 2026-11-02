@@ -43,6 +43,7 @@ type StatusUpdate struct {
 type Repository interface {
 	Create(ctx context.Context, task Task) (Task, error)
 	Get(ctx context.Context, id core.TaskID) (Task, error)
+	GetByNumber(ctx context.Context, projectID core.ProjectID, number core.TaskNumber) (Task, error)
 	List(ctx context.Context, projectID core.ProjectID, status *Status) ([]Task, error)
 
 	// Claim records self-reported ownership metadata. It may move an

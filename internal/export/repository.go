@@ -23,13 +23,19 @@ type Dataset struct {
 }
 
 // Inventory reports which project owns each existing record ID and the
-// highest ID in every record family.
+// highest ID in every record family. The Number maps hold the target project's
+// existing per-project numbers and the keys they belong to.
 type Inventory struct {
 	ReleaseOwners    map[core.ReleaseID]core.ProjectID
 	DecisionOwners   map[core.DecisionID]core.ProjectID
 	TaskOwners       map[core.TaskID]core.ProjectID
 	QuestionOwners   map[core.QuestionID]core.ProjectID
 	AttachmentOwners map[core.AttachmentID]core.ProjectID
+
+	ReleaseNumbers  map[core.ReleaseNumber]core.ReleaseID
+	DecisionNumbers map[core.DecisionNumber]core.DecisionID
+	TaskNumbers     map[core.TaskNumber]core.TaskID
+	QuestionNumbers map[core.QuestionNumber]core.QuestionID
 
 	MaxReleaseID    core.ReleaseID
 	MaxDecisionID   core.DecisionID
@@ -88,9 +94,9 @@ type Repository interface {
 	// Load returns one project and all of its records ordered by ID.
 	Load(ctx context.Context, projectID core.ProjectID) (Dataset, error)
 
-	// Inventory reports the owner project and maximum ID of every stored
-	// record.
-	Inventory(ctx context.Context) (Inventory, error)
+	// Inventory reports record owners, the target project's existing numbers,
+	// and the maximum ID of every stored record.
+	Inventory(ctx context.Context, target core.ProjectID) (Inventory, error)
 
 	// Apply writes an import plan in a single transaction.
 	Apply(ctx context.Context, plan Plan) error

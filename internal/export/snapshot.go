@@ -26,10 +26,10 @@ func snapshotFromDataset(dataset Dataset, exportedAt time.Time) Snapshot {
 	}
 
 	releases := append([]release.Release(nil), dataset.Releases...)
-	sort.Slice(releases, func(i, j int) bool { return releases[i].ID < releases[j].ID })
+	sort.Slice(releases, func(i, j int) bool { return releases[i].Number < releases[j].Number })
 	for _, item := range releases {
 		snapshot.Releases = append(snapshot.Releases, ReleaseSnapshot{
-			ID:           item.ID.String(),
+			ID:           item.Number.String(),
 			Name:         item.Name,
 			VersionTag:   item.VersionTag,
 			GitCommit:    item.GitCommit,
@@ -44,10 +44,10 @@ func snapshotFromDataset(dataset Dataset, exportedAt time.Time) Snapshot {
 	}
 
 	decisions := append([]decision.Decision(nil), dataset.Decisions...)
-	sort.Slice(decisions, func(i, j int) bool { return decisions[i].ID < decisions[j].ID })
+	sort.Slice(decisions, func(i, j int) bool { return decisions[i].Number < decisions[j].Number })
 	for _, item := range decisions {
 		snapshot.Decisions = append(snapshot.Decisions, DecisionSnapshot{
-			ID:                item.ID.String(),
+			ID:                item.Number.String(),
 			Title:             item.Title,
 			Context:           item.Context,
 			OptionsConsidered: append([]string(nil), item.OptionsConsidered...),
@@ -55,8 +55,8 @@ func snapshotFromDataset(dataset Dataset, exportedAt time.Time) Snapshot {
 			Consequences:      item.Consequences,
 			PathScopes:        append([]string(nil), item.PathScopes...),
 			Status:            item.Status.String(),
-			SupersedesID:      decisionIDString(item.SupersedesID),
-			SupersededByID:    decisionIDString(item.SupersededByID),
+			SupersedesID:      decisionNumberString(item.SupersedesNumber),
+			SupersededByID:    decisionNumberString(item.SupersededByNumber),
 			DecidedAt:         cloneTime(item.DecidedAt),
 			SupersededAt:      cloneTime(item.SupersededAt),
 			CreatedAt:         item.CreatedAt.UTC(),
@@ -75,16 +75,16 @@ func snapshotFromDataset(dataset Dataset, exportedAt time.Time) Snapshot {
 			})
 		}
 		snapshot.Tasks = append(snapshot.Tasks, TaskSnapshot{
-			ID:                      item.ID.String(),
-			ParentID:                taskIDString(item.ParentID),
+			ID:                      item.Number.String(),
+			ParentID:                taskNumberString(item.ParentNumber),
 			Title:                   item.Title,
 			Description:             item.Description,
 			PathScopes:              append([]string(nil), item.PathScopes...),
 			AcceptanceCriteria:      criteria,
-			ReleaseID:               releaseIDString(item.ReleaseID),
+			ReleaseID:               releaseNumberString(item.ReleaseNumber),
 			Status:                  item.Status.String(),
 			CompletionRatio:         cloneFloat(item.CompletionRatio),
-			PartialReasonDecisionID: decisionIDString(item.PartialReasonDecisionID),
+			PartialReasonDecisionID: decisionNumberString(item.PartialReasonDecisionNumber),
 			ClaimedBy:               cloneString(item.ClaimedBy),
 			ClaimedByHarness:        cloneString(item.ClaimedByHarness),
 			ClaimedByModel:          cloneString(item.ClaimedByModel),
@@ -97,18 +97,18 @@ func snapshotFromDataset(dataset Dataset, exportedAt time.Time) Snapshot {
 	}
 
 	questions := append([]question.Question(nil), dataset.Questions...)
-	sort.Slice(questions, func(i, j int) bool { return questions[i].ID < questions[j].ID })
+	sort.Slice(questions, func(i, j int) bool { return questions[i].Number < questions[j].Number })
 	for _, item := range questions {
 		snapshot.Questions = append(snapshot.Questions, QuestionSnapshot{
-			ID:                   item.ID.String(),
-			TaskID:               taskIDString(item.TaskID),
-			ReleaseID:            releaseIDString(item.ReleaseID),
+			ID:                   item.Number.String(),
+			TaskID:               taskNumberString(item.TaskNumber),
+			ReleaseID:            releaseNumberString(item.ReleaseNumber),
 			PathScopes:           append([]string(nil), item.PathScopes...),
 			Question:             item.Question,
 			Context:              item.Context,
 			Priority:             item.Priority.String(),
 			Status:               item.Status.String(),
-			ResolutionDecisionID: decisionIDString(item.ResolutionDecisionID),
+			ResolutionDecisionID: decisionNumberString(item.ResolutionDecisionNumber),
 			ResolvedAt:           cloneTime(item.ResolvedAt),
 			CreatedAt:            item.CreatedAt.UTC(),
 			UpdatedAt:            item.UpdatedAt.UTC(),
@@ -120,7 +120,7 @@ func snapshotFromDataset(dataset Dataset, exportedAt time.Time) Snapshot {
 	for _, item := range attachments {
 		entry := AttachmentSnapshot{
 			ID:        item.ID.String(),
-			TaskID:    taskIDString(item.TaskID),
+			TaskID:    taskNumberString(item.TaskNumber),
 			Filename:  item.Filename,
 			MediaType: item.MediaType,
 			Size:      item.Size,
@@ -146,25 +146,25 @@ func countsFor(dataset Dataset) Counts {
 	}
 }
 
-func taskIDString(id *core.TaskID) *string {
-	if id == nil {
+func taskNumberString(value *core.TaskNumber) *string {
+	if value == nil {
 		return nil
 	}
-	return new(id.String())
+	return new(value.String())
 }
 
-func decisionIDString(id *core.DecisionID) *string {
-	if id == nil {
+func decisionNumberString(value *core.DecisionNumber) *string {
+	if value == nil {
 		return nil
 	}
-	return new(id.String())
+	return new(value.String())
 }
 
-func releaseIDString(id *core.ReleaseID) *string {
-	if id == nil {
+func releaseNumberString(value *core.ReleaseNumber) *string {
+	if value == nil {
 		return nil
 	}
-	return new(id.String())
+	return new(value.String())
 }
 
 func cloneString(value *string) *string {

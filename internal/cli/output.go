@@ -130,7 +130,7 @@ type bulkTaskOutput struct {
 
 type bulkTaskOutcome struct {
 	Index   int
-	ID      core.TaskID
+	ID      core.TaskNumber
 	Task    task.Task
 	Deleted bool
 	Err     error
@@ -272,7 +272,7 @@ func writeReleases(w io.Writer, releases []release.Release, asJSON bool) error {
 
 func releaseToOutput(item release.Release, blockers []release.Blocker) releaseOutput {
 	output := releaseOutput{
-		ID:           item.ID.String(),
+		ID:           item.Number.String(),
 		ProjectID:    item.ProjectID.String(),
 		Name:         item.Name,
 		VersionTag:   item.VersionTag,
@@ -289,11 +289,11 @@ func releaseToOutput(item release.Release, blockers []release.Blocker) releaseOu
 	}
 	for _, blocker := range blockers {
 		converted := releaseBlockerOutput{
-			QuestionID: blocker.QuestionID.String(),
+			QuestionID: blocker.QuestionNumber.String(),
 			Question:   blocker.Question,
 		}
-		if blocker.TaskID != nil {
-			converted.TaskID = blocker.TaskID.String()
+		if blocker.TaskNumber != nil {
+			converted.TaskID = blocker.TaskNumber.String()
 		}
 		output.Blockers = append(output.Blockers, converted)
 	}
@@ -328,19 +328,19 @@ func writeTasks(w io.Writer, tasks []task.Task, asJSON bool) error {
 		return err
 	}
 	for _, t := range tasks {
-		if _, err := fmt.Fprintf(writer, "%s\t%s\t%s\t%s\n", t.ID, t.Status, claimant(t), t.Title); err != nil {
+		if _, err := fmt.Fprintf(writer, "%s\t%s\t%s\t%s\n", t.Number, t.Status, claimant(t), t.Title); err != nil {
 			return err
 		}
 	}
 	return writer.Flush()
 }
 
-func writeDeletedTask(w io.Writer, id core.TaskID, asJSON bool) error {
+func writeDeletedTask(w io.Writer, number core.TaskNumber, asJSON bool) error {
 	if asJSON {
-		return writeJSON(w, deleteTaskOutput{ID: id.String(), Deleted: true})
+		return writeJSON(w, deleteTaskOutput{ID: number.String(), Deleted: true})
 	}
 
-	_, err := fmt.Fprintf(w, "Deleted %s.\n", id)
+	_, err := fmt.Fprintf(w, "Deleted %s.\n", number)
 	return err
 }
 
@@ -429,7 +429,7 @@ func writeDecisions(w io.Writer, decisions []decision.Decision, asJSON bool) err
 
 func decisionToOutput(d decision.Decision) decisionOutput {
 	output := decisionOutput{
-		ID:                d.ID.String(),
+		ID:                d.Number.String(),
 		ProjectID:         d.ProjectID.String(),
 		Title:             d.Title,
 		Context:           d.Context,
@@ -441,11 +441,11 @@ func decisionToOutput(d decision.Decision) decisionOutput {
 		CreatedAt:         d.CreatedAt.UTC().Format(time.RFC3339Nano),
 		UpdatedAt:         d.UpdatedAt.UTC().Format(time.RFC3339Nano),
 	}
-	if d.SupersedesID != nil {
-		output.SupersedesID = d.SupersedesID.String()
+	if d.SupersedesNumber != nil {
+		output.SupersedesID = d.SupersedesNumber.String()
 	}
-	if d.SupersededByID != nil {
-		output.SupersededByID = d.SupersededByID.String()
+	if d.SupersededByNumber != nil {
+		output.SupersededByID = d.SupersededByNumber.String()
 	}
 	if d.DecidedAt != nil {
 		output.DecidedAt = d.DecidedAt.UTC().Format(time.RFC3339Nano)
@@ -550,7 +550,7 @@ func writeQuestionResolution(w io.Writer, resolution question.Resolution, asJSON
 
 func questionToOutput(q question.Question) questionOutput {
 	output := questionOutput{
-		ID:         q.ID.String(),
+		ID:         q.Number.String(),
 		ProjectID:  q.ProjectID.String(),
 		PathScopes: append([]string{}, q.PathScopes...),
 		Question:   q.Question,
@@ -560,14 +560,14 @@ func questionToOutput(q question.Question) questionOutput {
 		CreatedAt:  q.CreatedAt.UTC().Format(time.RFC3339Nano),
 		UpdatedAt:  q.UpdatedAt.UTC().Format(time.RFC3339Nano),
 	}
-	if q.TaskID != nil {
-		output.TaskID = q.TaskID.String()
+	if q.TaskNumber != nil {
+		output.TaskID = q.TaskNumber.String()
 	}
-	if q.ReleaseID != nil {
-		output.ReleaseID = q.ReleaseID.String()
+	if q.ReleaseNumber != nil {
+		output.ReleaseID = q.ReleaseNumber.String()
 	}
-	if q.ResolutionDecisionID != nil {
-		output.ResolutionDecisionID = q.ResolutionDecisionID.String()
+	if q.ResolutionDecisionNumber != nil {
+		output.ResolutionDecisionID = q.ResolutionDecisionNumber.String()
 	}
 	if q.ResolvedAt != nil {
 		output.ResolvedAt = q.ResolvedAt.UTC().Format(time.RFC3339Nano)
@@ -692,7 +692,7 @@ func taskToOutput(t task.Task) taskOutput {
 	}
 
 	output := taskOutput{
-		ID:                 t.ID.String(),
+		ID:                 t.Number.String(),
 		ProjectID:          t.ProjectID.String(),
 		Title:              t.Title,
 		Description:        t.Description,
@@ -703,11 +703,11 @@ func taskToOutput(t task.Task) taskOutput {
 		CreatedAt:          t.CreatedAt.UTC().Format(time.RFC3339Nano),
 		UpdatedAt:          t.UpdatedAt.UTC().Format(time.RFC3339Nano),
 	}
-	if t.ParentID != nil {
-		output.ParentID = t.ParentID.String()
+	if t.ParentNumber != nil {
+		output.ParentID = t.ParentNumber.String()
 	}
-	if t.ReleaseID != nil {
-		output.ReleaseID = t.ReleaseID.String()
+	if t.ReleaseNumber != nil {
+		output.ReleaseID = t.ReleaseNumber.String()
 	}
 	if t.ClaimedBy != nil {
 		output.ClaimedBy = *t.ClaimedBy
@@ -830,8 +830,8 @@ func writeAttachments(w io.Writer, attachments []attachment.Attachment, asJSON b
 
 func attachmentToOutput(a attachment.Attachment) attachmentOutput {
 	taskID := ""
-	if a.TaskID != nil {
-		taskID = a.TaskID.String()
+	if a.TaskNumber != nil {
+		taskID = a.TaskNumber.String()
 	}
 	output := attachmentOutput{
 		ID:        a.ID.String(),

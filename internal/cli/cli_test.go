@@ -15,6 +15,27 @@ import (
 func execute(t *testing.T, deps Deps, args ...string) (string, string, error) {
 	t.Helper()
 
+	if deps.Resolve.Task == nil {
+		deps.Resolve.Task = func(_ context.Context, number core.TaskNumber) (core.TaskID, error) {
+			return core.TaskID(number), nil
+		}
+	}
+	if deps.Resolve.Decision == nil {
+		deps.Resolve.Decision = func(_ context.Context, number core.DecisionNumber) (core.DecisionID, error) {
+			return core.DecisionID(number), nil
+		}
+	}
+	if deps.Resolve.Question == nil {
+		deps.Resolve.Question = func(_ context.Context, number core.QuestionNumber) (core.QuestionID, error) {
+			return core.QuestionID(number), nil
+		}
+	}
+	if deps.Resolve.Release == nil {
+		deps.Resolve.Release = func(_ context.Context, number core.ReleaseNumber) (core.ReleaseID, error) {
+			return core.ReleaseID(number), nil
+		}
+	}
+
 	var out, errOut bytes.Buffer
 	deps.Out = &out
 	deps.Err = &errOut

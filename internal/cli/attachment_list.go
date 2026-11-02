@@ -19,7 +19,7 @@ func newAttachmentListCommand(deps Deps) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			input := attachment.ListInput{IncludeSuperseded: includeSuperseded}
 			if len(args) == 1 {
-				taskID, err := parseTaskIDArg(args[0])
+				taskID, err := parseTaskIDArg(deps, cmd.Context(), args[0])
 				if err != nil {
 					return err
 				}

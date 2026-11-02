@@ -22,7 +22,7 @@ func newTaskUpdateCommand(deps Deps) *cobra.Command {
 		Short: "Update a task's status",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			taskID, err := parseTaskIDArg(args[0])
+			taskID, err := parseTaskIDArg(deps, cmd.Context(), args[0])
 			if err != nil {
 				return err
 			}
@@ -40,7 +40,7 @@ func newTaskUpdateCommand(deps Deps) *cobra.Command {
 				input.CompletionRatio = &completionRatio
 			}
 			if strings.TrimSpace(partialReason) != "" {
-				decisionID, err := parseDecisionIDArg(partialReason)
+				decisionID, err := parseDecisionIDArg(deps, cmd.Context(), partialReason)
 				if err != nil {
 					return err
 				}

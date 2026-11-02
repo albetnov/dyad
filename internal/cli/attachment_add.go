@@ -17,7 +17,7 @@ func newAttachmentAddCommand(deps Deps) *cobra.Command {
 		Short: "Copy a file into the central attachment store and index it",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			taskID, err := parseTaskIDArg(args[0])
+			taskID, err := parseTaskIDArg(deps, cmd.Context(), args[0])
 			if err != nil {
 				return err
 			}

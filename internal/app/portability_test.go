@@ -288,7 +288,7 @@ func TestRunImportConflictStrategies(t *testing.T) {
 	}
 }
 
-func TestRunImportRemapsCrossProjectIDs(t *testing.T) {
+func TestRunImportPreservesProjectNumbers(t *testing.T) {
 	configRoot := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configRoot)
 
@@ -321,8 +321,8 @@ func TestRunImportRemapsCrossProjectIDs(t *testing.T) {
 	if err := json.Unmarshal([]byte(runApp(t, application, &out, &errOut, "task", "list", "--json")), &tasks); err != nil {
 		t.Fatalf("decode second project tasks: %v", err)
 	}
-	if len(tasks) != 2 || tasks[0].ID != "TSK-3" || tasks[1].ID != "TSK-4" || tasks[1].ParentID != "TSK-3" {
-		t.Fatalf("remapped tasks = %+v", tasks)
+	if len(tasks) != 2 || tasks[0].ID != "TSK-1" || tasks[1].ID != "TSK-2" || tasks[1].ParentID != "TSK-1" {
+		t.Fatalf("imported tasks = %+v", tasks)
 	}
 	if tasks[0].ProjectID != "PROJ-2" {
 		t.Fatalf("task project = %s", tasks[0].ProjectID)

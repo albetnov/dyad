@@ -44,6 +44,7 @@ func ParseStatus(value string) (Status, error) {
 type Release struct {
 	ID           core.ReleaseID
 	ProjectID    core.ProjectID
+	Number       core.ReleaseNumber
 	Name         string
 	VersionTag   string
 	GitCommit    string
@@ -64,6 +65,11 @@ type Blocker struct {
 	QuestionID core.QuestionID
 	TaskID     *core.TaskID
 	Question   string
+
+	// QuestionNumber and TaskNumber are display values resolved from the
+	// loaded question.
+	QuestionNumber core.QuestionNumber
+	TaskNumber     *core.TaskNumber
 }
 
 // Detail is a release with the blockers that currently affect its cut.

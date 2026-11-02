@@ -39,10 +39,17 @@ func newReleaseCommand(deps Deps) *cobra.Command {
 	return cmd
 }
 
-func parseReleaseIDArg(value string) (core.ReleaseID, error) {
-	id, err := core.ParseReleaseID(value)
+func parseReleaseIDArg(deps Deps, ctx context.Context, value string) (core.ReleaseID, error) {
+	number, err := core.ParseReleaseNumber(value)
 	if err != nil {
-		return 0, fmt.Errorf("invalid release id: %w", err)
+		return 0, fmt.Errorf("invalid release number: %w", err)
+	}
+	if deps.Resolve.Release == nil {
+		return 0, fmt.Errorf("release resolution is not configured")
+	}
+	id, err := deps.Resolve.Release(ctx, number)
+	if err != nil {
+		return 0, fmt.Errorf("resolve release %s: %w", number, err)
 	}
 	return id, nil
 }
@@ -58,11 +65,11 @@ func parseOptionalReleaseStatus(value string) (*release.Status, error) {
 	return &status, nil
 }
 
-func parseOptionalReleaseID(value string) (*core.ReleaseID, error) {
+func parseOptionalReleaseID(deps Deps, ctx context.Context, value string) (*core.ReleaseID, error) {
 	if strings.TrimSpace(value) == "" {
 		return nil, nil
 	}
-	id, err := parseReleaseIDArg(value)
+	id, err := parseReleaseIDArg(deps, ctx, value)
 	if err != nil {
 		return nil, err
 	}

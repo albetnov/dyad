@@ -24,7 +24,7 @@ func (f fakeExportRepository) Load(context.Context, core.ProjectID) (Dataset, er
 	return f.dataset, nil
 }
 
-func (f fakeExportRepository) Inventory(context.Context) (Inventory, error) {
+func (f fakeExportRepository) Inventory(context.Context, core.ProjectID) (Inventory, error) {
 	return Inventory{}, nil
 }
 

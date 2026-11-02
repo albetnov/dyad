@@ -12,7 +12,7 @@ func newQuestionShowCommand(deps Deps) *cobra.Command {
 		Short: "Show a contextual open question",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			questionID, err := parseQuestionIDArg(args[0])
+			questionID, err := parseQuestionIDArg(deps, cmd.Context(), args[0])
 			if err != nil {
 				return err
 			}

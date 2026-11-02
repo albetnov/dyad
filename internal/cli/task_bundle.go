@@ -12,7 +12,7 @@ func newTaskBundleCommand(deps Deps) *cobra.Command {
 		Short: "Render a prompt-ready execution bundle for a task",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			taskID, err := parseTaskIDArg(args[0])
+			taskID, err := parseTaskIDArg(deps, cmd.Context(), args[0])
 			if err != nil {
 				return err
 			}

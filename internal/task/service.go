@@ -176,6 +176,21 @@ func (s *Service) Get(ctx context.Context, id core.TaskID) (Task, error) {
 	return found, nil
 }
 
+// GetByNumber resolves a project-local task number.
+func (s *Service) GetByNumber(ctx context.Context, projectID core.ProjectID, number core.TaskNumber) (Task, error) {
+	if !projectID.Valid() {
+		return Task{}, fmt.Errorf("%w: project id is required", core.ErrInvalidInput)
+	}
+	if !number.Valid() {
+		return Task{}, fmt.Errorf("%w: task number is required", core.ErrInvalidInput)
+	}
+	found, err := s.repo.GetByNumber(ctx, projectID, number)
+	if err != nil {
+		return Task{}, fmt.Errorf("get task %s: %w", number, err)
+	}
+	return found, nil
+}
+
 // Claim records self-reported ownership metadata. Duplicate claims are allowed;
 // the latest claim wins as display metadata.
 func (s *Service) Claim(ctx context.Context, input ClaimInput) (Task, error) {
@@ -188,7 +203,7 @@ func (s *Service) Claim(ctx context.Context, input ClaimInput) (Task, error) {
 		return Task{}, fmt.Errorf("load task: %w", err)
 	}
 	if current.Status == StatusDone || current.Status == StatusCancelled {
-		return Task{}, fmt.Errorf("%w: task %s is %s", core.ErrConflict, current.ID, current.Status)
+		return Task{}, fmt.Errorf("%w: task %s is %s", core.ErrConflict, current.Number, current.Status)
 	}
 
 	claimed, err := s.repo.Claim(ctx, input.TaskID, normalizeAgent(input.Agent), s.clock.Now())
@@ -211,7 +226,7 @@ func (s *Service) Unclaim(ctx context.Context, id core.TaskID) (Task, error) {
 		return Task{}, fmt.Errorf("load task: %w", err)
 	}
 	if IsTerminal(current.Status) {
-		return Task{}, fmt.Errorf("%w: task %s is %s", core.ErrConflict, current.ID, current.Status)
+		return Task{}, fmt.Errorf("%w: task %s is %s", core.ErrConflict, current.Number, current.Status)
 	}
 	if current.Status == StatusUnassigned && !current.HasClaim() {
 		return current, nil
@@ -318,13 +333,13 @@ func (s *Service) validatePartialReason(ctx context.Context, projectID core.Proj
 		return fmt.Errorf("load partial reason decision: %w", err)
 	}
 	if found.ProjectID != projectID {
-		return fmt.Errorf("%w: partial reason decision %s belongs to another project", core.ErrConflict, id)
+		return fmt.Errorf("%w: partial reason decision %s belongs to another project", core.ErrConflict, found.Number)
 	}
 	if found.Status != decision.StatusAccepted {
 		return fmt.Errorf(
 			"%w: partial reason decision %s is %s; an accepted decision is required",
 			core.ErrInvalidInput,
-			id,
+			found.Number,
 			found.Status,
 		)
 	}
@@ -410,7 +425,7 @@ func (s *Service) Delete(ctx context.Context, id core.TaskID) error {
 		return fmt.Errorf("check task children: %w", err)
 	}
 	if hasChildren {
-		return fmt.Errorf("%w: task %s has child tasks", core.ErrConflict, id)
+		return fmt.Errorf("%w: task has child tasks; reparent or delete them first", core.ErrConflict)
 	}
 
 	if err := s.repo.Delete(ctx, id); err != nil {
@@ -516,10 +531,10 @@ func (s *Service) validateRelease(ctx context.Context, projectID core.ProjectID,
 
 	found, err := s.releases.Get(ctx, *releaseID)
 	if err != nil {
-		return fmt.Errorf("load release %s: %w", *releaseID, err)
+		return fmt.Errorf("load release: %w", err)
 	}
 	if found.ProjectID != projectID {
-		return fmt.Errorf("%w: release %s belongs to another project", core.ErrInvalidInput, *releaseID)
+		return fmt.Errorf("%w: release %s belongs to another project", core.ErrInvalidInput, found.Number)
 	}
 	return nil
 }

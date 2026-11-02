@@ -11,6 +11,7 @@ import (
 type Repository interface {
 	Create(ctx context.Context, decision Decision) (Decision, error)
 	Get(ctx context.Context, id core.DecisionID) (Decision, error)
+	GetByNumber(ctx context.Context, projectID core.ProjectID, number core.DecisionNumber) (Decision, error)
 	List(ctx context.Context, projectID core.ProjectID, status *Status) ([]Decision, error)
 
 	// UpdateStatus atomically applies a lifecycle transition from the expected

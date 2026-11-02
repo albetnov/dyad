@@ -407,7 +407,7 @@ type taskView struct {
 func (s *Server) createTask(ctx context.Context, _ *mcpgo.CallToolRequest, input createTaskInput) (*mcpgo.CallToolResult, taskView, error) {
 	var parentID *core.TaskID
 	if strings.TrimSpace(input.ParentID) != "" {
-		parsed, err := core.ParseTaskID(input.ParentID)
+		parsed, err := s.resolveTask(ctx, input.ParentID)
 		if err != nil {
 			return nil, taskView{}, toolError(err)
 		}
@@ -415,7 +415,7 @@ func (s *Server) createTask(ctx context.Context, _ *mcpgo.CallToolRequest, input
 	}
 	var releaseID *core.ReleaseID
 	if strings.TrimSpace(input.ReleaseID) != "" {
-		parsed, err := core.ParseReleaseID(input.ReleaseID)
+		parsed, err := s.resolveRelease(ctx, input.ReleaseID)
 		if err != nil {
 			return nil, taskView{}, toolError(err)
 		}
@@ -449,7 +449,7 @@ func acceptanceCriteriaFromInput(values []acceptanceCriterionInput) []task.Accep
 }
 
 func (s *Server) updateTask(ctx context.Context, _ *mcpgo.CallToolRequest, input updateTaskInput) (*mcpgo.CallToolResult, taskView, error) {
-	update, err := updateInfoInput(input)
+	update, err := s.updateInfoInput(ctx, input)
 	if err != nil {
 		return nil, taskView{}, toolError(err)
 	}
@@ -461,8 +461,8 @@ func (s *Server) updateTask(ctx context.Context, _ *mcpgo.CallToolRequest, input
 	return nil, newTaskView(updated), nil
 }
 
-func updateInfoInput(input updateTaskInput) (task.UpdateInfoInput, error) {
-	taskID, err := core.ParseTaskID(input.TaskID)
+func (s *Server) updateInfoInput(ctx context.Context, input updateTaskInput) (task.UpdateInfoInput, error) {
+	taskID, err := s.resolveTask(ctx, input.TaskID)
 	if err != nil {
 		return task.UpdateInfoInput{}, err
 	}
@@ -482,7 +482,7 @@ func updateInfoInput(input updateTaskInput) (task.UpdateInfoInput, error) {
 			if input.ClearParent {
 				return task.UpdateInfoInput{}, fmt.Errorf("%w: parent id and clear parent are mutually exclusive", core.ErrInvalidInput)
 			}
-			parsed, err := core.ParseTaskID(*input.ParentID)
+			parsed, err := s.resolveTask(ctx, *input.ParentID)
 			if err != nil {
 				return task.UpdateInfoInput{}, err
 			}
@@ -496,7 +496,7 @@ func updateInfoInput(input updateTaskInput) (task.UpdateInfoInput, error) {
 			if input.ClearRelease {
 				return task.UpdateInfoInput{}, fmt.Errorf("%w: release id and clear release are mutually exclusive", core.ErrInvalidInput)
 			}
-			parsed, err := core.ParseReleaseID(*input.ReleaseID)
+			parsed, err := s.resolveRelease(ctx, *input.ReleaseID)
 			if err != nil {
 				return task.UpdateInfoInput{}, err
 			}
@@ -525,7 +525,7 @@ func updateInfoInput(input updateTaskInput) (task.UpdateInfoInput, error) {
 }
 
 func (s *Server) deleteTask(ctx context.Context, _ *mcpgo.CallToolRequest, input deleteTaskInput) (*mcpgo.CallToolResult, deleteTaskOutput, error) {
-	taskID, err := core.ParseTaskID(input.TaskID)
+	taskID, err := s.resolveTask(ctx, input.TaskID)
 	if err != nil {
 		return nil, deleteTaskOutput{}, toolError(err)
 	}
@@ -533,7 +533,7 @@ func (s *Server) deleteTask(ctx context.Context, _ *mcpgo.CallToolRequest, input
 	if err := s.tasks.Delete(ctx, taskID); err != nil {
 		return nil, deleteTaskOutput{}, toolError(err)
 	}
-	return nil, deleteTaskOutput{ID: taskID.String(), Deleted: true}, nil
+	return nil, deleteTaskOutput{ID: canonicalTaskNumber(input.TaskID), Deleted: true}, nil
 }
 
 func (s *Server) createTasks(ctx context.Context, _ *mcpgo.CallToolRequest, input createTasksInput) (*mcpgo.CallToolResult, bulkTasksOutput, error) {
@@ -547,7 +547,7 @@ func (s *Server) createTasks(ctx context.Context, _ *mcpgo.CallToolRequest, inpu
 
 		var parentID *core.TaskID
 		if strings.TrimSpace(item.ParentID) != "" {
-			parsed, err := core.ParseTaskID(item.ParentID)
+			parsed, err := s.resolveTask(ctx, item.ParentID)
 			if err != nil {
 				results[index].Error = toolError(err).Error()
 				continue
@@ -556,7 +556,7 @@ func (s *Server) createTasks(ctx context.Context, _ *mcpgo.CallToolRequest, inpu
 		}
 		var releaseID *core.ReleaseID
 		if strings.TrimSpace(item.ReleaseID) != "" {
-			parsed, err := core.ParseReleaseID(item.ReleaseID)
+			parsed, err := s.resolveRelease(ctx, item.ReleaseID)
 			if err != nil {
 				results[index].Error = toolError(err).Error()
 				continue
@@ -595,7 +595,7 @@ func (s *Server) updateTasks(ctx context.Context, _ *mcpgo.CallToolRequest, inpu
 		results[index].Index = index
 		results[index].ID = strings.TrimSpace(item.TaskID)
 
-		update, err := updateInfoInput(item)
+		update, err := s.updateInfoInput(ctx, item)
 		if err != nil {
 			results[index].Error = toolError(err).Error()
 			continue
@@ -624,7 +624,7 @@ func (s *Server) deleteTasks(ctx context.Context, _ *mcpgo.CallToolRequest, inpu
 		results[index].Index = index
 		results[index].ID = strings.TrimSpace(value)
 
-		taskID, err := core.ParseTaskID(value)
+		taskID, err := s.resolveTask(ctx, value)
 		if err != nil {
 			results[index].Error = toolError(err).Error()
 			continue
@@ -634,7 +634,7 @@ func (s *Server) deleteTasks(ctx context.Context, _ *mcpgo.CallToolRequest, inpu
 			continue
 		}
 
-		results[index].ID = taskID.String()
+		results[index].ID = canonicalTaskNumber(value)
 		results[index].Deleted = true
 	}
 	return nil, bulkTasksOutput{Results: results}, nil
@@ -651,7 +651,7 @@ func (s *Server) listTasks(ctx context.Context, _ *mcpgo.CallToolRequest, input 
 	}
 	var releaseID *core.ReleaseID
 	if strings.TrimSpace(input.ReleaseID) != "" {
-		parsed, err := core.ParseReleaseID(input.ReleaseID)
+		parsed, err := s.resolveRelease(ctx, input.ReleaseID)
 		if err != nil {
 			return nil, listTasksOutput{}, toolError(err)
 		}
@@ -675,7 +675,7 @@ func (s *Server) listTasks(ctx context.Context, _ *mcpgo.CallToolRequest, input 
 }
 
 func (s *Server) getTaskExecutionBundle(ctx context.Context, _ *mcpgo.CallToolRequest, input getTaskExecutionBundleInput) (*mcpgo.CallToolResult, executionBundleView, error) {
-	taskID, err := core.ParseTaskID(input.TaskID)
+	taskID, err := s.resolveTask(ctx, input.TaskID)
 	if err != nil {
 		return nil, executionBundleView{}, toolError(err)
 	}
@@ -695,7 +695,7 @@ func (s *Server) getTaskExecutionBundle(ctx context.Context, _ *mcpgo.CallToolRe
 }
 
 func (s *Server) claimTask(ctx context.Context, req *mcpgo.CallToolRequest, input claimTaskInput) (*mcpgo.CallToolResult, taskView, error) {
-	taskID, err := core.ParseTaskID(input.TaskID)
+	taskID, err := s.resolveTask(ctx, input.TaskID)
 	if err != nil {
 		return nil, taskView{}, toolError(err)
 	}
@@ -724,7 +724,7 @@ func (s *Server) claimTask(ctx context.Context, req *mcpgo.CallToolRequest, inpu
 }
 
 func (s *Server) updateTaskStatus(ctx context.Context, _ *mcpgo.CallToolRequest, input updateTaskStatusInput) (*mcpgo.CallToolResult, taskView, error) {
-	taskID, err := core.ParseTaskID(input.TaskID)
+	taskID, err := s.resolveTask(ctx, input.TaskID)
 	if err != nil {
 		return nil, taskView{}, toolError(err)
 	}
@@ -743,7 +743,7 @@ func (s *Server) updateTaskStatus(ctx context.Context, _ *mcpgo.CallToolRequest,
 		update.CompletionRatio = &ratio
 	}
 	if strings.TrimSpace(input.PartialReasonDecisionID) != "" {
-		decisionID, err := core.ParseDecisionID(input.PartialReasonDecisionID)
+		decisionID, err := s.resolveDecision(ctx, input.PartialReasonDecisionID)
 		if err != nil {
 			return nil, taskView{}, toolError(err)
 		}
@@ -799,7 +799,7 @@ func (s *Server) listDecisions(ctx context.Context, _ *mcpgo.CallToolRequest, in
 }
 
 func (s *Server) getDecision(ctx context.Context, _ *mcpgo.CallToolRequest, input getDecisionInput) (*mcpgo.CallToolResult, decisionView, error) {
-	decisionID, err := core.ParseDecisionID(input.DecisionID)
+	decisionID, err := s.resolveDecision(ctx, input.DecisionID)
 	if err != nil {
 		return nil, decisionView{}, toolError(err)
 	}
@@ -812,7 +812,7 @@ func (s *Server) getDecision(ctx context.Context, _ *mcpgo.CallToolRequest, inpu
 }
 
 func (s *Server) updateDecisionStatus(ctx context.Context, _ *mcpgo.CallToolRequest, input updateDecisionStatusInput) (*mcpgo.CallToolResult, decisionView, error) {
-	decisionID, err := core.ParseDecisionID(input.DecisionID)
+	decisionID, err := s.resolveDecision(ctx, input.DecisionID)
 	if err != nil {
 		return nil, decisionView{}, toolError(err)
 	}
@@ -837,11 +837,11 @@ func (s *Server) updateDecisionStatus(ctx context.Context, _ *mcpgo.CallToolRequ
 }
 
 func (s *Server) supersedeDecision(ctx context.Context, _ *mcpgo.CallToolRequest, input supersedeDecisionInput) (*mcpgo.CallToolResult, decisionView, error) {
-	decisionID, err := core.ParseDecisionID(input.DecisionID)
+	decisionID, err := s.resolveDecision(ctx, input.DecisionID)
 	if err != nil {
 		return nil, decisionView{}, toolError(err)
 	}
-	supersededBy, err := core.ParseDecisionID(input.SupersededBy)
+	supersededBy, err := s.resolveDecision(ctx, input.SupersededBy)
 	if err != nil {
 		return nil, decisionView{}, toolError(err)
 	}
@@ -856,7 +856,7 @@ func (s *Server) supersedeDecision(ctx context.Context, _ *mcpgo.CallToolRequest
 func (s *Server) raiseOpenQuestion(ctx context.Context, _ *mcpgo.CallToolRequest, input raiseOpenQuestionInput) (*mcpgo.CallToolResult, questionView, error) {
 	var taskID *core.TaskID
 	if strings.TrimSpace(input.TaskID) != "" {
-		parsed, err := core.ParseTaskID(input.TaskID)
+		parsed, err := s.resolveTask(ctx, input.TaskID)
 		if err != nil {
 			return nil, questionView{}, toolError(err)
 		}
@@ -873,7 +873,7 @@ func (s *Server) raiseOpenQuestion(ctx context.Context, _ *mcpgo.CallToolRequest
 	}
 	var releaseID *core.ReleaseID
 	if strings.TrimSpace(input.ReleaseID) != "" {
-		parsed, err := core.ParseReleaseID(input.ReleaseID)
+		parsed, err := s.resolveRelease(ctx, input.ReleaseID)
 		if err != nil {
 			return nil, questionView{}, toolError(err)
 		}
@@ -906,7 +906,7 @@ func (s *Server) listQuestions(ctx context.Context, _ *mcpgo.CallToolRequest, in
 	}
 	var releaseID *core.ReleaseID
 	if strings.TrimSpace(input.ReleaseID) != "" {
-		parsed, err := core.ParseReleaseID(input.ReleaseID)
+		parsed, err := s.resolveRelease(ctx, input.ReleaseID)
 		if err != nil {
 			return nil, listQuestionsOutput{}, toolError(err)
 		}
@@ -930,7 +930,7 @@ func (s *Server) listQuestions(ctx context.Context, _ *mcpgo.CallToolRequest, in
 }
 
 func (s *Server) getQuestion(ctx context.Context, _ *mcpgo.CallToolRequest, input getQuestionInput) (*mcpgo.CallToolResult, questionView, error) {
-	questionID, err := core.ParseQuestionID(input.QuestionID)
+	questionID, err := s.resolveQuestion(ctx, input.QuestionID)
 	if err != nil {
 		return nil, questionView{}, toolError(err)
 	}
@@ -943,7 +943,7 @@ func (s *Server) getQuestion(ctx context.Context, _ *mcpgo.CallToolRequest, inpu
 }
 
 func (s *Server) resolveOpenQuestion(ctx context.Context, _ *mcpgo.CallToolRequest, input resolveOpenQuestionInput) (*mcpgo.CallToolResult, resolveOpenQuestionOutput, error) {
-	questionID, err := core.ParseQuestionID(input.QuestionID)
+	questionID, err := s.resolveQuestion(ctx, input.QuestionID)
 	if err != nil {
 		return nil, resolveOpenQuestionOutput{}, toolError(err)
 	}
@@ -1033,7 +1033,7 @@ func newProjectView(found project.Project) projectView {
 func (s *Server) attachFile(ctx context.Context, _ *mcpgo.CallToolRequest, input attachFileInput) (*mcpgo.CallToolResult, attachmentView, error) {
 	var taskID *core.TaskID
 	if strings.TrimSpace(input.TaskID) != "" {
-		parsed, err := core.ParseTaskID(input.TaskID)
+		parsed, err := s.resolveTask(ctx, input.TaskID)
 		if err != nil {
 			return nil, attachmentView{}, toolError(err)
 		}
@@ -1056,7 +1056,7 @@ func (s *Server) attachFile(ctx context.Context, _ *mcpgo.CallToolRequest, input
 func (s *Server) listAttachments(ctx context.Context, _ *mcpgo.CallToolRequest, input listAttachmentsInput) (*mcpgo.CallToolResult, listAttachmentsOutput, error) {
 	request := attachment.ListInput{ProjectID: s.projectID, IncludeSuperseded: input.IncludeSuperseded}
 	if strings.TrimSpace(input.TaskID) != "" {
-		taskID, err := core.ParseTaskID(input.TaskID)
+		taskID, err := s.resolveTask(ctx, input.TaskID)
 		if err != nil {
 			return nil, listAttachmentsOutput{}, toolError(err)
 		}
@@ -1236,7 +1236,7 @@ func (s *Server) listReleases(ctx context.Context, _ *mcpgo.CallToolRequest, inp
 }
 
 func (s *Server) getRelease(ctx context.Context, _ *mcpgo.CallToolRequest, input getReleaseInput) (*mcpgo.CallToolResult, releaseView, error) {
-	releaseID, err := core.ParseReleaseID(input.ReleaseID)
+	releaseID, err := s.resolveRelease(ctx, input.ReleaseID)
 	if err != nil {
 		return nil, releaseView{}, toolError(err)
 	}
@@ -1253,7 +1253,7 @@ func (s *Server) getRelease(ctx context.Context, _ *mcpgo.CallToolRequest, input
 }
 
 func (s *Server) cutRelease(ctx context.Context, _ *mcpgo.CallToolRequest, input cutReleaseInput) (*mcpgo.CallToolResult, releaseView, error) {
-	releaseID, err := core.ParseReleaseID(input.ReleaseID)
+	releaseID, err := s.resolveRelease(ctx, input.ReleaseID)
 	if err != nil {
 		return nil, releaseView{}, toolError(err)
 	}
@@ -1277,7 +1277,7 @@ func (s *Server) cutRelease(ctx context.Context, _ *mcpgo.CallToolRequest, input
 
 func newReleaseView(item release.Release, blockers []release.Blocker) releaseView {
 	view := releaseView{
-		ID:           item.ID.String(),
+		ID:           item.Number.String(),
 		ProjectID:    item.ProjectID.String(),
 		Name:         item.Name,
 		VersionTag:   item.VersionTag,
@@ -1294,11 +1294,11 @@ func newReleaseView(item release.Release, blockers []release.Blocker) releaseVie
 	}
 	for _, blocker := range blockers {
 		converted := releaseBlockerView{
-			QuestionID: blocker.QuestionID.String(),
+			QuestionID: blocker.QuestionNumber.String(),
 			Question:   blocker.Question,
 		}
-		if blocker.TaskID != nil {
-			converted.TaskID = blocker.TaskID.String()
+		if blocker.TaskNumber != nil {
+			converted.TaskID = blocker.TaskNumber.String()
 		}
 		view.Blockers = append(view.Blockers, converted)
 	}
@@ -1329,7 +1329,7 @@ func newAttachmentView(a attachment.Attachment) attachmentView {
 
 func newQuestionView(q question.Question) questionView {
 	view := questionView{
-		ID:         q.ID.String(),
+		ID:         q.Number.String(),
 		ProjectID:  q.ProjectID.String(),
 		PathScopes: append([]string{}, q.PathScopes...),
 		Question:   q.Question,
@@ -1339,14 +1339,14 @@ func newQuestionView(q question.Question) questionView {
 		CreatedAt:  q.CreatedAt.UTC().Format(time.RFC3339Nano),
 		UpdatedAt:  q.UpdatedAt.UTC().Format(time.RFC3339Nano),
 	}
-	if q.TaskID != nil {
-		view.TaskID = q.TaskID.String()
+	if q.TaskNumber != nil {
+		view.TaskID = q.TaskNumber.String()
 	}
-	if q.ReleaseID != nil {
-		view.ReleaseID = q.ReleaseID.String()
+	if q.ReleaseNumber != nil {
+		view.ReleaseID = q.ReleaseNumber.String()
 	}
-	if q.ResolutionDecisionID != nil {
-		view.ResolutionDecisionID = q.ResolutionDecisionID.String()
+	if q.ResolutionDecisionNumber != nil {
+		view.ResolutionDecisionID = q.ResolutionDecisionNumber.String()
 	}
 	if q.ResolvedAt != nil {
 		view.ResolvedAt = q.ResolvedAt.UTC().Format(time.RFC3339Nano)
@@ -1356,7 +1356,7 @@ func newQuestionView(q question.Question) questionView {
 
 func newDecisionView(d decision.Decision) decisionView {
 	view := decisionView{
-		ID:                d.ID.String(),
+		ID:                d.Number.String(),
 		ProjectID:         d.ProjectID.String(),
 		Title:             d.Title,
 		Context:           d.Context,
@@ -1368,11 +1368,11 @@ func newDecisionView(d decision.Decision) decisionView {
 		CreatedAt:         d.CreatedAt.UTC().Format(time.RFC3339Nano),
 		UpdatedAt:         d.UpdatedAt.UTC().Format(time.RFC3339Nano),
 	}
-	if d.SupersedesID != nil {
-		view.SupersedesID = d.SupersedesID.String()
+	if d.SupersedesNumber != nil {
+		view.SupersedesID = d.SupersedesNumber.String()
 	}
-	if d.SupersededByID != nil {
-		view.SupersededByID = d.SupersededByID.String()
+	if d.SupersededByNumber != nil {
+		view.SupersededByID = d.SupersededByNumber.String()
 	}
 	if d.DecidedAt != nil {
 		view.DecidedAt = d.DecidedAt.UTC().Format(time.RFC3339Nano)
@@ -1429,7 +1429,7 @@ func newTaskView(t task.Task) taskView {
 	}
 
 	view := taskView{
-		ID:                 t.ID.String(),
+		ID:                 t.Number.String(),
 		ProjectID:          t.ProjectID.String(),
 		Title:              t.Title,
 		Description:        t.Description,
@@ -1444,11 +1444,11 @@ func newTaskView(t task.Task) taskView {
 		CreatedAt:          t.CreatedAt.UTC().Format(time.RFC3339Nano),
 		UpdatedAt:          t.UpdatedAt.UTC().Format(time.RFC3339Nano),
 	}
-	if t.ParentID != nil {
-		view.ParentID = t.ParentID.String()
+	if t.ParentNumber != nil {
+		view.ParentID = t.ParentNumber.String()
 	}
-	if t.ReleaseID != nil {
-		view.ReleaseID = t.ReleaseID.String()
+	if t.ReleaseNumber != nil {
+		view.ReleaseID = t.ReleaseNumber.String()
 	}
 	if t.ClaimedAt != nil {
 		view.ClaimedAt = t.ClaimedAt.UTC().Format(time.RFC3339Nano)
@@ -1457,10 +1457,71 @@ func newTaskView(t task.Task) taskView {
 		ratio := *t.CompletionRatio
 		view.CompletionRatio = &ratio
 	}
-	if t.PartialReasonDecisionID != nil {
-		view.PartialReasonDecisionID = t.PartialReasonDecisionID.String()
+	if t.PartialReasonDecisionNumber != nil {
+		view.PartialReasonDecisionID = t.PartialReasonDecisionNumber.String()
 	}
 	return view
+}
+
+// resolveTask maps a public task number to the internal key within the
+// session's project.
+func (s *Server) resolveTask(ctx context.Context, value string) (core.TaskID, error) {
+	number, err := core.ParseTaskNumber(value)
+	if err != nil {
+		return 0, err
+	}
+	found, err := s.tasks.GetByNumber(ctx, s.projectID, number)
+	if err != nil {
+		return 0, err
+	}
+	return found.ID, nil
+}
+
+// resolveDecision maps a public decision number to the internal key.
+func (s *Server) resolveDecision(ctx context.Context, value string) (core.DecisionID, error) {
+	number, err := core.ParseDecisionNumber(value)
+	if err != nil {
+		return 0, err
+	}
+	found, err := s.decisions.GetByNumber(ctx, s.projectID, number)
+	if err != nil {
+		return 0, err
+	}
+	return found.ID, nil
+}
+
+// resolveQuestion maps a public question number to the internal key.
+func (s *Server) resolveQuestion(ctx context.Context, value string) (core.QuestionID, error) {
+	number, err := core.ParseQuestionNumber(value)
+	if err != nil {
+		return 0, err
+	}
+	found, err := s.questions.GetByNumber(ctx, s.projectID, number)
+	if err != nil {
+		return 0, err
+	}
+	return found.ID, nil
+}
+
+// resolveRelease maps a public release number to the internal key.
+func (s *Server) resolveRelease(ctx context.Context, value string) (core.ReleaseID, error) {
+	number, err := core.ParseReleaseNumber(value)
+	if err != nil {
+		return 0, err
+	}
+	found, err := s.releases.GetByNumber(ctx, s.projectID, number)
+	if err != nil {
+		return 0, err
+	}
+	return found.ID, nil
+}
+
+func canonicalTaskNumber(value string) string {
+	number, err := core.ParseTaskNumber(value)
+	if err != nil {
+		return strings.TrimSpace(value)
+	}
+	return number.String()
 }
 
 func requestClientName(req *mcpgo.CallToolRequest) string {

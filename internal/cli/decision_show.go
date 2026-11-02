@@ -12,7 +12,7 @@ func newDecisionShowCommand(deps Deps) *cobra.Command {
 		Short: "Show an architectural decision",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			decisionID, err := parseDecisionIDArg(args[0])
+			decisionID, err := parseDecisionIDArg(deps, cmd.Context(), args[0])
 			if err != nil {
 				return err
 			}

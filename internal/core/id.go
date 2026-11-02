@@ -138,6 +138,95 @@ func ParseAttachmentID(value string) (AttachmentID, error) {
 	return AttachmentID(n), nil
 }
 
+// TaskNumber is a task's number within its project, formatted as TSK-n. It is
+// the user-facing reference; TaskID is the internal storage key.
+type TaskNumber int64
+
+// String returns the human-readable task number.
+func (n TaskNumber) String() string {
+	return fmt.Sprintf("TSK-%d", int64(n))
+}
+
+// Valid reports whether the number is positive.
+func (n TaskNumber) Valid() bool {
+	return n > 0
+}
+
+// ParseTaskNumber parses "TSK-12" or "12".
+func ParseTaskNumber(value string) (TaskNumber, error) {
+	n, err := parsePrefixedID(value, "TSK")
+	if err != nil {
+		return 0, fmt.Errorf("parse task number: %w", err)
+	}
+	return TaskNumber(n), nil
+}
+
+// DecisionNumber is a decision's number within its project, formatted as DEC-n.
+type DecisionNumber int64
+
+// String returns the human-readable decision number.
+func (n DecisionNumber) String() string {
+	return fmt.Sprintf("DEC-%d", int64(n))
+}
+
+// Valid reports whether the number is positive.
+func (n DecisionNumber) Valid() bool {
+	return n > 0
+}
+
+// ParseDecisionNumber parses "DEC-12" or "12".
+func ParseDecisionNumber(value string) (DecisionNumber, error) {
+	n, err := parsePrefixedID(value, "DEC")
+	if err != nil {
+		return 0, fmt.Errorf("parse decision number: %w", err)
+	}
+	return DecisionNumber(n), nil
+}
+
+// QuestionNumber is a question's number within its project, formatted as Q-n.
+type QuestionNumber int64
+
+// String returns the human-readable question number.
+func (n QuestionNumber) String() string {
+	return fmt.Sprintf("Q-%d", int64(n))
+}
+
+// Valid reports whether the number is positive.
+func (n QuestionNumber) Valid() bool {
+	return n > 0
+}
+
+// ParseQuestionNumber parses "Q-12" or "12".
+func ParseQuestionNumber(value string) (QuestionNumber, error) {
+	n, err := parsePrefixedID(value, "Q")
+	if err != nil {
+		return 0, fmt.Errorf("parse question number: %w", err)
+	}
+	return QuestionNumber(n), nil
+}
+
+// ReleaseNumber is a release's number within its project, formatted as REL-n.
+type ReleaseNumber int64
+
+// String returns the human-readable release number.
+func (n ReleaseNumber) String() string {
+	return fmt.Sprintf("REL-%d", int64(n))
+}
+
+// Valid reports whether the number is positive.
+func (n ReleaseNumber) Valid() bool {
+	return n > 0
+}
+
+// ParseReleaseNumber parses "REL-12" or "12".
+func ParseReleaseNumber(value string) (ReleaseNumber, error) {
+	n, err := parsePrefixedID(value, "REL")
+	if err != nil {
+		return 0, fmt.Errorf("parse release number: %w", err)
+	}
+	return ReleaseNumber(n), nil
+}
+
 func parsePrefixedID(value, prefix string) (int64, error) {
 	value = strings.TrimSpace(value)
 	if value == "" {

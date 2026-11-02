@@ -87,7 +87,7 @@ func filter(tasks []task.Task, query string) []task.Task {
 
 	keep := make(map[core.TaskID]bool, len(tasks))
 	for _, t := range tasks {
-		matches := strings.Contains(strings.ToLower(t.ID.String()), query) ||
+		matches := strings.Contains(strings.ToLower(t.Number.String()), query) ||
 			strings.Contains(strings.ToLower(t.Title), query)
 		if !matches {
 			continue

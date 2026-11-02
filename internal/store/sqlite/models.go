@@ -20,6 +20,7 @@ func (projectRow) TableName() string {
 type taskRow struct {
 	ID               int64   `gorm:"primaryKey;autoIncrement"`
 	ProjectID        int64   `gorm:"not null;index:idx_tasks_project_status,priority:1"`
+	Number           int64   `gorm:"not null;default:0"`
 	ParentID         *int64  `gorm:"index:idx_tasks_parent_id"`
 	Title            string  `gorm:"not null"`
 	Description      string  `gorm:"not null;default:''"`
