@@ -75,6 +75,7 @@ func (s *Service) Delete(ctx context.Context, id core.AttachmentID) (DeleteResul
 	}
 	defer root.Close()
 	for _, item := range deleted {
+		s.dropFinal(item.Path)
 		rel, err := relativePath(s.dir, item.Path)
 		if err != nil {
 			return DeleteResult{Deleted: ids, Current: current}, fmt.Errorf("attachment %s: %w", item.ID, err)

@@ -265,6 +265,10 @@ func (s *Service) Update(ctx context.Context, input UpdateInput) (Attachment, er
 		_ = os.Remove(storedPath)
 		return Attachment{}, fmt.Errorf("record attachment revision: %w", err)
 	}
+	// The predecessor is no longer current. Keep at most one derived
+	// materialization in the chain: a concurrent reader may already have
+	// written the new revision's cache, so keep that one if present.
+	s.pruneFinalCaches(ctx, created, created.ID)
 	return created, nil
 }
 
@@ -422,6 +426,8 @@ func (s *Service) Supersede(ctx context.Context, id, supersededBy core.Attachmen
 	if err := s.repo.Supersede(ctx, id, supersededBy); err != nil {
 		return Attachment{}, fmt.Errorf("supersede attachment: %w", err)
 	}
+	// The two chains are now one. Keep only the current revision's cache.
+	s.pruneFinalCaches(ctx, newer, newer.ID)
 	return s.Get(ctx, supersededBy)
 }
 
@@ -544,6 +550,7 @@ func (s *Service) readDelta(ctx context.Context, item Attachment, offset int64, 
 	if end > int64(len(data)) {
 		end = int64(len(data))
 	}
+	s.cacheFinal(ctx, item, data)
 	chunk := data[offset:end]
 	if IsTextMedia(item.MediaType) {
 		chunk = trimPartialRune(chunk)
@@ -566,6 +573,9 @@ func (s *Service) materializeChain(ctx context.Context, item Attachment) ([]byte
 func (s *Service) materialize(ctx context.Context, item Attachment, depth int) ([]byte, error) {
 	if depth > maxDeltaDepth {
 		return nil, fmt.Errorf("%w: attachment %s revision chain is too deep", core.ErrInvalidInput, item.ID)
+	}
+	if data, ok := s.readFinal(item); ok {
+		return data, nil
 	}
 	payload, err := s.readStored(item)
 	if err != nil {

@@ -202,6 +202,7 @@ func (s *Service) readTextContent(ctx context.Context, item Attachment) ([]byte,
 	if int64(len(data)) != item.Size {
 		return nil, fmt.Errorf("read attachment %s: read %d bytes, recorded %d", item.ID, len(data), item.Size)
 	}
+	s.cacheFinal(ctx, item, data)
 	return data, nil
 }
 

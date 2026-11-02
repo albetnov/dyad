@@ -53,6 +53,13 @@ func TestDownloadMaterializesCurrentAndHistoricalRevisions(t *testing.T) {
 	if current.Attachment.Filename != "spec.md" || current.Attachment.MediaType != "text/markdown" {
 		t.Fatalf("download metadata = %+v", current.Attachment)
 	}
+	cached, err := os.ReadFile(second.Path + finalSuffix)
+	if err != nil {
+		t.Fatalf("read final cache after download: %v", err)
+	}
+	if string(cached) != updated {
+		t.Fatalf("final cache after download = %q, want %q", cached, updated)
+	}
 
 	previous, err := service.Download(context.Background(), first.ID, downloads)
 	if err != nil {

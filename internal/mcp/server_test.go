@@ -1697,6 +1697,21 @@ func TestAttachmentDownloadTool(t *testing.T) {
 	if data, err := os.ReadFile(revision.Path); err != nil || string(data) != v2 {
 		t.Fatalf("revision download = %d bytes, err = %v", len(data), err)
 	}
+	revisionID, err := attachment.ParseReference(second.ID)
+	if err != nil {
+		t.Fatalf("parse revision id: %v", err)
+	}
+	stored, err := server.attachments.Get(context.Background(), revisionID)
+	if err != nil {
+		t.Fatalf("load revision: %v", err)
+	}
+	cached, err := os.ReadFile(stored.Path + ".final")
+	if err != nil {
+		t.Fatalf("download did not write final cache: %v", err)
+	}
+	if string(cached) != v2 {
+		t.Fatalf("final cache after download = %q, want %q", cached, v2)
+	}
 
 	historical := callTool[downloadAttachmentOutput](t, session, "download_attachment", map[string]any{
 		"attachment_id": first.ID,

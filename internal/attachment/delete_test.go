@@ -45,6 +45,12 @@ func TestDeleteTextRemovesTheWholeChain(t *testing.T) {
 	if second.StorageKind != StorageDelta || third.StorageKind != StorageDelta {
 		t.Fatalf("chain storage = %q, %q, want deltas", second.StorageKind, third.StorageKind)
 	}
+	if _, err := service.Read(ctx, ReadInput{ID: third.ID}); err != nil {
+		t.Fatalf("Read(third) error = %v", err)
+	}
+	if _, err := os.Stat(third.Path + finalSuffix); err != nil {
+		t.Fatalf("current final cache: %v", err)
+	}
 
 	// Deleting any text revision removes the whole chain, because the deltas
 	// depend on their base.
@@ -65,6 +71,9 @@ func TestDeleteTextRemovesTheWholeChain(t *testing.T) {
 		}
 		if _, err := os.Stat(item.Path); !errors.Is(err, fs.ErrNotExist) {
 			t.Fatalf("payload for %s still exists: %v", item.ID, err)
+		}
+		if _, err := os.Stat(item.Path + finalSuffix); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("final cache for %s still exists: %v", item.ID, err)
 		}
 	}
 }
