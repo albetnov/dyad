@@ -1,7 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+repo_root="$script_dir"
+while [[ ! -f "$repo_root/go.mod" && "$repo_root" != "/" ]]; do
+	repo_root="$(dirname -- "$repo_root")"
+done
+if [[ ! -f "$repo_root/go.mod" ]]; then
+	printf 'error: no go.mod found above %s\n' "$script_dir" >&2
+	exit 1
+fi
 bin_dir="${HOME}/.local/bin"
 target="${bin_dir}/dyad"
 
