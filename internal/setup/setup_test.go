@@ -500,20 +500,42 @@ func TestConfigureMCPRejectsUnknownAgent(t *testing.T) {
 	}
 }
 
-func TestConfigureSkillsWritesPlanningSkillAndIsIdempotent(t *testing.T) {
+// Catalog order: planning first, then migration.
+var (
+	planningSkillName  = Skills()[0].Name
+	planningSkillBody  = Skills()[0].Content
+	migrationSkillName = Skills()[1].Name
+	migrationSkillBody = Skills()[1].Content
+)
+
+// expectedSkillPaths returns the skill targets setup writes under a root, in
+// report order: both skills for the universal layout, then both for Claude.
+func expectedSkillPaths(root string) []string {
+	var paths []string
+	for _, layout := range []string{".agents", ".claude"} {
+		for _, skill := range Skills() {
+			paths = append(paths, filepath.Join(root, layout, "skills", skill.Name, "SKILL.md"))
+		}
+	}
+	return paths
+}
+
+func TestConfigureSkillsWritesBothSkillsAndIsIdempotent(t *testing.T) {
 	h := newHarness(t, Config{AgentsMD: true, Skills: true, MCPScope: ScopeUser})
 
-	results := h.service.ConfigureSkills(context.Background(), ScopeUser, []AgentID{AgentOMP, AgentClaude})
-	if len(results) != 2 {
-		t.Fatalf("results = %+v, want two layouts", results)
-	}
-	paths := []string{
-		filepath.Join(h.home, ".agents", "skills", planningSkillName, "SKILL.md"),
-		filepath.Join(h.home, ".claude", "skills", planningSkillName, "SKILL.md"),
+	results := h.service.ConfigureSkills(context.Background(), ScopeUser, []AgentID{AgentOMP, AgentClaude}, nil)
+	paths := expectedSkillPaths(h.home)
+	skills := Skills()
+	if len(results) != len(paths) {
+		t.Fatalf("results = %+v, want one per skill file", results)
 	}
 	for i, result := range results {
+		skill := skills[i%len(skills)]
 		if result.Kind != KindSkill {
 			t.Fatalf("results[%d].Kind = %q, want %q", i, result.Kind, KindSkill)
+		}
+		if result.Name != skill.Name+" skill" {
+			t.Fatalf("results[%d].Name = %q, want %q", i, result.Name, skill.Name+" skill")
 		}
 		if result.Action != ActionConfigured {
 			t.Fatalf("results[%d] = %+v, want configured", i, result)
@@ -521,9 +543,8 @@ func TestConfigureSkillsWritesPlanningSkillAndIsIdempotent(t *testing.T) {
 		if result.Target != paths[i] {
 			t.Fatalf("results[%d].Target = %q, want %q", i, result.Target, paths[i])
 		}
-		content := string(h.read(t, paths[i]))
-		if content != planningSkill {
-			t.Fatalf("%s differs from planningSkill", paths[i])
+		if content := string(h.read(t, paths[i])); content != skill.Content {
+			t.Fatalf("%s differs from the %s skill", paths[i], skill.Name)
 		}
 	}
 	if _, err := os.Stat(filepath.Join(h.home, ".omp", "agent", "skills")); !errors.Is(err, os.ErrNotExist) {
@@ -539,30 +560,43 @@ func TestConfigureSkillsWritesPlanningSkillAndIsIdempotent(t *testing.T) {
 		"Only the active phase has subtasks",
 		"Decompose lazily",
 	} {
-		if !strings.Contains(planningSkill, required) {
+		if !strings.Contains(planningSkillBody, required) {
 			t.Fatalf("planningSkill lacks %q", required)
 		}
 	}
-
-	again := h.service.ConfigureSkills(context.Background(), ScopeUser, []AgentID{AgentOMP})
-	if len(again) != 1 || again[0].Action != ActionAlready {
-		t.Fatalf("second results = %+v, want one already-configured layout", again)
+	for _, required := range []string{
+		"name: " + migrationSkillName,
+		"## 1. Inventory the sources",
+		"## 5. Port tasks",
+		"Legacy ID",
+		"Leave the source files in place",
+	} {
+		if !strings.Contains(migrationSkillBody, required) {
+			t.Fatalf("migrationSkill lacks %q", required)
+		}
 	}
-	if content := string(h.read(t, paths[0])); content != planningSkill {
-		t.Fatalf("second run changed %s", paths[0])
+
+	again := h.service.ConfigureSkills(context.Background(), ScopeUser, []AgentID{AgentOMP}, nil)
+	if len(again) != len(skills) {
+		t.Fatalf("second results = %+v, want one per skill file", again)
+	}
+	for i, result := range again {
+		if result.Action != ActionAlready {
+			t.Fatalf("second results[%d] = %+v, want already configured", i, result)
+		}
+		if content := string(h.read(t, paths[i])); content != skills[i].Content {
+			t.Fatalf("second run changed %s", paths[i])
+		}
 	}
 }
 
 func TestConfigureSkillsDeduplicatesProjectLayouts(t *testing.T) {
 	h := newHarness(t, Config{AgentsMD: true, Skills: true, MCPScope: ScopeProject})
 
-	results := h.service.ConfigureSkills(context.Background(), ScopeProject, []AgentID{AgentOMP, AgentClaude, AgentCopilot})
-	if len(results) != 2 {
-		t.Fatalf("results = %+v, want one universal and one Claude layout", results)
-	}
-	paths := []string{
-		filepath.Join(h.root, ".agents", "skills", planningSkillName, "SKILL.md"),
-		filepath.Join(h.root, ".claude", "skills", planningSkillName, "SKILL.md"),
+	results := h.service.ConfigureSkills(context.Background(), ScopeProject, []AgentID{AgentOMP, AgentClaude, AgentCopilot}, nil)
+	paths := expectedSkillPaths(h.root)
+	if len(results) != len(paths) {
+		t.Fatalf("results = %+v, want one per skill file", results)
 	}
 	for i, result := range results {
 		if result.Action != ActionConfigured {
@@ -596,17 +630,109 @@ func TestConfigureSkillsRefreshesOwnedFileAndRejectsUnknownAgent(t *testing.T) {
 		t.Fatalf("write stale skill: %v", err)
 	}
 
-	result := h.service.ConfigureSkills(context.Background(), ScopeProject, []AgentID{AgentOMP})[0]
-	if result.Action != ActionConfigured {
-		t.Fatalf("action = %q, want configured on stale content", result.Action)
+	result := h.service.ConfigureSkills(context.Background(), ScopeProject, []AgentID{AgentOMP}, nil)
+	if len(result) != len(Skills()) {
+		t.Fatalf("results = %+v, want one per skill file", result)
 	}
-	if content := string(h.read(t, path)); content != planningSkill {
+	if result[0].Name != planningSkillName+" skill" || result[0].Action != ActionConfigured {
+		t.Fatalf("results[0] = %+v, want the planning skill configured on stale content", result[0])
+	}
+	if content := string(h.read(t, path)); content != planningSkillBody {
 		t.Fatalf("stale content was not replaced")
 	}
+	if result[1].Name != migrationSkillName+" skill" || result[1].Action != ActionConfigured {
+		t.Fatalf("results[1] = %+v, want the migration skill configured", result[1])
+	}
 
-	failed := h.service.ConfigureSkills(context.Background(), ScopeUser, []AgentID{"nope"})
+	failed := h.service.ConfigureSkills(context.Background(), ScopeUser, []AgentID{"nope"}, nil)
 	if failed[0].Action != ActionFailed || !errors.Is(failed[0].Err, core.ErrInvalidInput) {
 		t.Fatalf("unknown agent = %+v, want ErrInvalidInput", failed[0])
+	}
+}
+
+func TestConfigureSkillsInstallsOnlySelectedSkills(t *testing.T) {
+	h := newHarness(t, Config{AgentsMD: true, Skills: true, MCPScope: ScopeUser})
+
+	results := h.service.ConfigureSkills(context.Background(), ScopeUser, []AgentID{AgentOMP, AgentClaude}, []string{migrationSkillName})
+	if len(results) != 2 {
+		t.Fatalf("results = %+v, want the migration skill once per layout", results)
+	}
+	all := expectedSkillPaths(h.home)
+	for i, result := range results {
+		if result.Name != migrationSkillName+" skill" || result.Action != ActionConfigured {
+			t.Fatalf("results[%d] = %+v, want the migration skill configured", i, result)
+		}
+		if want := all[i*len(Skills())+1]; result.Target != want {
+			t.Fatalf("results[%d].Target = %q, want %q", i, result.Target, want)
+		}
+	}
+	for _, layout := range []string{".agents", ".claude"} {
+		unselected := filepath.Join(h.home, layout, "skills", planningSkillName, "SKILL.md")
+		if _, err := os.Stat(unselected); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("unselected skill was written at %s: %v", unselected, err)
+		}
+	}
+}
+
+func TestConfigureSkillsReportsUnknownSkill(t *testing.T) {
+	h := newHarness(t, Config{AgentsMD: true, Skills: true, MCPScope: ScopeUser})
+
+	results := h.service.ConfigureSkills(context.Background(), ScopeUser, []AgentID{AgentOMP}, []string{"bogus"})
+	if len(results) != 1 {
+		t.Fatalf("results = %+v, want one failure", results)
+	}
+	if results[0].Action != ActionFailed || !errors.Is(results[0].Err, core.ErrInvalidInput) {
+		t.Fatalf("results[0] = %+v, want ErrInvalidInput", results[0])
+	}
+	if _, err := os.Stat(filepath.Join(h.home, ".agents", "skills")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unknown selection wrote a skill directory: %v", err)
+	}
+}
+
+func TestParseSkillNames(t *testing.T) {
+	tests := []struct {
+		name    string
+		values  []string
+		want    []string
+		wantErr bool
+	}{
+		{
+			name:   "every skill",
+			values: []string{planningSkillName, migrationSkillName},
+			want:   []string{planningSkillName, migrationSkillName},
+		},
+		{
+			name:   "catalog order",
+			values: []string{migrationSkillName, planningSkillName},
+			want:   []string{planningSkillName, migrationSkillName},
+		},
+		{
+			name:   "duplicates collapse",
+			values: []string{migrationSkillName, " " + migrationSkillName + " ", migrationSkillName},
+			want:   []string{migrationSkillName},
+		},
+		{name: "unknown name", values: []string{"bogus"}, wantErr: true},
+		{name: "known and unknown", values: []string{planningSkillName, "bogus"}, wantErr: true},
+		{name: "no values", values: nil, wantErr: true},
+		{name: "blank value", values: []string{"  "}, wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := ParseSkillNames(tt.values)
+			if tt.wantErr {
+				if !errors.Is(err, core.ErrInvalidInput) {
+					t.Fatalf("ParseSkillNames(%v) error = %v, want ErrInvalidInput", tt.values, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("ParseSkillNames(%v) error = %v", tt.values, err)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("ParseSkillNames(%v) = %v, want %v", tt.values, got, tt.want)
+			}
+		})
 	}
 }
 

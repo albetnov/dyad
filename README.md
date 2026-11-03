@@ -61,7 +61,12 @@ Run the setup wizard once per repository:
 dyad setup
 ```
 
-It registers the repository, wires Dyad's MCP server into each detected agent CLI, installs the `dyad-planning` skill, and appends a Dyad section to `AGENTS.md`. Every step is idempotent and existing configuration is merged, never replaced. Use `--yes` for non-interactive defaults, `--scope user|project` to choose where configuration lands, and `--no-mcp`, `--no-skills`, or `--no-agents-md` to skip a step.
+It registers the repository, wires Dyad's MCP server into each selected agent CLI (detected agents preselected, undetected ones listed and selectable), installs the `dyad-planning` and `dyad-migration` skills, and appends a Dyad section to `AGENTS.md`. Every step is idempotent and existing configuration is merged, never replaced. Use `--yes` for non-interactive defaults, `--scope user|project` to choose where configuration lands, and `--no-mcp`, `--no-skills`, or `--no-agents-md` to skip a step. The wizard offers both skills preselected and installs the ones you keep; `--skills dyad-planning` selects a subset without prompting, and `--no-skills` skips the step entirely. The playbooks ship as `skills/<name>/SKILL.md` in this repository and are embedded in the binary, so a skills-aware CLI can read them from a checkout without running `dyad`.
+
+| Skill | What it does |
+| --- | --- |
+| [`dyad-planning`](skills/dyad-planning/SKILL.md) | Plan and decompose Dyad work as phases, subtasks, and steps. |
+| [`dyad-migration`](skills/dyad-migration/SKILL.md) | Port existing Markdown specs, task lists, and decision logs into the ledger. |
 
 To configure a client by hand, add a stdio server named `dyad`:
 

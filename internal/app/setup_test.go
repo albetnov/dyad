@@ -140,15 +140,30 @@ func TestSetupCommandRunYesEndToEnd(t *testing.T) {
 	if report.AgentsMD.Action != "configured" || report.AgentsMD.Path != instructions {
 		t.Fatalf("agents_md = %+v, want configured at %q", report.AgentsMD, instructions)
 	}
-	skillPath := filepath.Join(environment.home, ".agents", "skills", "dyad-planning", "SKILL.md")
-	if len(report.Skills) != 1 {
-		t.Fatalf("skills = %+v, want one universal skill", report.Skills)
+	planningPath := filepath.Join(environment.home, ".agents", "skills", "dyad-planning", "SKILL.md")
+	migrationPath := filepath.Join(environment.home, ".agents", "skills", "dyad-migration", "SKILL.md")
+	if len(report.Skills) != 2 {
+		t.Fatalf("skills = %+v, want both universal skills", report.Skills)
 	}
-	if report.Skills[0].Name != "agent skill" || report.Skills[0].Action != "configured" || report.Skills[0].Target != skillPath {
-		t.Fatalf("skills[0] = %+v, want agent skill configured at %q", report.Skills[0], skillPath)
+	targets := map[string]string{}
+	for _, skill := range report.Skills {
+		if skill.Action != "configured" {
+			t.Fatalf("skill %q = %+v, want configured", skill.Name, skill)
+		}
+		targets[skill.Name] = skill.Target
 	}
-	if !strings.Contains(string(readFile(t, skillPath)), "dyad-planning") {
-		t.Fatalf("%s lacks the planning skill", skillPath)
+	wantTargets := map[string]string{
+		"dyad-planning skill":  planningPath,
+		"dyad-migration skill": migrationPath,
+	}
+	if !reflect.DeepEqual(targets, wantTargets) {
+		t.Fatalf("skill targets = %v, want %v", targets, wantTargets)
+	}
+	if !strings.Contains(string(readFile(t, planningPath)), "dyad-planning") {
+		t.Fatalf("%s lacks the planning skill", planningPath)
+	}
+	if !strings.Contains(string(readFile(t, migrationPath)), "dyad-migration") {
+		t.Fatalf("%s lacks the migration skill", migrationPath)
 	}
 	if !strings.Contains(stderr, "✔ omp configured:") {
 		t.Fatalf("stderr = %q, want a progress line on stderr", stderr)
@@ -182,18 +197,29 @@ func TestSetupCommandRunYesEndToEnd(t *testing.T) {
 	if !strings.Contains(updated, "`dyad-planning`") {
 		t.Fatalf("AGENTS.md does not instruct agents to use the planning skill:\n%s", updated)
 	}
+	if !strings.Contains(updated, "`dyad-migration`") {
+		t.Fatalf("AGENTS.md does not instruct agents to use the migration skill:\n%s", updated)
+	}
 
 	firstMCP := readFile(t, mcpPath)
 	firstInstructions := readFile(t, instructions)
-	firstSkill := readFile(t, skillPath)
+	firstSkills := map[string][]byte{
+		planningPath:  readFile(t, planningPath),
+		migrationPath: readFile(t, migrationPath),
+	}
 
 	stdout, _ = run("setup", "--yes", "--json")
 	again := decodeSetupReport(t, stdout)
 	if again.Agents[0].Action != "already_configured" {
 		t.Fatalf("second agents[0] = %+v, want already_configured", again.Agents[0])
 	}
-	if again.Skills[0].Action != "already_configured" {
-		t.Fatalf("second skills[0] = %+v, want already_configured", again.Skills[0])
+	if len(again.Skills) != 2 {
+		t.Fatalf("second skills = %+v, want both universal skills", again.Skills)
+	}
+	for _, skill := range again.Skills {
+		if skill.Action != "already_configured" {
+			t.Fatalf("second skill %q = %+v, want already_configured", skill.Name, skill)
+		}
 	}
 	if again.AgentsMD.Action != "already_configured" {
 		t.Fatalf("second agents_md = %+v, want already_configured", again.AgentsMD)
@@ -204,8 +230,10 @@ func TestSetupCommandRunYesEndToEnd(t *testing.T) {
 	if !bytes.Equal(firstInstructions, readFile(t, instructions)) {
 		t.Fatalf("second run rewrote %s", instructions)
 	}
-	if !bytes.Equal(firstSkill, readFile(t, skillPath)) {
-		t.Fatalf("second run rewrote %s", skillPath)
+	for path, first := range firstSkills {
+		if !bytes.Equal(first, readFile(t, path)) {
+			t.Fatalf("second run rewrote %s", path)
+		}
 	}
 
 	stdout, _ = run("setup", "--yes", "--json", "--scope", "project")
@@ -220,12 +248,77 @@ func TestSetupCommandRunYesEndToEnd(t *testing.T) {
 	if projectScope.Agents[0].Target != projectMCP {
 		t.Fatalf("target = %q, want %q", projectScope.Agents[0].Target, projectMCP)
 	}
-	projectSkill := filepath.Join(environment.repo, ".agents", "skills", "dyad-planning", "SKILL.md")
-	if projectScope.Skills[0].Target != projectSkill {
-		t.Fatalf("skill target = %q, want %q", projectScope.Skills[0].Target, projectSkill)
+	if len(projectScope.Skills) != 2 {
+		t.Fatalf("project skills = %+v, want both universal skills", projectScope.Skills)
 	}
-	if _, err := os.Stat(projectSkill); err != nil {
-		t.Fatalf("project scope did not write %s: %v", projectSkill, err)
+	for _, skill := range projectScope.Skills {
+		path := filepath.Join(environment.repo, ".agents", "skills", strings.TrimSuffix(skill.Name, " skill"), "SKILL.md")
+		if skill.Target != path {
+			t.Fatalf("skill target = %q, want %q", skill.Target, path)
+		}
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("project scope did not write %s: %v", path, err)
+		}
+	}
+}
+
+func TestSetupCommandSelectsSkills(t *testing.T) {
+	environment := newSetupEnvironment(t, "omp")
+
+	var out, errOut bytes.Buffer
+	application, err := New(&out, &errOut)
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	run := func(args ...string) setupReport {
+		t.Helper()
+		out.Reset()
+		errOut.Reset()
+		if err := application.Run(context.Background(), args); err != nil {
+			t.Fatalf("Run(%v) error = %v, stderr = %q", args, err, errOut.String())
+		}
+		return decodeSetupReport(t, out.String())
+	}
+
+	migrationPath := filepath.Join(environment.home, ".agents", "skills", "dyad-migration", "SKILL.md")
+	planningPath := filepath.Join(environment.home, ".agents", "skills", "dyad-planning", "SKILL.md")
+
+	report := run("setup", "--yes", "--json", "--skills", "dyad-migration")
+	if len(report.Skills) != 1 {
+		t.Fatalf("skills = %+v, want only the migration skill", report.Skills)
+	}
+	if report.Skills[0].Name != "dyad-migration skill" || report.Skills[0].Target != migrationPath || report.Skills[0].Action != "configured" {
+		t.Fatalf("skills[0] = %+v, want the migration skill configured at %q", report.Skills[0], migrationPath)
+	}
+	if _, err := os.Stat(planningPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("excluded skill was written at %s: %v", planningPath, err)
+	}
+
+	again := run("setup", "--yes", "--json", "--skills", "dyad-migration")
+	if len(again.Skills) != 1 || again.Skills[0].Action != "already_configured" {
+		t.Fatalf("second skills = %+v, want one already-configured migration skill", again.Skills)
+	}
+
+	all := run("setup", "--yes", "--json")
+	if len(all.Skills) != 2 {
+		t.Fatalf("skills = %+v, want both default skills", all.Skills)
+	}
+	actions := map[string]string{}
+	for _, skill := range all.Skills {
+		actions[skill.Name] = skill.Action
+	}
+	wantActions := map[string]string{
+		"dyad-planning skill":  "configured",
+		"dyad-migration skill": "already_configured",
+	}
+	if !reflect.DeepEqual(actions, wantActions) {
+		t.Fatalf("actions = %v, want %v", actions, wantActions)
+	}
+
+	out.Reset()
+	errOut.Reset()
+	if err := application.Run(context.Background(), []string{"setup", "--yes", "--json", "--skills", "bogus"}); !errors.Is(err, core.ErrInvalidInput) {
+		t.Fatalf("Run(bogus skill) error = %v, want ErrInvalidInput", err)
 	}
 }
 

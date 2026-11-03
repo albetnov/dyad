@@ -28,8 +28,11 @@ type SetupOptions struct {
 	NoMCP bool
 	// NoAgentsMD skips the AGENTS.md section.
 	NoAgentsMD bool
-	// NoSkills skips the agent planning-skill installation.
+	// NoSkills skips agent skill installation.
 	NoSkills bool
+	// Skills limits installation to the named skills. An empty list installs
+	// every skill; NoSkills skips the step entirely.
+	Skills []string
 	// Scope forces an MCP scope instead of asking.
 	Scope string
 }
@@ -53,7 +56,7 @@ func newSetupCommand(deps Deps) *cobra.Command {
 		Short: "Register this repository and wire Dyad into agent CLIs",
 		Long: "Register this repository and wire Dyad into agent CLIs.\n\n" +
 			"The wizard registers the repository, configures each detected agent CLI to " +
-			"launch Dyad's MCP server, installs the dyad-planning skill, and appends a " +
+			"launch Dyad's MCP server, installs the dyad-planning and dyad-migration skills, and appends a " +
 			"Dyad section to AGENTS.md. Every step is idempotent and existing " +
 			"configuration is merged, never replaced.",
 		Args: cobra.NoArgs,
@@ -62,6 +65,13 @@ func newSetupCommand(deps Deps) *cobra.Command {
 				if _, err := setup.ParseScope(options.Scope); err != nil {
 					return err
 				}
+			}
+			if cmd.Flags().Changed("skills") {
+				names, err := setup.ParseSkillNames(options.Skills)
+				if err != nil {
+					return err
+				}
+				options.Skills = names
 			}
 			if deps.Setup == nil {
 				return errors.New("setup command is not configured")
@@ -75,7 +85,9 @@ func newSetupCommand(deps Deps) *cobra.Command {
 	cmd.Flags().BoolVar(&options.NoMCP, "no-mcp", false, "skip agent MCP configuration")
 	cmd.Flags().BoolVar(&options.NoAgentsMD, "no-agents-md", false, "skip AGENTS.md configuration")
 	cmd.Flags().BoolVar(&options.NoSkills, "no-skills", false, "skip agent skill installation")
+	cmd.Flags().StringSliceVar(&options.Skills, "skills", nil, "skills to install: dyad-planning, dyad-migration (default all)")
 	cmd.Flags().StringVar(&options.Scope, "scope", "", "MCP config scope: user or project")
+	cmd.MarkFlagsMutuallyExclusive("no-skills", "skills")
 
 	return cmd
 }
@@ -180,43 +192,24 @@ func RunSetup(ctx context.Context, deps SetupDeps, options SetupOptions) error {
 		report.Notes = append(report.Notes, "agent MCP configuration disabled")
 	} else {
 		candidates := service.Candidates(scope)
-		offered := selectedCandidates(candidates)
+		offered := supportedCandidates(candidates)
 		ids = service.DefaultSelection(scope)
 
-		if interactive {
-			configure, confirmErr := confirmForm(ctx, deps, "Configure Dyad MCP servers for agent CLIs?", "Configure", "Skip", true)
-			if stop, cancelErr := finishOnAbort(deps, confirmErr); stop || cancelErr != nil {
-				return cancelErr
-			}
-			switch {
-			case !configure:
-				offered, ids = nil, nil
-				report.Notes = append(report.Notes, "agent MCP configuration skipped")
-			case anyUndetected(candidates):
-				showMissing, missingErr := confirmForm(ctx, deps, "Show agent CLIs that are not installed?", "Show", "Hide", false)
-				if stop, cancelErr := finishOnAbort(deps, missingErr); stop || cancelErr != nil {
+		if interactive && len(offered) > 0 {
+			var chosen []string
+			if err := multiSelectForm(ctx, deps, "Agents to configure", agentDescription, agentOptions(offered), &chosen); err != nil {
+				if stop, cancelErr := finishOnAbort(deps, err); stop || cancelErr != nil {
 					return cancelErr
 				}
-				if showMissing {
-					offered = supportedCandidates(candidates)
-				}
 			}
-
-			if len(offered) > 0 {
-				var chosen []string
-				if err := multiSelectForm(ctx, deps, "Agents to configure", agentOptions(offered), &chosen); err != nil {
-					if stop, cancelErr := finishOnAbort(deps, err); stop || cancelErr != nil {
-						return cancelErr
-					}
-				}
-				ids = agentIDs(chosen)
-			} else {
-				ids = nil
-			}
+			ids = agentIDs(chosen)
 		}
 
-		if len(offered) == 0 {
+		switch {
+		case len(offered) == 0:
 			report.Notes = append(report.Notes, "no supported agent CLIs detected")
+		case len(ids) == 0:
+			report.Notes = append(report.Notes, "no agents selected for MCP configuration")
 		}
 		if names := unsupportedNames(candidates); len(names) > 0 {
 			report.Notes = append(report.Notes, fmt.Sprintf("project scope: %s only support user-level MCP configuration", strings.Join(names, ", ")))
@@ -236,20 +229,24 @@ func RunSetup(ctx context.Context, deps SetupDeps, options SetupOptions) error {
 	case options.NoMCP:
 		report.Notes = append(report.Notes, "agent skill installation skipped with --no-mcp")
 	case len(ids) == 0:
-		report.Notes = append(report.Notes, "no agents selected for the planning skill")
+		report.Notes = append(report.Notes, "no agents selected for Dyad skills")
 	default:
-		install := true
-		if interactive {
-			install, err = confirmForm(ctx, deps, "Install the Dyad planning skill for the selected agents?", "Install", "Skip", true)
-			if stop, cancelErr := finishOnAbort(deps, err); stop || cancelErr != nil {
-				return cancelErr
+		selected := options.Skills
+		if len(selected) == 0 {
+			selected = setup.SkillNames()
+			if interactive {
+				if err := multiSelectForm(ctx, deps, "Skills to install", "", skillOptions(), &selected); err != nil {
+					if stop, cancelErr := finishOnAbort(deps, err); stop || cancelErr != nil {
+						return cancelErr
+					}
+				}
 			}
 		}
-		if install {
-			skillResults = service.ConfigureSkills(ctx, scope, ids)
-		} else {
-			report.Notes = append(report.Notes, "agent skill installation skipped")
+		if len(selected) == 0 {
+			report.Notes = append(report.Notes, "no agent skills selected")
+			break
 		}
+		skillResults = service.ConfigureSkills(ctx, scope, ids, selected)
 	}
 	for _, result := range skillResults {
 		fmt.Fprintln(human, resultLine(result))
@@ -392,15 +389,35 @@ func selectForm(ctx context.Context, deps SetupDeps, title string, options []huh
 	return newForm(deps, field).RunWithContext(ctx)
 }
 
-func multiSelectForm(ctx context.Context, deps SetupDeps, title string, options []huh.Option[string], values *[]string) error {
+func multiSelectForm(ctx context.Context, deps SetupDeps, title, description string, options []huh.Option[string], values *[]string) error {
+	// huh subtracts the header height from the field height, so without an
+	// explicit height the list collapses and hides every option. A description
+	// wraps to a second row on narrow terminals, which costs one more row.
+	height := len(options) + 2
+	if description != "" {
+		height++
+	}
 	field := huh.NewMultiSelect[string]().
 		Title(title).
+		Description(description).
 		Options(options...).
-		// huh subtracts the title height from the field height, so without an
-		// explicit height the list collapses and hides every option.
-		Height(len(options) + 2).
+		Height(height).
 		Value(values)
 	return newForm(deps, field).RunWithContext(ctx)
+}
+
+// agentDescription states what the agent multi-select decides and how the
+// detection labels read, because a (not found) row is still selectable.
+const agentDescription = "Detected agents are preselected; a CLI marked (not found) is configured anyway."
+
+// skillOptions renders the skill choices with every skill selected by default.
+func skillOptions() []huh.Option[string] {
+	skills := setup.Skills()
+	options := make([]huh.Option[string], 0, len(skills))
+	for _, skill := range skills {
+		options = append(options, huh.NewOption(skill.Name+" — "+skill.Summary, skill.Name).Selected(true))
+	}
+	return options
 }
 
 // agentOptions renders the multi-select choices and their defaults.
@@ -418,17 +435,6 @@ func agentOptions(candidates []setup.Candidate) []huh.Option[string] {
 	return options
 }
 
-// selectedCandidates keeps the agents offered by default.
-func selectedCandidates(candidates []setup.Candidate) []setup.Candidate {
-	selected := make([]setup.Candidate, 0, len(candidates))
-	for _, candidate := range candidates {
-		if candidate.Selected {
-			selected = append(selected, candidate)
-		}
-	}
-	return selected
-}
-
 // supportedCandidates keeps every agent the scope can configure.
 func supportedCandidates(candidates []setup.Candidate) []setup.Candidate {
 	offered := make([]setup.Candidate, 0, len(candidates))
@@ -438,16 +444,6 @@ func supportedCandidates(candidates []setup.Candidate) []setup.Candidate {
 		}
 	}
 	return offered
-}
-
-// anyUndetected reports whether an agent the user can select is not installed.
-func anyUndetected(candidates []setup.Candidate) bool {
-	for _, candidate := range candidates {
-		if candidate.Supported && !candidate.Detected {
-			return true
-		}
-	}
-	return false
 }
 
 // unsupportedNames lists detected agents the project scope cannot configure.

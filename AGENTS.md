@@ -12,7 +12,7 @@ Use the MCP server (`dyad mcp`) when your client supports it; otherwise run `go 
 
 ### The agent loop
 
-Plan Dyad work in three levels: phases `E1`-`E99`, subtasks `E1.1`-`E1.99`, and steps `E1.1a`-`E1.1z`. Only the active phase carries subtasks; decompose later phases lazily. The `dyad-planning` skill installed by `dyad setup` is the full playbook.
+Plan Dyad work in three levels: phases `E1`-`E99`, subtasks `E1.1`-`E1.99`, and steps `E1.1a`-`E1.1z`. Only the active phase carries subtasks; decompose later phases lazily. The `dyad-planning` skill installed by `dyad setup` is the full playbook. The `dyad-migration` skill ports existing Markdown specs, task lists, flow docs, and decision logs into the ledger, attaching each source and citing it as ATT-n.
 
 1. **Orient with search first.** Run `search` (MCP) or `dyad search` before designing anything. Prior accepted decisions and open questions in other tasks and projects are binding context, not suggestions.
 2. **Claim the task.** `claim_task`, or `dyad task claim TSK-n`. Claim metadata is advisory and never an authorization gate.
@@ -61,6 +61,10 @@ The architecture is **feature-first domain packages with transport/storage adapt
 
 ```text
 cmd/dyad/main.go
+
+skills/          # Agent Skill sources: one SKILL.md per skill, embedded by package skills
+  dyad-planning/SKILL.md
+  dyad-migration/SKILL.md
 
 internal/
   app/           # composition root: open DB, construct services, wire adapters
@@ -116,9 +120,13 @@ cmd/dyad
          ├── internal/search ───> internal/core
          ├── internal/export ───> internal/project, internal/task, internal/decision, internal/question, internal/release, internal/attachment, internal/core
          ├── internal/ledgersync ───> internal/export, internal/project, internal/core
-         ├── internal/setup ───> internal/project, internal/core
+         ├── internal/setup ───> internal/project, internal/core, skills
          └── internal/store/sqlite ──> internal/project, internal/task, internal/decision, internal/question, internal/release, internal/attachment, internal/search, internal/export, internal/ledgersync, internal/core
+
+skills (root package) ──> standard library, go:embed
 ```
+
+`skills/` is the single source of the Agent Skills `dyad setup` installs: one directory per skill holding its `SKILL.md`, embedded by the root `skills` package and written verbatim by `internal/setup`. Skill text never lives in Go source, and a skill added to the directory must be added to the package catalog; the package test fails otherwise.
 
 - Feature services expose `core.ChangeHook`; `internal/app` subscribes it to `ledgersync` after a successful ledger mutation. Hook failures never fail the write.
 

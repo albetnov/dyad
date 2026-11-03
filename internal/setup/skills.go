@@ -7,88 +7,13 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
 
 	"github.com/albetnov/dyad/internal/core"
+	"github.com/albetnov/dyad/skills"
 )
-
-// planningSkillName is the directory name and frontmatter name of the skill
-// setup installs for agent CLIs.
-const planningSkillName = "dyad-planning"
-
-// planningSkillDescription is the routing description agents match against.
-const planningSkillDescription = "Plan, break down, or execute Dyad work as phases, subtasks, and steps. Use when creating or reorganizing Dyad tasks, numbering epics (E1-E99), or deciding how deep to decompose a phase."
-
-// planningSkill is written verbatim as SKILL.md. The hierarchy is opinionated
-// on purpose: phases are E1-E99, subtasks E1.1-E1.99, steps E1.1a-E1.1z, and
-// only the active phase carries subtasks.
-const planningSkill = `---
-name: ` + planningSkillName + `
-description: ` + planningSkillDescription + `
----
-
-# Dyad planning
-
-Dyad is the plan. Shape it in three levels and decompose it in the direction the work moves.
-
-## The hierarchy
-
-| Level   | Title prefix  | Parent  | Range                 |
-| ------- | ------------- | ------- | --------------------- |
-| Phase   | ` + "`E1 — ...`" + `    | none    | ` + "`E1`-`E99`" + `         |
-| Subtask | ` + "`E1.1 — ...`" + `  | phase   | ` + "`E1.1`-`E1.99`" + `     |
-| Step    | ` + "`E1.1a — ...`" + ` | subtask | ` + "`E1.1a`-`E1.1z`" + `    |
-
-Create each phase as a root task, its subtasks as children, and its steps as
-children of a subtask. Three levels is the whole ladder: a step is where
-decomposition stops. A title carries its number, so ` + "`E1.1a`" + ` names its
-phase and subtask without reading the tree.
-
-## One active phase
-
-Only the active phase has subtasks. Every other phase stays a single root task
-with no children. Break down the next phase only when it becomes active.
-
-Filling an empty ledger: create the phases you can name, numbered from ` + "`E1`" + `,
-and break down only ` + "`E1`" + ` to depth 2. Leave later phases as single tasks and
-create no ` + "`E1.x.y`" + ` steps yet.
-
-## Decompose lazily
-
-The plan follows the phase, not the other way around. Accepted decisions and
-discovered work routinely invalidate detail planned too early.
-
-1. When a phase becomes active, create or revise its ` + "`E1.x`" + ` subtasks. Create
-   only what the phase can finish.
-2. When a subtask starts, create its ` + "`E1.x.y`" + ` steps. Steps are disposable:
-   rewrite them when a decision changes the path.
-3. When a subtask finishes, update the phase description with what shipped,
-   what remains, and the verification run.
-4. When a phase finishes, record its outcome and break down the next phase.
-
-Lazy means late, not vague: every created task still carries a concrete title,
-description, path scopes, and acceptance criteria.
-
-## Use the ledger
-
-1. ` + "`search`" + ` for prior decisions and open questions before planning.
-2. ` + "`claim_task`" + ` the phase, then load ` + "`get_task_execution_bundle`" + `.
-3. Turn an ambiguity into ` + "`raise_open_question`" + `; move the task to ` + "`blocked`" + `
-   until it is answered.
-4. Turn each design choice or deferral into ` + "`raise_decision_request`" + `, then
-   accept or reject it.
-5. Move status with ` + "`update_task_status`" + ` and a summary that names the phase.
-
-## Done
-
-The plan is correct when:
-
-- every task's prefix matches its parent chain (` + "`E1.1a`" + ` sits under ` + "`E1.1`" + `,
-  which sits under ` + "`E1`" + `);
-- no phase other than the active one has children;
-- no task has a fourth-level child;
-- every started subtask has the steps it needs, and no future phase has any;
-- every acceptance criterion is satisfied by work, not by a plan entry.
-`
 
 // skillDir resolves the skill directory for a layout and scope.
 func (s *Service) skillDir(layout skillLayout, scope Scope) (string, error) {
@@ -116,11 +41,69 @@ func skillLabel(layout skillLayout) string {
 	return "agent skill"
 }
 
-// ConfigureSkills installs the planning skill once for each distinct layout the
-// selected agents need, in input order. A failure is reported for that layout
-// and never aborts the rest.
-func (s *Service) ConfigureSkills(_ context.Context, scope Scope, ids []AgentID) []Result {
-	results := make([]Result, 0, len(ids))
+// Skills returns the shipped Agent Skills in report order. The playbooks live in
+// the repository skills directory and are embedded at build time.
+func Skills() []skills.Skill {
+	return skills.All()
+}
+
+// SkillNames returns the shipped skill names in report order.
+func SkillNames() []string {
+	shipped := skills.All()
+	names := make([]string, 0, len(shipped))
+	for _, skill := range shipped {
+		names = append(names, skill.Name)
+	}
+	return names
+}
+
+// ParseSkillNames validates requested skill names and returns them in catalog
+// order without duplicates. An empty request is an error: skipping the step is
+// the caller's switch, never an empty selection.
+func ParseSkillNames(values []string) ([]string, error) {
+	if len(values) == 0 {
+		return nil, fmt.Errorf("%w: no skill names given", core.ErrInvalidInput)
+	}
+
+	wanted := make(map[string]bool, len(values))
+	for _, value := range values {
+		wanted[strings.TrimSpace(value)] = true
+	}
+
+	names := make([]string, 0, len(wanted))
+	for _, name := range SkillNames() {
+		if wanted[name] {
+			names = append(names, name)
+			delete(wanted, name)
+		}
+	}
+	if len(wanted) > 0 {
+		unknown := make([]string, 0, len(wanted))
+		for name := range wanted {
+			unknown = append(unknown, strconv.Quote(name))
+		}
+		sort.Strings(unknown)
+		return nil, fmt.Errorf("%w: unknown skill %s; known skills: %s",
+			core.ErrInvalidInput, strings.Join(unknown, ", "), strings.Join(SkillNames(), ", "))
+	}
+	return names, nil
+}
+
+// ConfigureSkills installs the selected skills once for each distinct layout
+// the selected agents need, in input order, and reports one result per file. An
+// empty selection installs every skill; a name outside the catalog is reported
+// as a failure. A failure is reported for that file and never aborts the rest.
+func (s *Service) ConfigureSkills(_ context.Context, scope Scope, ids []AgentID, selection []string) []Result {
+	shipped, unknown := selectedSkills(selection)
+	results := make([]Result, 0, len(ids)*len(shipped)+len(unknown))
+	for _, name := range unknown {
+		results = append(results, Result{
+			Kind:   KindSkill,
+			Name:   name + " skill",
+			Action: ActionFailed,
+			Err:    fmt.Errorf("%w: unknown skill %q", core.ErrInvalidInput, name),
+		})
+	}
 	seen := make(map[skillLayout]bool, len(ids))
 	for _, id := range ids {
 		spec, known := specByID(id)
@@ -138,26 +121,68 @@ func (s *Service) ConfigureSkills(_ context.Context, scope Scope, ids []AgentID)
 			continue
 		}
 		seen[spec.skills] = true
-		results = append(results, s.configureSkill(scope, spec.skills))
+		results = append(results, s.configureLayout(scope, spec.skills, shipped)...)
 	}
 	return results
 }
 
-func (s *Service) configureSkill(scope Scope, layout skillLayout) Result {
-	result := Result{Kind: KindSkill, Name: skillLabel(layout)}
-	directory, err := s.skillDir(layout, scope)
-	if err != nil {
-		result.Action = ActionFailed
-		result.Err = err
-		return result
+// selectedSkills keeps the catalog entries named by selection in catalog order.
+// An empty selection means every skill; names outside the catalog are returned
+// separately so the caller can report them.
+func selectedSkills(selection []string) ([]skills.Skill, []string) {
+	shipped := skills.All()
+	if len(selection) == 0 {
+		return shipped, nil
 	}
 
-	path := filepath.Join(directory, planningSkillName, "SKILL.md")
+	wanted := make(map[string]bool, len(selection))
+	for _, name := range selection {
+		wanted[name] = true
+	}
+	selected := make([]skills.Skill, 0, len(shipped))
+	for _, skill := range shipped {
+		if wanted[skill.Name] {
+			selected = append(selected, skill)
+			delete(wanted, skill.Name)
+		}
+	}
+
+	unknown := make([]string, 0, len(wanted))
+	for name := range wanted {
+		unknown = append(unknown, name)
+	}
+	sort.Strings(unknown)
+	return selected, unknown
+}
+
+// configureLayout resolves one skill directory and installs every selected
+// skill into it. A directory failure is one result; otherwise each file reports
+// independently.
+func (s *Service) configureLayout(scope Scope, layout skillLayout, shipped []skills.Skill) []Result {
+	directory, err := s.skillDir(layout, scope)
+	if err != nil {
+		return []Result{{
+			Kind:   KindSkill,
+			Name:   skillLabel(layout),
+			Action: ActionFailed,
+			Err:    err,
+		}}
+	}
+	results := make([]Result, 0, len(shipped))
+	for _, skill := range shipped {
+		results = append(results, s.configureSkill(directory, skill))
+	}
+	return results
+}
+
+func (s *Service) configureSkill(directory string, skill skills.Skill) Result {
+	result := Result{Kind: KindSkill, Name: skill.Name + " skill"}
+	path := filepath.Join(directory, skill.Name, "SKILL.md")
 	result.Target = path
 
 	existing, readErr := s.opts.ReadFile(path)
 	switch {
-	case readErr == nil && bytes.Equal(existing, []byte(planningSkill)):
+	case readErr == nil && bytes.Equal(existing, []byte(skill.Content)):
 		result.Action = ActionAlready
 		return result
 	case readErr != nil && !errors.Is(readErr, fs.ErrNotExist):
@@ -166,7 +191,7 @@ func (s *Service) configureSkill(scope Scope, layout skillLayout) Result {
 		return result
 	}
 
-	if err := s.opts.WriteFile(path, []byte(planningSkill)); err != nil {
+	if err := s.opts.WriteFile(path, []byte(skill.Content)); err != nil {
 		result.Action = ActionFailed
 		result.Err = fmt.Errorf("write %s: %w", path, err)
 		return result

@@ -1,0 +1,4 @@
+interface:
+  display_name: Dyad Planning
+  short_description: Plan Dyad work in phases, subtasks, and numbered steps.
+  default_prompt: Use $dyad-planning to break this work into Dyad tasks.

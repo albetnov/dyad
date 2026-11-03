@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -15,7 +16,7 @@ func TestSetupCommandFlags(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Execute() error = %v", err)
 	}
-	for _, flag := range []string{"--yes", "--json", "--no-mcp", "--no-agents-md", "--no-skills", "--scope"} {
+	for _, flag := range []string{"--yes", "--json", "--no-mcp", "--no-agents-md", "--no-skills", "--skills", "--scope"} {
 		if !strings.Contains(out, flag) {
 			t.Fatalf("help output missing %s:\n%s", flag, out)
 		}
@@ -52,13 +53,42 @@ func TestSetupCommandPassesOptions(t *testing.T) {
 		return nil
 	}}
 
-	_, _, err := execute(t, deps, "setup", "--yes", "--json", "--no-mcp", "--no-agents-md", "--no-skills", "--scope", "project")
+	_, _, err := execute(t, deps, "setup", "--yes", "--json", "--no-mcp", "--no-agents-md", "--skills", "dyad-migration,dyad-planning", "--scope", "project")
 	if err != nil {
 		t.Fatalf("Execute() error = %v", err)
 	}
-	want := SetupOptions{Yes: true, JSON: true, NoMCP: true, NoAgentsMD: true, NoSkills: true, Scope: "project"}
-	if got != want {
+	want := SetupOptions{
+		Yes:        true,
+		JSON:       true,
+		NoMCP:      true,
+		NoAgentsMD: true,
+		Skills:     []string{"dyad-planning", "dyad-migration"},
+		Scope:      "project",
+	}
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("options = %+v, want %+v", got, want)
+	}
+}
+
+func TestSetupCommandRejectsUnknownSkill(t *testing.T) {
+	called := false
+	deps := Deps{Setup: func(context.Context, SetupOptions) error {
+		called = true
+		return nil
+	}}
+
+	for _, args := range [][]string{
+		{"setup", "--yes", "--skills", "bogus"},
+		{"setup", "--yes", "--skills", ""},
+		{"setup", "--yes", "--no-skills", "--skills", "dyad-planning"},
+	} {
+		_, _, err := execute(t, deps, args...)
+		if !errors.Is(err, core.ErrInvalidInput) && !strings.Contains(errText(err), "no-skills") {
+			t.Fatalf("Execute(%v) error = %v, want invalid input", args, err)
+		}
+	}
+	if called {
+		t.Fatalf("Setup handler ran despite invalid input")
 	}
 }
 
