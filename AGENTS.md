@@ -228,7 +228,7 @@ TUI testing:
 - Send all diagnostics to stderr or a file. Do not use `fmt.Println`, `log.Print`, or Cobra help output on stdout while serving MCP.
 - MCP tool handlers stay thin: validate input, call a feature service, format the result.
 - Translate domain errors into structured MCP errors. Do not leak SQL or internal paths.
-- Keep tool names and schemas stable. Document breaking changes in the spec and README.
+- Keep tool names and schemas stable. Document breaking changes in the specification attachment and in the tool description itself.
 - Resolve the project from `$PWD` at startup or per tool call. Never create repository-local state.
 
 ## 7. SQLite and GORM conventions
@@ -270,5 +270,6 @@ Use table-driven tests, `t.Helper`, `t.Cleanup`, and `t.TempDir`. Avoid sleeps a
 - Keep changes focused. Do not mix refactors, formatting, and behavior changes without a reason.
 - Update this guide when an architecture rule changes.
 - Update the specification when product behavior changes: attach the revised file to TSK-38 and record the change in an ADR. Never recreate a repository Markdown copy.
+- Keep `README.md` a user overview: what Dyad is, install, quickstart, agent setup, state layout, a short command list, uninstall, and license. Contracts and internals belong in the specification attachment, UI grammar in `DESIGN.md`, and the full command and key surfaces in `dyad --help` and the dashboard's `?` reference (DEC-69).
 - Track non-trivial work as Dyad tasks instead of ad-hoc notes; see [Self-tracking](#self-tracking).
 - Record every design choice and deferral as an ADR in the same change that writes the prose. A doc-only deferral is incomplete.
