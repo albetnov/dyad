@@ -20,7 +20,7 @@ func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	if m.form.Open() || m.tree.Editing() || m.tree.FilterOpen() || m.keymap.IsOpen() || m.finder.IsOpen() || m.glance.Modal() {
+	if m.form.Open() || m.tree.Editing() || m.tree.FilterOpen() || m.keymap.IsOpen() || m.finder.IsOpen() || m.glance.Modal() || m.projectDrawerOpen() {
 		return m, nil
 	}
 	switch m.page {
@@ -56,7 +56,7 @@ func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 
 // handleMouseWheel moves the tree selection or scrolls the inspector.
 func (m Model) handleMouseWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
-	if !m.options.Mouse || m.tooSmall() || m.form.Open() || m.tree.Editing() || m.tree.FilterOpen() || m.keymap.IsOpen() || m.glance.Modal() {
+	if !m.options.Mouse || m.tooSmall() || m.form.Open() || m.tree.Editing() || m.tree.FilterOpen() || m.keymap.IsOpen() || m.glance.Modal() || m.projectDrawerOpen() {
 		return m, nil
 	}
 

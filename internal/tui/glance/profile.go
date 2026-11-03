@@ -50,7 +50,6 @@ const (
 	modalNone modalKind = iota
 	modalProfile
 	modalAddFile
-	modalFileDetail
 )
 
 // ModalHint is one footer hint the root renders while a glance modal owns the
@@ -86,13 +85,6 @@ func (m *Model) OpenAddFile() {
 	m.addSaving = false
 }
 
-// OpenFileDetail opens a read-only card for one stored file.
-func (m *Model) OpenFileDetail(item attachment.Attachment) {
-	copied := item
-	m.detail = &copied
-	m.modal = modalFileDetail
-}
-
 // Modal reports whether a glance modal owns the keyboard.
 func (m Model) Modal() bool {
 	return m.modal != modalNone
@@ -121,7 +113,6 @@ func (m *Model) CloseModal() {
 	m.previewScroll = 0
 	m.profileErr = ""
 	m.addErr = ""
-	m.detail = nil
 	m.suggestions = nil
 }
 
@@ -132,11 +123,6 @@ func (m *Model) ModalKey(msg tea.KeyPressMsg) tea.Cmd {
 		return m.profileKey(msg)
 	case modalAddFile:
 		return m.addFileKey(msg)
-	case modalFileDetail:
-		if msg.Code == tea.KeyEscape {
-			m.CloseModal()
-		}
-		return nil
 	default:
 		return nil
 	}
@@ -342,8 +328,6 @@ func (m Model) Hints() []ModalHint {
 			{Keys: "tab", Desc: "path"},
 			{Keys: "esc", Desc: "cancel"},
 		}
-	case modalFileDetail:
-		return []ModalHint{{Keys: "esc", Desc: "close"}}
 	default:
 		return nil
 	}
@@ -499,11 +483,6 @@ func (m Model) modalTitle() string {
 		return "DESCRIBE"
 	case modalAddFile:
 		return "ADD FILE"
-	case modalFileDetail:
-		if m.detail != nil {
-			return m.detail.ID.String() + "  " + m.detail.Filename
-		}
-		return "FILE"
 	default:
 		return ""
 	}

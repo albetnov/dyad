@@ -130,8 +130,6 @@ type Model struct {
 
 	addErr    string
 	addSaving bool
-
-	detail *attachment.Attachment
 }
 
 type descriptionCache struct {

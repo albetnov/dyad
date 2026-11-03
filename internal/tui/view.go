@@ -17,6 +17,9 @@ func (m Model) bodyLines() []string {
 	if m.form.Modal() {
 		return m.modalBody()
 	}
+	if m.projectDrawerOpen() {
+		return m.projectDrawerBody()
+	}
 	if m.keymap.Full() {
 		return m.keymapBody()
 	}
@@ -90,17 +93,37 @@ func (m Model) deckBody() []string {
 // above and below the card and the columns at its sides, while every cell the
 // card covers is replaced by the card itself. The header and footer never move.
 func (m Model) modalBody() []string {
-	width, height := m.modalWidth(), m.modalHeight()
-	deck := m.pageBody()
 	spec := render.CardSpec{
 		Title:   m.form.Title(),
 		Right:   m.form.ModalRight(),
 		Focused: true,
-		Width:   width,
-		Height:  height,
+		Width:   m.modalWidth(),
+		Height:  m.modalHeight(),
 		Marker:  -1,
 	}
-	card := render.CardLines(m.styles, spec, m.form.Content())
+	return m.overlayCard(spec, m.form.Content())
+}
+
+// projectDrawerBody centers the project-file attachment drawer over Glance.
+func (m Model) projectDrawerBody() []string {
+	spec := render.CardSpec{
+		Title:   m.drawer.Title(),
+		Right:   m.drawer.RightLabel(),
+		Focused: true,
+		Width:   m.projectDrawerWidth(),
+		Height:  m.projectDrawerHeight(),
+		Marker:  m.drawer.Marker(),
+	}
+	return m.overlayCard(spec, m.drawer.Content())
+}
+
+// overlayCard splices a focused card over the live page: the deck keeps the
+// rows above and below the card and the columns at its sides, while every cell
+// the card covers is replaced by the card itself.
+func (m Model) overlayCard(spec render.CardSpec, content []string) []string {
+	deck := m.pageBody()
+	width, height := spec.Width, spec.Height
+	card := render.CardLines(m.styles, spec, content)
 
 	top := max(0, (m.bodyHeight()-height)/2)
 	left := max(0, (m.width-width)/2)
@@ -113,14 +136,14 @@ func (m Model) modalBody() []string {
 		}
 		if m.narrow() {
 			// One card at a time leaves no room for a readable slice of the deck
-			// beside the form, so the card sits on a clear ground while the deck
-			// stays visible above and below.
+			// beside the card, so it sits on a clear ground while the deck stays
+			// visible above and below.
 			lines = append(lines, strings.Repeat(" ", left)+card[i-top]+
 				strings.Repeat(" ", max(0, m.width-left-width)))
 			continue
 		}
 		// A blank cell on each side keeps the card's frame off the deck's cut
-		// glyphs; the rest of the desk recedes behind the focused form.
+		// glyphs; the rest of the desk recedes behind the focused card.
 		prefixEnd := max(0, left-1)
 		suffixStart := min(m.width, left+width+1)
 		prefix := render.Dim(ansi.Cut(deck[i], 0, prefixEnd)) + strings.Repeat(" ", left-prefixEnd)

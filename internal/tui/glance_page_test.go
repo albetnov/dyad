@@ -1,19 +1,25 @@
 package tui
 
 import (
+	"bytes"
 	"errors"
+	"image"
 	"image/color"
+	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/albetnov/dyad/internal/attachment"
+	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/tui/drawer"
 	uiglance "github.com/albetnov/dyad/internal/tui/glance"
+	"github.com/albetnov/dyad/internal/tui/termimage"
 )
 
 func TestInitialPageIsGlance(t *testing.T) {
@@ -379,20 +385,182 @@ func TestGlanceAddFileCompletesAndSaves(t *testing.T) {
 	}
 }
 
-func TestGlanceProjectFileDetail(t *testing.T) {
+func TestGlanceProjectFileDrawer(t *testing.T) {
 	m, loader := glanceModel(t, baseOptions(), 80, 24)
-	item := loader.attachments[0]
-	item.TaskID = nil
-	m.glance.OpenFileDetail(item)
+	item := attachment.Attachment{
+		ID:        99,
+		ProjectID: 1,
+		Filename:  "cover.md",
+		Path:      "/home/dev/maneku/cover.md",
+		MediaType: "text/markdown",
+		Size:      12,
+		Caption:   "Project cover",
+		CreatedAt: fixedNow(),
+	}
+	content := "# Cover\n\nProject context."
+	loader.attachments = append(loader.attachments, item)
+	loader.previews[item.ID] = attachment.Preview{
+		Attachment: item,
+		Data:       []byte(content),
+		Size:       int64(len(content)),
+	}
+	m, _ = send(t, m, attachmentsMsg{attachments: loader.attachments})
+	for range 3 {
+		m, _ = send(t, m, specialKey(tea.KeyTab))
+	}
+
+	m, _ = send(t, m, specialKey(tea.KeyEnter))
+	if !m.projectDrawerOpen() || !m.drawer.Open() || m.page != PageGlance {
+		t.Fatalf("project file drawer = %v/%v on page %v", m.projectDrawerOpen(), m.drawer.Open(), m.page)
+	}
+	selected, ok := m.drawer.SelectedAttachment()
+	if !ok || selected.ID != item.ID {
+		t.Fatalf("selected attachment = %v/%v, want %v", selected.ID, ok, item.ID)
+	}
 	frame := ansi.Strip(m.View().Content)
-	for _, want := range []string{item.Filename, "TYPE", "SIZE", "PROJECT", "URI"} {
+	for _, want := range []string{"cover.md", "TYPE", "SIZE", "CAPTION", "Project cover", "URI", "PATH"} {
 		if !strings.Contains(frame, want) {
-			t.Fatalf("file detail is missing %q:\n%s", want, frame)
+			t.Fatalf("project file drawer is missing %q:\n%s", want, frame)
 		}
 	}
+
+	m, cmd := send(t, m, specialKey(tea.KeyEnter))
+	if cmd == nil {
+		t.Fatal("preview returned no command")
+	}
+	m, _ = send(t, m, runCmd(t, cmd))
+	if !m.drawer.Previewing() {
+		t.Fatal("project file did not open the reader")
+	}
+	frame = ansi.Strip(m.View().Content)
+	if !strings.Contains(frame, "Cover") {
+		t.Fatalf("project file reader is missing the document:\n%s", frame)
+	}
+
 	m, _ = send(t, m, specialKey(tea.KeyEscape))
-	if m.glance.Modal() {
-		t.Fatal("escape did not close the file detail")
+	if !m.drawer.Open() || m.drawer.Previewing() {
+		t.Fatal("escape did not return to the project file list")
+	}
+	m, cmd = send(t, m, keyPress('o'))
+	if cmd == nil {
+		t.Fatal("system open returned no command")
+	}
+	m, _ = send(t, m, runCmd(t, cmd))
+	if len(loader.opened) != 1 || loader.opened[0] != item.ID {
+		t.Fatalf("opened = %v, want %v", loader.opened, item.ID)
+	}
+
+	m, _ = send(t, m, specialKey(tea.KeyEscape))
+	if m.projectDrawerOpen() || m.drawer.Open() {
+		t.Fatal("escape did not close the project file drawer")
+	}
+}
+
+func TestGlanceProjectFileDrawerFitsFloor(t *testing.T) {
+	m, loader := glanceModel(t, baseOptions(), 60, 12)
+	item := attachment.Attachment{
+		ID:        99,
+		ProjectID: 1,
+		Filename:  "cover.md",
+		Path:      "/home/dev/maneku/cover.md",
+		MediaType: "text/markdown",
+		Size:      12,
+		Caption:   "Project cover",
+		CreatedAt: fixedNow(),
+	}
+	loader.attachments = append(loader.attachments, item)
+	m, _ = send(t, m, attachmentsMsg{attachments: loader.attachments})
+	for range 3 {
+		m, _ = send(t, m, specialKey(tea.KeyTab))
+	}
+	m, _ = send(t, m, specialKey(tea.KeyEnter))
+	if !m.projectDrawerOpen() {
+		t.Fatal("project file drawer did not open")
+	}
+	lines := strings.Split(m.View().Content, "\n")
+	if len(lines) != 12 {
+		t.Fatalf("frame has %d lines, want 12", len(lines))
+	}
+	for index, line := range lines {
+		if width := ansi.StringWidth(line); width != 60 {
+			t.Fatalf("line %d width = %d, want 60", index, width)
+		}
+	}
+}
+
+func TestGlanceProjectImageUsesReader(t *testing.T) {
+	options := baseOptions()
+	options.Images = termimage.Support{Kitty: true}
+	m, loader := glanceModel(t, options, 80, 24)
+	item := attachment.Attachment{
+		ID:        99,
+		ProjectID: 1,
+		Filename:  "cover.png",
+		Path:      "/home/dev/maneku/cover.png",
+		MediaType: "image/png",
+		Size:      128,
+		Caption:   "Project cover",
+		CreatedAt: fixedNow(),
+	}
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, image.NewNRGBA(image.Rect(0, 0, 64, 48))); err != nil {
+		t.Fatalf("encode png: %v", err)
+	}
+	loader.attachments = append(loader.attachments, item)
+	loader.imagePreviews[item.ID] = attachment.ImagePreview{
+		Attachment: item,
+		PNG:        encoded.Bytes(),
+		Width:      64,
+		Height:     48,
+		Size:       item.Size,
+	}
+	m, _ = send(t, m, tea.ColorProfileMsg{Profile: colorprofile.TrueColor})
+	m, _ = send(t, m, attachmentsMsg{attachments: loader.attachments})
+	for range 3 {
+		m, _ = send(t, m, specialKey(tea.KeyTab))
+	}
+	m, _ = send(t, m, specialKey(tea.KeyEnter))
+	m, cmd := send(t, m, specialKey(tea.KeyEnter))
+	if cmd == nil {
+		t.Fatal("image preview returned no command")
+	}
+	m, _ = send(t, m, runCmd(t, cmd))
+	if !m.drawer.ImageMode() {
+		t.Fatal("project image did not open the image reader")
+	}
+	if id, _, _, ok := m.drawer.ImagePlacement(); !ok || id != termimage.ImageID(uint32(item.ID)) {
+		t.Fatalf("image placement = %d/%v, want %d", id, ok, termimage.ImageID(uint32(item.ID)))
+	}
+}
+
+func TestGlanceProjectImageFallbackOpensSystem(t *testing.T) {
+	m, loader := glanceModel(t, baseOptions(), 80, 24)
+	item := attachment.Attachment{
+		ID:        99,
+		ProjectID: 1,
+		Filename:  "cover.png",
+		Path:      "/home/dev/maneku/cover.png",
+		MediaType: "image/png",
+		Size:      128,
+		Caption:   "Project cover",
+		CreatedAt: fixedNow(),
+	}
+	loader.attachments = append(loader.attachments, item)
+	m, _ = send(t, m, attachmentsMsg{attachments: loader.attachments})
+	for range 3 {
+		m, _ = send(t, m, specialKey(tea.KeyTab))
+	}
+	m, _ = send(t, m, specialKey(tea.KeyEnter))
+	m, cmd := send(t, m, specialKey(tea.KeyEnter))
+	if cmd == nil {
+		t.Fatal("system open returned no command")
+	}
+	m, _ = send(t, m, runCmd(t, cmd))
+	if len(loader.opened) != 1 || loader.opened[0] != core.AttachmentID(item.ID) {
+		t.Fatalf("opened = %v, want %v", loader.opened, item.ID)
+	}
+	if m.drawer.ImageMode() {
+		t.Fatal("unsupported terminal opened the image reader")
 	}
 }
 
@@ -447,9 +615,22 @@ func modalFrames() []modalFrame {
 			return m
 		}},
 		{name: "glance_file_80x24", width: 80, height: 24, prepare: func(t *testing.T, m Model, loader *fakeLoader) Model {
-			item := loader.attachments[0]
-			item.TaskID = nil
-			m.glance.OpenFileDetail(item)
+			item := attachment.Attachment{
+				ID:        99,
+				ProjectID: 1,
+				Filename:  "cover.md",
+				Path:      "/home/dev/maneku/cover.md",
+				MediaType: "text/markdown",
+				Size:      12,
+				Caption:   "Project cover",
+				CreatedAt: fixedNow(),
+			}
+			loader.attachments = append(loader.attachments, item)
+			m, _ = send(t, m, attachmentsMsg{attachments: loader.attachments})
+			for range 3 {
+				m, _ = send(t, m, specialKey(tea.KeyTab))
+			}
+			m, _ = send(t, m, specialKey(tea.KeyEnter))
 			return m
 		}},
 	}
@@ -545,34 +726,5 @@ func TestGlanceRowOpensOnSecondClick(t *testing.T) {
 	m, _ = send(t, m, tea.MouseClickMsg{X: 8, Y: y, Button: tea.MouseLeft})
 	if m.page != PageDocket {
 		t.Fatalf("second click did not open the task; page = %v", m.page)
-	}
-}
-
-func TestGlanceOpensProjectFileDetail(t *testing.T) {
-	m, loader := glanceModel(t, baseOptions(), 80, 24)
-	projectFile := attachment.Attachment{
-		ID:        99,
-		ProjectID: 1,
-		Filename:  "cover.md",
-		Path:      "/home/dev/maneku/cover.md",
-		MediaType: "text/markdown",
-		Size:      12,
-		Caption:   "Project cover",
-		CreatedAt: fixedNow(),
-	}
-	loader.attachments = append(loader.attachments, projectFile)
-	m, _ = send(t, m, attachmentsMsg{attachments: loader.attachments})
-	for range 3 {
-		m, _ = send(t, m, specialKey(tea.KeyTab))
-	}
-	m, _ = send(t, m, specialKey(tea.KeyEnter))
-	if !m.glance.Modal() {
-		t.Fatal("project file did not open its detail card")
-	}
-	frame := ansi.Strip(m.View().Content)
-	for _, want := range []string{"cover.md", "PROJECT", "Project cover", "URI"} {
-		if !strings.Contains(frame, want) {
-			t.Fatalf("project file detail is missing %q:\n%s", want, frame)
-		}
 	}
 }

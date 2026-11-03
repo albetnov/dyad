@@ -190,6 +190,8 @@ type Model struct {
 	keymap keymap.Model
 
 	drawer         drawer.Model
+	projectFiles   []attachment.Attachment
+	projectDrawer  bool
 	decisions      []decision.Decision
 	questions      []question.Question
 	recordsLoaded  bool
@@ -348,6 +350,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case attachmentsMsg:
 		m.glance.SetFiles(msg.attachments, msg.err)
+		if msg.err == nil {
+			m.projectFiles = msg.attachments
+		}
 		return m, nil
 	case uiglance.DescriptionSavedMsg:
 		m.glance.FinishDescription(msg.Project, msg.Err)
@@ -569,6 +574,9 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.finder.IsOpen() {
 		return m.handleFinderKey(msg)
+	}
+	if m.projectDrawerOpen() {
+		return m, m.projectDrawerKey(msg)
 	}
 	if m.tree.Editing() {
 		return m, m.searchKey(msg)
@@ -855,9 +863,49 @@ func (m *Model) openDrawer(kind drawer.Kind) tea.Cmd {
 // closeDrawer drops the drawer and its load state.
 func (m *Model) closeDrawer() {
 	m.drawer.Close()
+	m.projectDrawer = false
 	m.recordsErr = nil
 	m.recordsLoading = false
 	m.syncCatalog()
+}
+
+// projectDrawerOpen reports whether the project-file drawer is overlaying
+// Glance.
+func (m Model) projectDrawerOpen() bool {
+	return m.projectDrawer && m.page == PageGlance
+}
+
+// projectDrawerKey owns the keyboard while the project-file drawer is open.
+func (m *Model) projectDrawerKey(msg tea.KeyPressMsg) tea.Cmd {
+	if key.Matches(msg, m.keys.Back) {
+		if m.drawer.Previewing() {
+			return m.closePreviewCmd()
+		}
+		m.closeDrawer()
+		m.focus = FocusTree
+		m.relayout()
+		return nil
+	}
+	if key.Matches(msg, m.keys.Open) {
+		return m.openAttachmentCmd()
+	}
+	if !m.drawer.Previewing() && key.Matches(msg, m.keys.Toggle) {
+		item, ok := m.drawer.SelectedAttachment()
+		if ok {
+			switch {
+			case attachment.IsTextMedia(item.MediaType):
+				m.drawer.SetPreviewLoading(item)
+				return m.previewAttachmentCmd(item.ID)
+			case attachment.SupportsImagePreview(item.MediaType) && m.imagesAvailable():
+				m.drawer.SetImageLoading(item)
+				return m.previewImageCmd(item.ID)
+			default:
+				return m.openAttachmentCmd()
+			}
+		}
+	}
+	_ = m.drawer.Update(msg)
+	return nil
 }
 
 // recordsCmd loads the project's decisions, open questions, and releases.

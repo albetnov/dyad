@@ -4,6 +4,7 @@ import (
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/albetnov/dyad/internal/attachment"
 	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/tui/drawer"
 	uiglance "github.com/albetnov/dyad/internal/tui/glance"
@@ -113,8 +114,7 @@ func (m *Model) openGlanceSelection() tea.Cmd {
 			return nil
 		}
 		if selected.TaskID == nil {
-			m.glance.OpenFileDetail(selected)
-			return nil
+			return m.openProjectAttachment(selected.ID)
 		}
 		return m.openTaskAttachment(*selected.TaskID, selected.ID)
 	default:
@@ -153,6 +153,34 @@ func (m *Model) openQuestion(id core.QuestionID) tea.Cmd {
 	m.focus = FocusInspector
 	m.relayout()
 	return cmd
+}
+
+// openProjectAttachment opens the project-owned files in the attachment drawer
+// as a centered card over Glance, selecting the chosen record.
+func (m *Model) openProjectAttachment(attachmentID core.AttachmentID) tea.Cmd {
+	m.finder.Close()
+	if m.drawer.Open() {
+		m.drawer.Close()
+	}
+	m.drawer.Toggle(drawer.KindAttachments)
+	m.projectDrawer = true
+	m.drawer.SetAttachments(0, m.projectAttachmentList())
+	m.drawer.SelectAttachment(attachmentID)
+	m.drawer.SetFocus(true)
+	m.focus = FocusInspector
+	m.relayout()
+	return nil
+}
+
+// projectAttachmentList filters the snapshot down to project-owned files.
+func (m Model) projectAttachmentList() []attachment.Attachment {
+	files := make([]attachment.Attachment, 0, len(m.projectFiles))
+	for _, item := range m.projectFiles {
+		if item.TaskID == nil {
+			files = append(files, item)
+		}
+	}
+	return files
 }
 
 // openTaskAttachment routes to the docket, selects the owning task, and opens

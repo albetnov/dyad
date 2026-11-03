@@ -9,7 +9,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/albetnov/dyad/internal/tui/render"
-	"github.com/albetnov/dyad/internal/tui/theme"
 )
 
 // overlayModal draws the open modal centred over the dimmed page.
@@ -52,8 +51,6 @@ func (m Model) modalCard(width, height int) (render.CardSpec, []string) {
 		return spec, m.profileContent(contentWidth, contentHeight)
 	case modalAddFile:
 		return spec, m.addFileContent(contentWidth, contentHeight)
-	case modalFileDetail:
-		return spec, m.fileDetailContent(contentWidth)
 	default:
 		return spec, nil
 	}
@@ -206,41 +203,4 @@ func (m Model) suggestionSheet(width, height int) []string {
 		Focused: true,
 		Marker:  m.suggestIndex - start,
 	}, content)
-}
-
-func (m Model) fileDetailContent(width int) []string {
-	if m.detail == nil {
-		return nil
-	}
-	item := *m.detail
-	owner := "PROJECT"
-	if item.TaskID != nil {
-		owner = item.TaskID.String()
-	}
-	lines := []string{}
-	lines = append(lines, detailText(m.styles, "TYPE", item.MediaType, width)...)
-	lines = append(lines, detailText(m.styles, "SIZE", render.FormatBytes(item.Size), width)...)
-	lines = append(lines, detailText(m.styles, "OWNER", owner, width)...)
-	lines = append(lines, detailText(m.styles, "CAPTION", item.Caption, width)...)
-	lines = append(lines, detailText(m.styles, "URI", item.URI(), width)...)
-	lines = append(lines, detailText(m.styles, "PATH", item.Path, width)...)
-	return lines
-}
-
-func detailText(styles theme.Styles, label, value string, width int) []string {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return nil
-	}
-	valueWidth := max(1, width-render.LabelWidth-2)
-	wrapped := render.Wrap(value, valueWidth)
-	lines := make([]string, 0, len(wrapped))
-	for index, line := range wrapped {
-		if index == 0 {
-			lines = append(lines, styles.Muted.Render(fmt.Sprintf("%-*s", render.LabelWidth, label))+"  "+line)
-			continue
-		}
-		lines = append(lines, strings.Repeat(" ", render.LabelWidth+2)+line)
-	}
-	return lines
 }

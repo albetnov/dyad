@@ -32,10 +32,15 @@ func (m *Model) relayout() {
 	}
 	m.drawer.SetGeometry(m.inspectorContentWidth(), m.paneRows)
 	m.drawer.SetFocus(m.focus == FocusInspector)
+	if m.projectDrawerOpen() {
+		width, height := m.projectDrawerWidth(), m.projectDrawerHeight()
+		m.drawer.SetGeometry(max(1, width-4), max(1, height-2))
+		m.drawer.SetFocus(true)
+	}
 	m.finder.SetGeometry(m.inspectorContentWidth(), m.paneRows)
 	m.finder.SetFocus(m.focus == FocusInspector)
 	m.glance.SetGeometry(m.width, m.height)
-	m.glance.SetActive(m.page == PageGlance && !m.form.Modal())
+	m.glance.SetActive(m.page == PageGlance && !m.form.Modal() && !m.projectDrawerOpen())
 	m.releases.SetGeometry(m.width, m.bodyHeight())
 	m.releases.SetFocus(m.page == PageReleases && m.focus == FocusReleaseList)
 }
@@ -58,6 +63,18 @@ func (m Model) modalWidth() int {
 // actually use so the deck stays visible above and below at roomy sizes.
 func (m Model) modalHeight() int {
 	return m.modalContentHeight() + 2
+}
+
+// projectDrawerWidth is the centered attachment card over Glance. It stays
+// narrower than the full page so the ledger remains visible behind it.
+func (m Model) projectDrawerWidth() int {
+	return clamp(m.width-8, 52, 104)
+}
+
+// projectDrawerHeight is the attachment card's height. It leaves one row of
+// deck above and below and caps itself so the card never becomes the page.
+func (m Model) projectDrawerHeight() int {
+	return max(5, min(m.bodyHeight()-2, 28))
 }
 
 // modalContentHeight shrinks the body budget until the layout it would produce

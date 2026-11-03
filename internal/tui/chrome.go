@@ -241,6 +241,9 @@ func (m Model) footerHints() []hint {
 			{keys: "esc", desc: "cancel"},
 		}
 	}
+	if m.projectDrawerOpen() {
+		return m.attachmentDrawerHints(false)
+	}
 	if m.page == PageGlance && m.glance.Modal() {
 		hints := make([]hint, 0, 5)
 		for _, item := range m.glance.Hints() {
@@ -262,46 +265,7 @@ func (m Model) footerHints() []hint {
 	}
 	if m.drawer.Open() && m.focus == FocusInspector &&
 		m.drawer.Kind() == drawer.KindAttachments {
-		if m.drawer.Previewing() {
-			if m.drawer.ImageMode() {
-				return []hint{
-					{keys: "o", desc: "system"},
-					{keys: "esc", desc: "back"},
-				}
-			}
-			if m.drawer.TOCMode() {
-				return []hint{
-					{keys: "j/k", desc: "section"},
-					{keys: "enter", desc: "read"},
-					{keys: "esc", desc: "back"},
-				}
-			}
-			hints := []hint{{keys: "j/k", desc: "scroll"}}
-			if m.drawer.HasSections() {
-				hints = append(hints,
-					hint{keys: "h/l", desc: "section"},
-					hint{keys: "t", desc: "contents"},
-				)
-			} else {
-				hints = append(hints, hint{keys: "pgup/dn", desc: "page"})
-			}
-			hints = append(hints,
-				hint{keys: "o", desc: "system"},
-				hint{keys: "esc", desc: "back"},
-			)
-			return hints
-		}
-		hints := []hint{{keys: "space", desc: "keys"}}
-		if item, ok := m.drawer.SelectedAttachment(); ok && m.attachmentPreviews(item) {
-			hints = append(hints, hint{keys: "enter", desc: "preview"})
-		} else if ok {
-			hints = append(hints, hint{keys: "enter", desc: "open"})
-		}
-		return append(hints,
-			hint{keys: "o", desc: "system"},
-			hint{keys: "j/k", desc: "move"},
-			hint{keys: "esc", desc: "close"},
-		)
+		return m.attachmentDrawerHints(true)
 	}
 	if m.drawer.Open() && m.focus == FocusInspector {
 		return []hint{
@@ -336,6 +300,53 @@ func (m Model) footerHints() []hint {
 		{keys: "tab", desc: paneLabel, action: actionPane},
 		{keys: "q", desc: "quit", action: actionQuit},
 	}
+}
+
+// attachmentDrawerHints describes the attachment list or reader. The project
+// overlay omits the leader hint because the overlay owns every key.
+func (m Model) attachmentDrawerHints(withKeys bool) []hint {
+	if m.drawer.Previewing() {
+		if m.drawer.ImageMode() {
+			return []hint{
+				{keys: "o", desc: "system"},
+				{keys: "esc", desc: "back"},
+			}
+		}
+		if m.drawer.TOCMode() {
+			return []hint{
+				{keys: "j/k", desc: "section"},
+				{keys: "enter", desc: "read"},
+				{keys: "esc", desc: "back"},
+			}
+		}
+		hints := []hint{{keys: "j/k", desc: "scroll"}}
+		if m.drawer.HasSections() {
+			hints = append(hints,
+				hint{keys: "h/l", desc: "section"},
+				hint{keys: "t", desc: "contents"},
+			)
+		} else {
+			hints = append(hints, hint{keys: "pgup/dn", desc: "page"})
+		}
+		return append(hints,
+			hint{keys: "o", desc: "system"},
+			hint{keys: "esc", desc: "back"},
+		)
+	}
+	hints := make([]hint, 0, 5)
+	if withKeys {
+		hints = append(hints, hint{keys: "space", desc: "keys"})
+	}
+	if item, ok := m.drawer.SelectedAttachment(); ok && m.attachmentPreviews(item) {
+		hints = append(hints, hint{keys: "enter", desc: "preview"})
+	} else if ok {
+		hints = append(hints, hint{keys: "enter", desc: "open"})
+	}
+	return append(hints,
+		hint{keys: "o", desc: "system"},
+		hint{keys: "j/k", desc: "move"},
+		hint{keys: "esc", desc: "close"},
+	)
 }
 
 // fittedHints drops hints from the end until the line fits the frame.
