@@ -8,7 +8,6 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/albetnov/dyad/internal/attachment"
 	"github.com/albetnov/dyad/internal/task"
 	"github.com/albetnov/dyad/internal/tui/drawer"
 	"github.com/albetnov/dyad/internal/tui/editor"
@@ -264,6 +263,12 @@ func (m Model) footerHints() []hint {
 	if m.drawer.Open() && m.focus == FocusInspector &&
 		m.drawer.Kind() == drawer.KindAttachments {
 		if m.drawer.Previewing() {
+			if m.drawer.ImageMode() {
+				return []hint{
+					{keys: "o", desc: "system"},
+					{keys: "esc", desc: "back"},
+				}
+			}
 			if m.drawer.TOCMode() {
 				return []hint{
 					{keys: "j/k", desc: "section"},
@@ -287,7 +292,7 @@ func (m Model) footerHints() []hint {
 			return hints
 		}
 		hints := []hint{{keys: "space", desc: "keys"}}
-		if item, ok := m.drawer.SelectedAttachment(); ok && attachment.IsTextMedia(item.MediaType) {
+		if item, ok := m.drawer.SelectedAttachment(); ok && m.attachmentPreviews(item) {
 			hints = append(hints, hint{keys: "enter", desc: "preview"})
 		} else if ok {
 			hints = append(hints, hint{keys: "enter", desc: "open"})

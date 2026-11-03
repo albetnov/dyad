@@ -5,13 +5,25 @@ package drawer
 import (
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
 
 	"github.com/albetnov/dyad/internal/attachment"
 	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/decision"
 	"github.com/albetnov/dyad/internal/question"
 	"github.com/albetnov/dyad/internal/tui/keys"
+	"github.com/albetnov/dyad/internal/tui/termimage"
 	"github.com/albetnov/dyad/internal/tui/theme"
+)
+
+// previewKind selects what the attachment reader shows.
+type previewKind int
+
+const (
+	// previewText is the plain text or Markdown reader.
+	previewText previewKind = iota
+	// previewImage is the inline raster image reader.
+	previewImage
 )
 
 // Kind identifies the record list occupying the inspector.
@@ -34,6 +46,7 @@ const (
 type previewState struct {
 	active     bool
 	loading    bool
+	kind       previewKind
 	attachment attachment.Attachment
 	data       []byte
 	lines      []string
@@ -47,6 +60,14 @@ type previewState struct {
 	tocOffset  int
 	err        error
 	cache      previewCache
+
+	// image holds the decoded preview and the cell grid the placeholder block
+	// occupies. The id is derived from the revision and used by the shell's
+	// graphics commands.
+	image     attachment.ImagePreview
+	imageID   uint32
+	imageCols int
+	imageRows int
 }
 
 // Model is the drawer component: it owns the open kind, the record snapshot it
@@ -68,9 +89,11 @@ type Model struct {
 	preview previewState
 	notice  error
 
-	loaded  bool
-	loading bool
-	err     error
+	loaded       bool
+	loading      bool
+	err          error
+	imageSupport bool
+	imageProfile colorprofile.Profile
 
 	focus bool
 
@@ -87,6 +110,19 @@ func New(styles theme.Styles, binds keys.Map) Model {
 func (m *Model) SetStyles(styles theme.Styles) {
 	m.styles = styles
 	m.preview.cache = previewCache{}
+	m.layoutImage()
+}
+
+// SetImageSupport records whether the terminal can draw inline images. It
+// changes the detail copy and the Enter action, not the record list.
+func (m *Model) SetImageSupport(supported bool) {
+	m.imageSupport = supported
+}
+
+// SetImageProfile records the color profile that addresses the image id. It
+// changes every placeholder cell, so the reader's cache is not involved.
+func (m *Model) SetImageProfile(profile colorprofile.Profile) {
+	m.imageProfile = profile
 }
 
 // SetFocus records whether the drawer owns the keyboard.
@@ -99,6 +135,7 @@ func (m *Model) SetGeometry(width, rows int) {
 	m.width = max(1, width)
 	m.rows = max(1, rows)
 	m.preview.cache = previewCache{}
+	m.layoutImage()
 }
 
 // Toggle opens the drawer on kind, or closes it when it already shows that
@@ -199,10 +236,100 @@ func (m *Model) SelectedAttachment() (attachment.Attachment, bool) {
 	return m.attachments[m.index], true
 }
 
-// SetPreviewLoading opens the reader on item and marks its bytes as loading.
+// SetPreviewLoading opens the text reader on item and marks its bytes as
+// loading.
 func (m *Model) SetPreviewLoading(item attachment.Attachment) {
 	m.notice = nil
-	m.preview = previewState{active: true, loading: true, attachment: item}
+	m.preview = previewState{active: true, loading: true, kind: previewText, attachment: item}
+}
+
+// SetImageLoading opens the image reader on item and marks its bytes as
+// loading.
+func (m *Model) SetImageLoading(item attachment.Attachment) {
+	m.notice = nil
+	m.preview = previewState{
+		active:     true,
+		loading:    true,
+		kind:       previewImage,
+		attachment: item,
+		imageID:    termimage.ImageID(uint32(item.ID)),
+	}
+	m.layoutImage()
+}
+
+// SetImagePreview fills the image reader. The message is ignored when the
+// reader closed or moved to another file while the read was in flight.
+func (m *Model) SetImagePreview(preview attachment.ImagePreview, err error) {
+	if !m.preview.active || m.preview.kind != previewImage || m.kind != KindAttachments {
+		return
+	}
+	if preview.Attachment.ID.Valid() && preview.Attachment.ID != m.preview.attachment.ID {
+		return
+	}
+	m.preview.loading = false
+	m.preview.err = err
+	m.preview.image = preview
+	if err == nil {
+		m.preview.attachment = preview.Attachment
+	}
+	m.layoutImage()
+}
+
+// ImageMode reports whether the open reader shows an image.
+func (m *Model) ImageMode() bool {
+	return m.kind == KindAttachments && m.preview.active && m.preview.kind == previewImage
+}
+
+// ImagePreviewID is the terminal image id the reader holds, or zero.
+func (m *Model) ImagePreviewID() (uint32, bool) {
+	if !m.ImageMode() || m.preview.imageID == 0 {
+		return 0, false
+	}
+	return m.preview.imageID, true
+}
+
+// ImagePlacement is the image id and the cell rectangle its placeholder block
+// occupies. It reports false until the bytes and the geometry are ready.
+func (m *Model) ImagePlacement() (id uint32, cols, rows int, ok bool) {
+	p := m.preview
+	if !m.ImageMode() || p.loading || p.err != nil || p.imageID == 0 ||
+		p.imageCols <= 0 || p.imageRows <= 0 {
+		return 0, 0, 0, false
+	}
+	return p.imageID, p.imageCols, p.imageRows, true
+}
+
+// layoutImage fits the image into the card's content area, reserving one row
+// for the format and size line when the card has room.
+func (m *Model) layoutImage() {
+	p := &m.preview
+	p.imageCols, p.imageRows = 0, 0
+	if !p.active || p.kind != previewImage || p.loading || p.err != nil ||
+		p.image.Width <= 0 || p.image.Height <= 0 {
+		return
+	}
+	rows := m.imageAreaRows()
+	if rows <= 0 || m.width <= 0 {
+		return
+	}
+	p.imageCols, p.imageRows = termimage.Grid(p.image.Width, p.image.Height, m.width, rows)
+}
+
+// imageAreaRows is the image's row budget after the notice and metadata line.
+func (m *Model) imageAreaRows() int {
+	rows := m.rows - len(m.noticeLines(m.width))
+	if rows <= 0 {
+		return 0
+	}
+	if m.imageMetaVisible() {
+		rows--
+	}
+	return max(1, rows)
+}
+
+// imageMetaVisible reserves the bottom line for the source format and size.
+func (m *Model) imageMetaVisible() bool {
+	return m.rows-len(m.noticeLines(m.width)) >= 6 && m.width >= 20
 }
 
 // SetPreview fills the reader. The message is ignored when the reader closed
@@ -222,6 +349,11 @@ func (m *Model) SetPreview(preview attachment.Preview, err error) {
 	m.preview.section = 0
 	m.preview.offsets = nil
 	m.preview.toc = false
+	m.preview.kind = previewText
+	m.preview.image = attachment.ImagePreview{}
+	m.preview.imageID = 0
+	m.preview.imageCols = 0
+	m.preview.imageRows = 0
 	if err != nil {
 		m.preview.data = nil
 		m.preview.lines = nil
@@ -277,6 +409,7 @@ func (m *Model) TOCVisible() bool {
 func (m *Model) SetNotice(err error) {
 	m.notice = err
 	m.ensureVisible()
+	m.layoutImage()
 }
 
 // SetAttachments replaces the file list for a selected task.

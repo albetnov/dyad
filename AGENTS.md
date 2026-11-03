@@ -207,7 +207,9 @@ own subpackage:
 - `editor/` — task forms and the parent/scope pickers;
 - `drawer/` — decision, question, and attachment drawers;
 - `finder/` — cross-project FIND card, query, ranked results, and match detail;
-- `keys/`, `theme/`, `render/` — shared bindings, tokens, rendering.
+- `keys/`, `theme/`, `render/` — shared bindings, tokens, rendering;
+- `termimage/` — Kitty graphics protocol encoding, placeholder cells, and
+  terminal capability detection.
 
 Components receive explicit messages, return `tea.Cmd`, and never import the
 root `tui` package. The root owns I/O, layout, focus, and composition.

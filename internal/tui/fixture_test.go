@@ -1,7 +1,10 @@
 package tui
 
 import (
+	"bytes"
 	"context"
+	"image"
+	"image/png"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -44,6 +47,8 @@ type fakeLoader struct {
 	attachments   []attachment.Attachment
 	previews      map[core.AttachmentID]attachment.Preview
 	previewErr    error
+	imagePreviews map[core.AttachmentID]attachment.ImagePreview
+	imageErr      error
 	opened        []core.AttachmentID
 	openErr       error
 	cuts          []release.CutInput
@@ -115,6 +120,19 @@ func (f *fakeLoader) PreviewAttachment(_ context.Context, id core.AttachmentID) 
 		return preview, nil
 	}
 	return attachment.Preview{}, core.ErrNotFound
+}
+
+func (f *fakeLoader) PreviewImageAttachment(_ context.Context, id core.AttachmentID) (attachment.ImagePreview, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if f.imageErr != nil {
+		return attachment.ImagePreview{}, f.imageErr
+	}
+	if preview, ok := f.imagePreviews[id]; ok {
+		return preview, nil
+	}
+	return attachment.ImagePreview{}, core.ErrNotFound
 }
 
 func (f *fakeLoader) OpenAttachment(_ context.Context, item attachment.Attachment) error {
@@ -594,6 +612,23 @@ Run the smoke check.`
 	}
 }
 
+func fixtureImagePreviews() map[core.AttachmentID]attachment.ImagePreview {
+	item := fixtureAttachments()[1]
+	var data bytes.Buffer
+	if err := png.Encode(&data, image.NewNRGBA(image.Rect(0, 0, 640, 480))); err != nil {
+		panic(err)
+	}
+	return map[core.AttachmentID]attachment.ImagePreview{
+		item.ID: {
+			Attachment: item,
+			PNG:        data.Bytes(),
+			Width:      640,
+			Height:     480,
+			Size:       item.Size,
+		},
+	}
+}
+
 func fixtureSearchResults() []search.Result {
 	return []search.Result{
 		{
@@ -655,6 +690,7 @@ func newFakeLoader() *fakeLoader {
 		releases:      fixtureReleases(),
 		attachments:   fixtureAttachments(),
 		previews:      fixturePreviews(),
+		imagePreviews: fixtureImagePreviews(),
 		searchResults: fixtureSearchResults(),
 	}
 }

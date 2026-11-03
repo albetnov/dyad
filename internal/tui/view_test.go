@@ -13,10 +13,12 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/task"
+	"github.com/albetnov/dyad/internal/tui/termimage"
 )
 
 var updateGolden = flag.Bool("update-tui-golden", false, "update TUI golden files")
@@ -28,6 +30,7 @@ type frameCase struct {
 	inspectorTab bool
 	color        bool
 	light        bool
+	images       bool
 	prepare      func(t *testing.T, m Model) Model
 }
 
@@ -59,6 +62,18 @@ func prepareDescriptionPreview(t *testing.T, m Model) Model {
 	}
 	m = typeText(t, m, "## Context **bold** `code`")
 	m, _ = send(t, m, ctrlKey('p'))
+	return m
+}
+
+// prepareAttachmentImageReader loads the image preview for ATT-2.
+func prepareAttachmentImageReader(t *testing.T, m Model) Model {
+	t.Helper()
+	m = prepareAttachmentImage(t, m)
+	m, load := send(t, m, specialKey(tea.KeyEnter))
+	if load == nil {
+		t.Fatal("image enter returned no load command")
+	}
+	m, _ = send(t, m, runCmd(t, load))
 	return m
 }
 
@@ -378,6 +393,7 @@ func frameCases() []frameCase {
 		{name: "attachment_preview_60x12", width: 60, height: 12, prepare: prepareAttachmentPreview},
 		{name: "attachment_toc_60x12", width: 60, height: 12, prepare: prepareAttachmentTOC},
 		{name: "attachment_image_80x24", width: 80, height: 24, prepare: prepareAttachmentImage},
+		{name: "attachment_image_reader_60x12", width: 60, height: 12, images: true, prepare: prepareAttachmentImageReader},
 		{
 			name: "drawer_questions_80x24", width: 80, height: 24,
 			prepare: func(t *testing.T, m Model) Model {
@@ -528,8 +544,14 @@ func buildFrameCase(t *testing.T, c frameCase) Model {
 	t.Helper()
 	options := baseOptions()
 	options.Color = c.color
+	if c.images {
+		options.Images = termimage.Support{Kitty: true}
+	}
 	m, loader := newTestModel(t, options)
 	m, _ = send(t, m, tea.WindowSizeMsg{Width: c.width, Height: c.height})
+	if c.images {
+		m, _ = send(t, m, tea.ColorProfileMsg{Profile: colorprofile.TrueColor})
+	}
 	if c.light {
 		m, _ = send(t, m, tea.BackgroundColorMsg{Color: color.RGBA{R: 255, G: 255, B: 255, A: 255}})
 	}

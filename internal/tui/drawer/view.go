@@ -11,6 +11,7 @@ import (
 	"github.com/albetnov/dyad/internal/decision"
 	"github.com/albetnov/dyad/internal/question"
 	"github.com/albetnov/dyad/internal/tui/render"
+	"github.com/albetnov/dyad/internal/tui/termimage"
 )
 
 // Content is the card content: the load banner, the record list above a
@@ -103,6 +104,9 @@ func (m *Model) RightLabel() string {
 		}
 		if m.preview.err != nil {
 			return "!"
+		}
+		if m.preview.kind == previewImage {
+			return fmt.Sprintf("IMAGE %dx%d", m.preview.image.Width, m.preview.image.Height)
 		}
 		partial := ""
 		if m.preview.truncated {
@@ -241,6 +245,63 @@ func (m *Model) emptyLines() []string {
 	return lines
 }
 
+// imageLines renders the placeholder block over the card's own ground: the
+// image is centered, one metadata line sits directly under it when the card
+// has room, and every cell outside the block stays empty.
+func (m *Model) imageLines(width, rows int) []string {
+	p := &m.preview
+	placeholder, ok := termimage.PlaceholderRows(p.imageID, p.imageCols, p.imageRows, m.imageProfile)
+	if !ok {
+		return m.imageUnavailableLines(width, rows)
+	}
+	meta := m.imageMetaVisible() && rows >= 2
+	area := rows
+	if meta {
+		area--
+	}
+	if area < p.imageRows {
+		return m.imageUnavailableLines(width, rows)
+	}
+
+	block := p.imageRows
+	if meta {
+		block++
+	}
+	lines := make([]string, 0, rows)
+	top := max(0, (rows-block)/2)
+	for range top {
+		lines = append(lines, "")
+	}
+	left := max(0, (width-p.imageCols)/2)
+	for _, row := range placeholder {
+		lines = append(lines, strings.Repeat(" ", left)+row)
+	}
+	if meta {
+		label := imageLabel(p.attachment.MediaType) + " \u00b7 " + render.FormatBytes(p.image.Size)
+		label = ansi.Truncate(label, width, "..")
+		pad := max(0, (width-lipgloss.Width(label))/2)
+		lines = append(lines, strings.Repeat(" ", pad)+m.styles.Muted.Render(label))
+	}
+	return m.padLines(lines, rows)
+}
+
+// imageUnavailableLines explains a defensive failure instead of painting a
+// broken placeholder block.
+func (m *Model) imageUnavailableLines(width, rows int) []string {
+	lines := []string{m.styles.Muted.Render("inline preview unavailable")}
+	for _, line := range render.Wrap("o opens the file in the system file manager", width) {
+		lines = append(lines, m.styles.Muted.Render(line))
+	}
+	return m.padLines(lines, rows)
+}
+
+func imageLabel(mediaType string) string {
+	if _, subtype, ok := strings.Cut(mediaType, "/"); ok {
+		return strings.ToUpper(subtype)
+	}
+	return strings.ToUpper(mediaType)
+}
+
 // previewCache keyed by revision, width, section, and layout. Markdown
 // rendering is the expensive step, so it is reused across frames.
 type previewCache struct {
@@ -265,6 +326,11 @@ func (m *Model) previewLines(width, rows int) []string {
 		for _, line := range render.Wrap("! "+p.err.Error(), max(1, width)) {
 			out = append(out, m.styles.Held.Render(line))
 		}
+		return m.padLines(out, len(notice)+rows)
+	}
+
+	if p.kind == previewImage {
+		out = append(out, m.imageLines(width, rows)...)
 		return m.padLines(out, len(notice)+rows)
 	}
 
@@ -534,6 +600,9 @@ func (m *Model) attachmentDetail(a attachment.Attachment, width int) []string {
 			preview = "enter \u00b7 Markdown + ToC"
 		}
 		lines = append(lines, m.detailText("PREVIEW", preview, width)...)
+		lines = append(lines, m.detailText("OPEN", "o \u00b7 system file manager", width)...)
+	} else if m.imageSupport && attachment.SupportsImagePreview(a.MediaType) {
+		lines = append(lines, m.detailText("PREVIEW", "enter \u00b7 image reader", width)...)
 		lines = append(lines, m.detailText("OPEN", "o \u00b7 system file manager", width)...)
 	} else {
 		lines = append(lines, m.detailText("OPEN", "enter or o \u00b7 system file manager", width)...)

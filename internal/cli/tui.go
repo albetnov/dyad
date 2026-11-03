@@ -18,7 +18,9 @@ func newTUICommand(deps Deps) *cobra.Command {
 			"Mouse is enabled by default; hold Shift to select terminal text while it runs, " +
 			"or set DYAD_NO_MOUSE=1 to disable mouse capture. " +
 			"Set DYAD_NO_MOTION=1 to disable the refresh spinner and eased scrolling. " +
-			"NO_COLOR disables color.",
+			"NO_COLOR disables color. " +
+			"Raster images preview inline on Kitty and Ghostty; set DYAD_NO_IMAGES=1 to disable that, " +
+			"or DYAD_IMAGE_PROTOCOL=kitty on a verified session that exports no terminal marker.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return launchTUI(cmd.Context(), deps)

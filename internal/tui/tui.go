@@ -17,6 +17,7 @@ import (
 	"github.com/albetnov/dyad/internal/release"
 	"github.com/albetnov/dyad/internal/search"
 	"github.com/albetnov/dyad/internal/task"
+	"github.com/albetnov/dyad/internal/tui/termimage"
 )
 
 // Loader loads the data shown by the shell.
@@ -25,6 +26,9 @@ type Loader interface {
 	Detail(ctx context.Context, taskID core.TaskID) (bundle.Bundle, error)
 	// PreviewAttachment reads a bounded text window for the reader card.
 	PreviewAttachment(ctx context.Context, attachmentID core.AttachmentID) (attachment.Preview, error)
+	// PreviewImageAttachment reads and normalizes a raster image for the
+	// reader card.
+	PreviewImageAttachment(ctx context.Context, attachmentID core.AttachmentID) (attachment.ImagePreview, error)
 }
 
 // Opener hands a stored file to the desktop's file manager. The shell only
@@ -86,6 +90,9 @@ type Options struct {
 	Now func() time.Time
 	// Agent is the self-reported identity recorded by the claim action.
 	Agent task.AgentInfo
+	// Images is the resolved inline-image capability. The zero value keeps the
+	// reader on its system-open path.
+	Images termimage.Support
 }
 
 // Run starts the dashboard on out and blocks until the user quits.

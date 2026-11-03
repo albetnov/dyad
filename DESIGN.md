@@ -255,7 +255,10 @@ The inspector. A stamp row — the status chip, then `PARTIAL n%` in amber when 
 
 Plain text and code wrap with a five-cell muted line-number gutter; indentation is preserved and long lines hard-wrap. A preview reads 256 KiB, labels the edge `PARTIAL`, and ends with a muted truncation line that names the full size and points to `o`. An empty file reads `empty file`; a read failure stays in the card as `! message`.
 
-`o` opens the selected attachment's containing folder in the system file manager; for non-text files `Enter` does the same. The file manager is `xdg-open` on Linux, `open -R` on macOS, and `explorer /select,` on Windows. A launch failure stays above the list or reader as `! message`.
+`o` opens the selected attachment's containing folder in the system file manager. For images the reader previews them inline when the terminal carries Kitty graphics; `Enter` falls back to the same system action on terminals that cannot, and for every other non-text file. The file manager is `xdg-open` on Linux, `open -R` on macOS, and `explorer /select,` on Windows. A launch failure stays above the list or reader as `! message`.
+
+### Image reader
+`Enter` on a PNG, JPEG, GIF, or WebP attachment replaces the drawer with the image reader when the terminal implements the Kitty graphics Unicode placeholder form (Kitty or Ghostty) and the colour profile can address a 256-colour image id. The card edge becomes `ATT-n  filename` and the right label reads `IMAGE WxH`; the image is centered in the card content and aspect-fit on a 2:1 cell grid, with a blank row above and below where the height allows. The placeholder block is ordinary text cells carrying `U+10EEEE`, so it moves with the card on scroll, resize, wraps in tmux passthrough, and leaves the terminal's ground unpainted. A metadata line sits directly under the image and reads `PNG · 47 KiB` in muted ink when six content rows remain; it drops before the image may shrink. A load failure stays in the card as `! message`, `o` remains the system action, and `Esc` returns to the list and frees the uploaded image. Terminals without verified placeholder support, a 16-colour or `NO_COLOR` profile, SVG and other non-raster files, and images outside the 4096-pixel source or four-megapixel preview caps never fake a preview: `Enter` keeps the system file manager.
 
 ### Glance cover
 `GLANCE` is the page's top-left card: the rendered Markdown description, a blank row, and the `OPEN` / `ACTIVE` / `HELD` / `DONE` band. `space p` opens the project profile. The card edge is the heading; no extra title row. At the narrow size the cover also carries a one-row sparkline; at the floor the cover disappears and the intake total moves into `LEDGER`'s right edge.
@@ -326,7 +329,7 @@ Below 60x12 the deck is replaced by three centred lines: `terminal too small: ne
 - **Do** keep release cuts explicit: `Enter` cuts a clean planned release, a blocked one arms a forced cut on the first `Enter` and records it on the second, and moving the selection disarms it.
 - **Do** keep the FIND card read-only except for opening a current-project task; name the owning project when a result belongs elsewhere.
 - **Do** teach the recovery in an empty state: name the task and print the exact attachment command.
-- **Do** let the attachment reader own the inspector card: name the file in the edge, keep the ToC rail only when it earns 60 content cells, and send non-text files to the system file manager instead of faking a preview.
+- **Do** let the attachment reader own the inspector card: name the file in the edge, keep the ToC rail only when it earns 60 content cells, preview raster images only where the terminal carries Kitty graphics, and send everything else to the system file manager instead of faking a preview.
 
 ### Don't:
 - **Don't** paint the terminal background or assume a dark one; the bar and the insets are the only grounds.
@@ -337,4 +340,5 @@ Below 60x12 the deck is replaced by three centred lines: `terminal too small: ne
 - **Don't** put a heading row inside a card that already has a name in its edge.
 - **Don't** encode state in colour alone; `NO_COLOR` must keep every distinction through text, weight, reverse video, underline, and the double frame.
 - **Don't** number sections or add eyebrows; uppercase labels carry the structure.
+- **Don't** draw an image on a terminal that cannot carry it, or imitate one with ASCII or block glyphs; fall back to the system file manager.
 - **Don't** switch projects implicitly from a find result or treat a cross-project record as editable here.

@@ -10,6 +10,7 @@ import (
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
 
 	"github.com/albetnov/dyad/internal/attachment"
 	"github.com/albetnov/dyad/internal/bundle"
@@ -29,6 +30,7 @@ import (
 	"github.com/albetnov/dyad/internal/tui/keys"
 	uireleases "github.com/albetnov/dyad/internal/tui/releases"
 	"github.com/albetnov/dyad/internal/tui/render"
+	"github.com/albetnov/dyad/internal/tui/termimage"
 	"github.com/albetnov/dyad/internal/tui/theme"
 	"github.com/albetnov/dyad/internal/tui/tree"
 )
@@ -87,6 +89,13 @@ type attachmentsMsg struct {
 type attachmentPreviewMsg struct {
 	id      core.AttachmentID
 	preview attachment.Preview
+	err     error
+}
+
+// attachmentImageMsg carries the normalized image for the reader.
+type attachmentImageMsg struct {
+	id      core.AttachmentID
+	preview attachment.ImagePreview
 	err     error
 }
 
@@ -156,6 +165,7 @@ type Model struct {
 	styles  theme.Styles
 	now     func() time.Time
 	light   bool
+	profile colorprofile.Profile
 
 	width, height int
 	treeWidth     int
@@ -240,6 +250,8 @@ func New(ctx context.Context, backend Backend, options Options) Model {
 	}
 	m.glance.SetPorts(backend.Projects, backend.Projects)
 	m.tree.SetSelf(options.Agent.Label)
+	m.drawer.SetImageProfile(m.profile)
+	m.drawer.SetImageSupport(m.imagesAvailable())
 	if backend.Catalog == nil {
 		m.glance.SetCatalog(nil, nil, errGlanceRecordsUnavailable)
 		m.glance.SetFiles(nil, errGlanceRecordsUnavailable)
@@ -268,6 +280,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width = msg.Width
 		m.height = msg.Height
 		m.relayout()
+		return m, m.replaceImageCmd()
+	case tea.ColorProfileMsg:
+		m.profile = msg.Profile
+		m.drawer.SetImageProfile(m.profile)
+		m.drawer.SetImageSupport(m.imagesAvailable())
 		return m, nil
 	case tea.BackgroundColorMsg:
 		m.light = !msg.IsDark()
@@ -304,9 +321,26 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.relayout()
 		}
 		return m, nil
+	case attachmentImageMsg:
+		if !m.drawer.Previewing() || m.drawer.PreviewID() != msg.id {
+			return m, nil
+		}
+		m.drawer.SetImagePreview(msg.preview, msg.err)
+		m.relayout()
+		if msg.err != nil {
+			return m, nil
+		}
+		id, cols, rows, ok := m.drawer.ImagePlacement()
+		if !ok {
+			return m, nil
+		}
+		return m, imageUploadCmd(msg.preview.PNG, id, cols, rows, m.options.Images.Tmux)
 	case attachmentOpenMsg:
 		if msg.err != nil {
 			m.drawer.SetNotice(msg.err)
+			if cmd := m.replaceImageCmd(); cmd != nil {
+				return m, cmd
+			}
 		}
 		return m, nil
 	case recordsMsg:
@@ -428,6 +462,60 @@ func (m *Model) previewAttachmentCmd(id core.AttachmentID) tea.Cmd {
 	}
 }
 
+// previewImageCmd reads and normalizes a raster image for the reader.
+func (m *Model) previewImageCmd(id core.AttachmentID) tea.Cmd {
+	if m.loader == nil {
+		m.drawer.SetImagePreview(attachment.ImagePreview{}, errPreviewUnavailable)
+		return nil
+	}
+	loader, ctx := m.loader, m.ctx
+	return func() tea.Msg {
+		preview, err := loader.PreviewImageAttachment(ctx, id)
+		return attachmentImageMsg{id: id, preview: preview, err: err}
+	}
+}
+
+// imagesAvailable reports whether the terminal and the color profile can carry
+// an inline image.
+func (m Model) imagesAvailable() bool {
+	return m.options.Images.Kitty && termimage.Addressable(m.profile)
+}
+
+// attachmentPreviews reports whether Enter opens a reader for this file.
+func (m Model) attachmentPreviews(item attachment.Attachment) bool {
+	if attachment.IsTextMedia(item.MediaType) {
+		return true
+	}
+	return attachment.SupportsImagePreview(item.MediaType) && m.imagesAvailable()
+}
+
+// replaceImageCmd re-places the open image after the card geometry changed.
+func (m *Model) replaceImageCmd() tea.Cmd {
+	id, cols, rows, ok := m.drawer.ImagePlacement()
+	if !ok {
+		return nil
+	}
+	return tea.Raw(termimage.Place(id, cols, rows, m.options.Images.Tmux))
+}
+
+// closePreviewCmd leaves the reader and frees any uploaded image.
+func (m *Model) closePreviewCmd() tea.Cmd {
+	id, ok := m.drawer.ImagePreviewID()
+	m.drawer.ClosePreview()
+	m.relayout()
+	if !ok {
+		return nil
+	}
+	return tea.Raw(termimage.Delete(id, m.options.Images.Tmux))
+}
+
+// imageUploadCmd performs the base64 chunking off the Update loop.
+func imageUploadCmd(png []byte, id uint32, cols, rows int, tmux bool) tea.Cmd {
+	return func() tea.Msg {
+		return tea.RawMsg{Msg: termimage.Upload(png, id, cols, rows, tmux)}
+	}
+}
+
 // openAttachmentCmd hands the selected file to the system file manager.
 func (m *Model) openAttachmentCmd() tea.Cmd {
 	item, ok := m.drawer.SelectedAttachment()
@@ -537,8 +625,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case key.Matches(msg, m.keys.Back):
 		switch {
 		case m.drawer.Previewing():
-			m.drawer.ClosePreview()
-			m.relayout()
+			return m, m.closePreviewCmd()
 		case m.drawer.Open():
 			m.closeDrawer()
 			m.focus = FocusTree
@@ -570,11 +657,16 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if !m.drawer.Previewing() && key.Matches(msg, m.keys.Toggle) {
 			item, ok := m.drawer.SelectedAttachment()
 			if ok {
-				if attachment.IsTextMedia(item.MediaType) {
+				switch {
+				case attachment.IsTextMedia(item.MediaType):
 					m.drawer.SetPreviewLoading(item)
 					return m, m.previewAttachmentCmd(item.ID)
+				case attachment.SupportsImagePreview(item.MediaType) && m.imagesAvailable():
+					m.drawer.SetImageLoading(item)
+					return m, m.previewImageCmd(item.ID)
+				default:
+					return m, m.openAttachmentCmd()
 				}
-				return m, m.openAttachmentCmd()
 			}
 		}
 	}

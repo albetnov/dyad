@@ -31,6 +31,7 @@ import (
 	"github.com/albetnov/dyad/internal/store/sqlite"
 	"github.com/albetnov/dyad/internal/task"
 	"github.com/albetnov/dyad/internal/tui"
+	"github.com/albetnov/dyad/internal/tui/termimage"
 	"github.com/albetnov/dyad/internal/version"
 )
 
@@ -812,6 +813,7 @@ func (a *App) runTUI(ctx context.Context) error {
 		Mouse:  os.Getenv("DYAD_NO_MOUSE") == "",
 		Motion: os.Getenv("DYAD_NO_MOTION") == "",
 		Agent:  agent,
+		Images: termimage.Detect(os.Getenv),
 	})
 }
 
@@ -999,6 +1001,11 @@ func (l tuiLoader) Attachments(ctx context.Context) ([]attachment.Attachment, er
 // PreviewAttachment reads the bounded text window the drawer renders.
 func (l tuiLoader) PreviewAttachment(ctx context.Context, id core.AttachmentID) (attachment.Preview, error) {
 	return l.attachments.Preview(ctx, id, attachment.DefaultPreviewLimit)
+}
+
+// PreviewImageAttachment normalizes a raster image for the reader.
+func (l tuiLoader) PreviewImageAttachment(ctx context.Context, id core.AttachmentID) (attachment.ImagePreview, error) {
+	return l.attachments.PreviewImage(ctx, id)
 }
 
 // OpenAttachment reveals a stored file in the desktop file manager.
