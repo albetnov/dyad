@@ -27,6 +27,7 @@ type Service struct {
 	decisions DecisionLookup
 	releases  ReleaseLookup
 	clock     core.Clock
+	onChange  core.ChangeHook
 }
 
 // NewService constructs a task service.
@@ -36,6 +37,9 @@ func NewService(repo Repository, decisions DecisionLookup, releases ReleaseLooku
 	}
 	return &Service{repo: repo, decisions: decisions, releases: releases, clock: clock}
 }
+
+// SetChangeHook installs a callback invoked after successful ledger writes.
+func (s *Service) SetChangeHook(hook core.ChangeHook) { s.onChange = hook }
 
 // AddInput describes a new task.
 type AddInput struct {
@@ -138,6 +142,7 @@ func (s *Service) Add(ctx context.Context, input AddInput) (Task, error) {
 	if err != nil {
 		return Task{}, fmt.Errorf("create task: %w", err)
 	}
+	s.onChange.Notify(ctx, created.ProjectID)
 	return created, nil
 }
 
@@ -239,6 +244,7 @@ func (s *Service) Claim(ctx context.Context, input ClaimInput) (Task, error) {
 	if err != nil {
 		return Task{}, fmt.Errorf("claim task: %w", err)
 	}
+	s.onChange.Notify(ctx, claimed.ProjectID)
 	return claimed, nil
 }
 
@@ -265,6 +271,7 @@ func (s *Service) Unclaim(ctx context.Context, id core.TaskID) (Task, error) {
 	if err != nil {
 		return Task{}, fmt.Errorf("unclaim task: %w", err)
 	}
+	s.onChange.Notify(ctx, cleared.ProjectID)
 	return cleared, nil
 }
 
@@ -306,6 +313,7 @@ func (s *Service) UpdateStatus(ctx context.Context, input UpdateStatusInput) (Ta
 	if err != nil {
 		return Task{}, fmt.Errorf("update task status: %w", err)
 	}
+	s.onChange.Notify(ctx, updated.ProjectID)
 	return updated, nil
 }
 
@@ -440,6 +448,7 @@ func (s *Service) UpdateInfo(ctx context.Context, input UpdateInfoInput) (Task, 
 	if err != nil {
 		return Task{}, fmt.Errorf("update task info: %w", err)
 	}
+	s.onChange.Notify(ctx, updated.ProjectID)
 	return updated, nil
 }
 
@@ -447,6 +456,11 @@ func (s *Service) UpdateInfo(ctx context.Context, input UpdateInfoInput) (Task, 
 func (s *Service) Delete(ctx context.Context, id core.TaskID) error {
 	if !id.Valid() {
 		return fmt.Errorf("%w: task id is required", core.ErrInvalidInput)
+	}
+
+	existing, err := s.repo.Get(ctx, id)
+	if err != nil {
+		return fmt.Errorf("load task: %w", err)
 	}
 
 	hasChildren, err := s.repo.HasChildren(ctx, id)
@@ -460,6 +474,7 @@ func (s *Service) Delete(ctx context.Context, id core.TaskID) error {
 	if err := s.repo.Delete(ctx, id); err != nil {
 		return fmt.Errorf("delete task: %w", err)
 	}
+	s.onChange.Notify(ctx, existing.ProjectID)
 	return nil
 }
 

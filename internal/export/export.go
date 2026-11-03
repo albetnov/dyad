@@ -1,4 +1,5 @@
-// Package export writes and reads portable Dyad project snapshots.
+// Package export writes and reads portable Dyad project snapshots and derived
+// raw ledger directories.
 package export
 
 import (
@@ -21,9 +22,21 @@ const (
 	// JSONExtension is the extension used for sanitized graph exports.
 	JSONExtension = ".json"
 
+	// RawFormat identifies a per-record raw ledger directory.
+	RawFormat = "dyad-ledger"
+	// RawVersion is the raw ledger layout version this package writes.
+	RawVersion = 1
+
 	snapshotEntry    = "snapshot.json"
 	attachmentsEntry = "attachments/"
 )
+
+// RawManifest is the header of a per-record raw ledger directory.
+type RawManifest struct {
+	Format  string          `json:"format"`
+	Version int             `json:"version"`
+	Project ProjectSnapshot `json:"project"`
+}
 
 // Strategy selects how import treats an existing record with the same ID in
 // the target project.
@@ -172,8 +185,9 @@ type QuestionSnapshot struct {
 	UpdatedAt            time.Time  `json:"updated_at"`
 }
 
-// AttachmentSnapshot is one stored file in a snapshot. File is an
-// archive-relative path and is absent from sanitized JSON exports.
+// AttachmentSnapshot is one stored file in a snapshot. File is set for
+// .dyadpack archives and raw directories; it is absent from sanitized JSON
+// exports.
 type AttachmentSnapshot struct {
 	ID string `json:"id"`
 	// TaskID is absent for project-owned files.
@@ -194,6 +208,9 @@ type ExportInput struct {
 	Path      string
 	Writer    io.Writer
 	JSON      bool
+	// Raw writes a deterministic per-record directory at Path instead of a
+	// snapshot. Writer and JSON are not used.
+	Raw bool
 }
 
 // ExportResult reports what an export wrote. Path is filled by the adapter

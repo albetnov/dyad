@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"unicode"
 
 	"github.com/mattn/go-isatty"
@@ -22,6 +23,7 @@ import (
 	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/decision"
 	"github.com/albetnov/dyad/internal/export"
+	"github.com/albetnov/dyad/internal/ledgersync"
 	dyadmcp "github.com/albetnov/dyad/internal/mcp"
 	"github.com/albetnov/dyad/internal/project"
 	"github.com/albetnov/dyad/internal/question"
@@ -43,6 +45,7 @@ type App struct {
 	out        io.Writer
 	errOut     io.Writer
 	executable func() (string, error)
+	syncMu     sync.Mutex
 }
 
 // New constructs the application without opening the database.
@@ -125,6 +128,10 @@ func (a *App) Run(ctx context.Context, args []string) error {
 			Export: a.exportProject,
 			Import: a.importProject,
 		},
+		Sync: cli.SyncDeps{
+			Enable:  a.enableSync,
+			Disable: a.disableSync,
+		},
 		Resolve: cli.ResolveDeps{
 			Task:     a.resolveTaskNumber,
 			Decision: a.resolveDecisionNumber,
@@ -150,7 +157,7 @@ func (a *App) register(ctx context.Context, input project.RegisterInput) (projec
 	}
 	defer db.Close()
 
-	service := project.NewService(sqlite.NewProjectRepository(db.Gorm))
+	service := a.projectService(db)
 	return service.Register(ctx, input)
 }
 
@@ -173,7 +180,7 @@ func (a *App) updateProjectDescription(ctx context.Context, id core.ProjectID, d
 	}
 	defer db.Close()
 
-	service := project.NewService(sqlite.NewProjectRepository(db.Gorm))
+	service := a.projectService(db)
 	return service.UpdateDescription(ctx, id, description)
 }
 
@@ -561,6 +568,9 @@ func (a *App) exportProject(ctx context.Context, input export.ExportInput) (expo
 	input.ProjectID = current.ID
 
 	service := export.NewService(sqlite.NewExportRepository(db.Gorm), a.attachmentService(db), a.clock, a.paths.AttachmentsDir)
+	if input.Raw {
+		return service.Export(ctx, input)
+	}
 	if input.JSON && strings.TrimSpace(input.Path) == "" {
 		return service.Export(ctx, input)
 	}
@@ -593,7 +603,7 @@ func (a *App) importProject(ctx context.Context, input export.ImportInput) (expo
 		return export.ImportResult{}, err
 	}
 
-	projectService := project.NewService(sqlite.NewProjectRepository(db.Gorm))
+	projectService := a.projectService(db)
 	current, err := projectService.Resolve(ctx, "")
 	if errors.Is(err, core.ErrNotFound) {
 		current, err = projectService.Register(ctx, project.RegisterInput{Name: info.ProjectName})
@@ -603,7 +613,12 @@ func (a *App) importProject(ctx context.Context, input export.ImportInput) (expo
 	}
 
 	input.ProjectID = current.ID
-	return service.Import(ctx, input)
+	result, err := service.Import(ctx, input)
+	if err != nil {
+		return export.ImportResult{}, err
+	}
+	a.syncProject(ctx, db, input.ProjectID)
+	return result, nil
 }
 
 func (a *App) defaultExportPath(current project.Project) string {
@@ -667,22 +682,34 @@ func writeSnapshotFile(
 	return result, nil
 }
 
+func (a *App) projectService(db *sqlite.DB) *project.Service {
+	service := project.NewService(sqlite.NewProjectRepository(db.Gorm))
+	service.SetChangeHook(a.changeHook(db))
+	return service
+}
+
 func (a *App) taskService(db *sqlite.DB) *task.Service {
-	return task.NewService(sqlite.NewTaskRepository(db.Gorm), a.decisionService(db), a.releaseRepo(db), a.clock)
+	service := task.NewService(sqlite.NewTaskRepository(db.Gorm), a.decisionService(db), a.releaseRepo(db), a.clock)
+	service.SetChangeHook(a.changeHook(db))
+	return service
 }
 
 func (a *App) decisionService(db *sqlite.DB) *decision.Service {
-	return decision.NewService(sqlite.NewDecisionRepository(db.Gorm), a.clock)
+	service := decision.NewService(sqlite.NewDecisionRepository(db.Gorm), a.clock)
+	service.SetChangeHook(a.changeHook(db))
+	return service
 }
 
 func (a *App) questionService(db *sqlite.DB) *question.Service {
-	return question.NewService(
+	service := question.NewService(
 		sqlite.NewQuestionRepository(db.Gorm),
 		a.taskService(db),
 		a.releaseRepo(db),
 		a.decisionService(db),
 		a.clock,
 	)
+	service.SetChangeHook(a.changeHook(db))
+	return service
 }
 
 func (a *App) releaseRepo(db *sqlite.DB) *sqlite.ReleaseRepository {
@@ -690,11 +717,78 @@ func (a *App) releaseRepo(db *sqlite.DB) *sqlite.ReleaseRepository {
 }
 
 func (a *App) releaseService(db *sqlite.DB) *release.Service {
-	return release.NewService(a.releaseRepo(db), a.questionService(db), a.clock)
+	service := release.NewService(a.releaseRepo(db), a.questionService(db), a.clock)
+	service.SetChangeHook(a.changeHook(db))
+	return service
 }
 
 func (a *App) attachmentService(db *sqlite.DB) *attachment.Service {
-	return attachment.NewService(sqlite.NewAttachmentRepository(db.Gorm), a.taskService(db), a.clock, a.paths.AttachmentsDir)
+	service := attachment.NewService(sqlite.NewAttachmentRepository(db.Gorm), a.taskService(db), a.clock, a.paths.AttachmentsDir)
+	service.SetChangeHook(a.changeHook(db))
+	return service
+}
+
+// changeHook synchronizes the project's raw ledger after a successful mutation.
+func (a *App) changeHook(db *sqlite.DB) core.ChangeHook {
+	return func(ctx context.Context, projectID core.ProjectID) {
+		a.syncProject(ctx, db, projectID)
+	}
+}
+
+// syncProject never fails a ledger mutation: a synchronization error is
+// reported and the next write or explicit sync retries.
+func (a *App) syncProject(ctx context.Context, db *sqlite.DB, projectID core.ProjectID) {
+	a.syncMu.Lock()
+	defer a.syncMu.Unlock()
+	if err := a.ledgerSyncService(db).SyncProject(ctx, projectID); err != nil {
+		fmt.Fprintf(a.errOut, "dyad: sync ledger: %v\n", err)
+	}
+}
+
+func (a *App) ledgerSyncService(db *sqlite.DB) *ledgersync.Service {
+	exporter := export.NewService(
+		sqlite.NewExportRepository(db.Gorm),
+		a.attachmentService(db),
+		a.clock,
+		a.paths.AttachmentsDir,
+	)
+	return ledgersync.NewService(
+		sqlite.NewSyncSettingsRepository(db.Gorm),
+		a.projectService(db),
+		exporter,
+	)
+}
+
+func (a *App) enableSync(ctx context.Context, input ledgersync.EnableInput) (ledgersync.EnableResult, error) {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return ledgersync.EnableResult{}, err
+	}
+	defer db.Close()
+
+	current, err := a.resolveProject(ctx, db)
+	if err != nil {
+		return ledgersync.EnableResult{}, err
+	}
+	input.ProjectID = current.ID
+	return a.ledgerSyncService(db).Enable(ctx, input)
+}
+
+func (a *App) disableSync(ctx context.Context) (project.Project, error) {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return project.Project{}, err
+	}
+	defer db.Close()
+
+	current, err := a.resolveProject(ctx, db)
+	if err != nil {
+		return project.Project{}, err
+	}
+	if err := a.ledgerSyncService(db).Disable(ctx, current.ID); err != nil {
+		return project.Project{}, err
+	}
+	return current, nil
 }
 
 func (a *App) searchService(db *sqlite.DB) *search.Service {
@@ -735,7 +829,7 @@ func (a *App) runMCPTransport(ctx context.Context, transport mcpgo.Transport) er
 	}
 	defer db.Close()
 
-	projectService := project.NewService(sqlite.NewProjectRepository(db.Gorm))
+	projectService := a.projectService(db)
 	currentProject, err := projectService.Resolve(ctx, "")
 	if err != nil {
 		return fmt.Errorf("resolve project: %w", err)
@@ -786,7 +880,7 @@ func (a *App) runTUI(ctx context.Context) error {
 
 	loader := tuiLoader{
 		current:     current,
-		projects:    project.NewService(sqlite.NewProjectRepository(db.Gorm)),
+		projects:    a.projectService(db),
 		tasks:       a.taskService(db),
 		decisions:   a.decisionService(db),
 		questions:   a.questionService(db),
@@ -840,7 +934,7 @@ func (a *App) runSetup(ctx context.Context, options cli.SetupOptions) error {
 
 	service := setup.NewService(setup.Options{
 		ProjectRoot:   root,
-		Projects:      project.NewService(sqlite.NewProjectRepository(db.Gorm)),
+		Projects:      a.projectService(db),
 		Config:        settings,
 		ServerCommand: a.mcpServerCommand(),
 	})
@@ -1175,7 +1269,7 @@ func (a *App) resolveReleaseNumber(ctx context.Context, number core.ReleaseNumbe
 }
 
 func (a *App) resolveProject(ctx context.Context, db *sqlite.DB) (project.Project, error) {
-	projectService := project.NewService(sqlite.NewProjectRepository(db.Gorm))
+	projectService := a.projectService(db)
 	currentProject, err := projectService.Resolve(ctx, "")
 	if err != nil {
 		return project.Project{}, fmt.Errorf("resolve project: %w", err)

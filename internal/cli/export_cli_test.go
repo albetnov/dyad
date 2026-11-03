@@ -32,7 +32,7 @@ func TestExportCommand(t *testing.T) {
 	if errOut != "" {
 		t.Fatalf("stderr = %q", errOut)
 	}
-	if got.Path != "/tmp/snapshot.dyadpack" || got.JSON || got.Writer == nil {
+	if got.Path != "/tmp/snapshot.dyadpack" || got.JSON || got.Raw || got.Writer == nil {
 		t.Fatalf("ExportInput = %+v", got)
 	}
 	if !strings.Contains(out, "Exported PROJ-1 (dyad) to /tmp/snapshot.dyadpack") ||
@@ -70,6 +70,48 @@ func TestExportCommandJSONResult(t *testing.T) {
 func TestExportCommandRejectsPathAndOutput(t *testing.T) {
 	_, _, err := execute(t, Deps{}, "export", "graph.json", "--output", "other.dyadpack")
 	if err == nil || !strings.Contains(err.Error(), "either PATH or --output") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestExportCommandRawResult(t *testing.T) {
+	var got export.ExportInput
+	deps := Deps{
+		Portability: PortabilityDeps{
+			Export: func(_ context.Context, input export.ExportInput) (export.ExportResult, error) {
+				got = input
+				return export.ExportResult{
+					Project: project.Project{ID: 3, Name: "mirror"},
+					Path:    input.Path,
+					Counts:  export.Counts{Tasks: 2, Attachments: 1},
+				}, nil
+			},
+		},
+	}
+
+	out, _, err := execute(t, deps, "export", "--raw", "/tmp/ledger")
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if !got.Raw || got.JSON || got.Path != "/tmp/ledger" {
+		t.Fatalf("ExportInput = %+v", got)
+	}
+	if !strings.Contains(out, "Raw exported PROJ-3 (mirror) to /tmp/ledger") ||
+		!strings.Contains(out, "2 task(s)") {
+		t.Fatalf("stdout = %q", out)
+	}
+}
+
+func TestExportCommandRawRequiresPath(t *testing.T) {
+	_, _, err := execute(t, Deps{}, "export", "--raw")
+	if err == nil || !strings.Contains(err.Error(), "destination directory") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestExportCommandRawRejectsJSON(t *testing.T) {
+	_, _, err := execute(t, Deps{}, "export", "--raw", "--json", "/tmp/ledger")
+	if err == nil || !strings.Contains(err.Error(), "--json") {
 		t.Fatalf("error = %v", err)
 	}
 }

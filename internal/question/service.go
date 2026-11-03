@@ -34,6 +34,7 @@ type Service struct {
 	releases  ReleaseLookup
 	decisions DecisionPromoter
 	clock     core.Clock
+	onChange  core.ChangeHook
 }
 
 // NewService constructs a question service.
@@ -43,6 +44,9 @@ func NewService(repo Repository, tasks TaskLookup, releases ReleaseLookup, decis
 	}
 	return &Service{repo: repo, tasks: tasks, releases: releases, decisions: decisions, clock: clock}
 }
+
+// SetChangeHook installs a callback invoked after successful ledger writes.
+func (s *Service) SetChangeHook(hook core.ChangeHook) { s.onChange = hook }
 
 // CreateInput describes a new open question.
 type CreateInput struct {
@@ -145,6 +149,7 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (Question, erro
 	if err != nil {
 		return Question{}, fmt.Errorf("create question: %w", err)
 	}
+	s.onChange.Notify(ctx, created.ProjectID)
 	return created, nil
 }
 
@@ -244,6 +249,7 @@ func (s *Service) Resolve(ctx context.Context, input ResolveInput) (Resolution, 
 	if err != nil {
 		return Resolution{}, fmt.Errorf("resolve question: %w", err)
 	}
+	s.onChange.Notify(ctx, resolved.ProjectID)
 	return Resolution{Question: resolved, Decision: promoted}, nil
 }
 

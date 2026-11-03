@@ -39,6 +39,7 @@ type Deps struct {
 	Attachments AttachmentDeps
 	Search      SearchDeps
 	Portability PortabilityDeps
+	Sync        SyncDeps
 	Resolve     ResolveDeps
 	Version     version.Info
 	MCP         MCPFunc
@@ -114,6 +115,7 @@ func NewRootCommand(deps Deps) *cobra.Command {
 	root.AddCommand(newSearchCommand(deps))
 	root.AddCommand(newExportCommand(deps))
 	root.AddCommand(newImportCommand(deps))
+	root.AddCommand(newSyncCommand(deps))
 	root.AddCommand(newMCPCommand(deps))
 	root.AddCommand(newTUICommand(deps))
 	root.AddCommand(newSetupCommand(deps))

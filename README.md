@@ -4,7 +4,7 @@
 
 Dyad keeps tasks, architectural decisions, and open questions in one SQLite ledger outside your repository, and exposes the same records to you in the terminal and to your agents over the Model Context Protocol (MCP). The name is Greek for a pair working as one: the developer and the agents running beside them.
 
-- **Barely anything in your repository.** State and attachments live in `~/.config/dyad/`; a repository gains at most the Dyad section `dyad setup` appends to `AGENTS.md`.
+- **Barely anything in your repository.** State and attachments live in `~/.config/dyad/`; a repository gains at most the Dyad section `dyad setup` appends to `AGENTS.md`. If you want a reviewable copy, opt in with `dyad sync` and Dyad maintains a derived raw ledger under the project root.
 - **Agents get contracts, not chat history.** Tasks carry path scopes and acceptance criteria, and a prompt-ready bundle already includes the accepted decisions and open questions that touch them.
 - **Decisions outlive the session.** Accepted ADRs are immutable, so a rejected pattern stops coming back.
 - **Ambiguity has a home.** Park an open question against a task, a release, or a file scope; resolving it produces an ADR.
@@ -102,12 +102,15 @@ dyad release cut REL-1
 dyad attachment add TSK-1 ./docs/oauth.md
 dyad search refresh tokens
 
-# Context portability
+# Context portability and mirrors
 dyad export --output=/tmp/snapshot.dyadpack
+dyad export --raw /tmp/ledger
 dyad import /tmp/snapshot.dyadpack
+dyad sync                     # write .dyad/ledger after every ledger write
+dyad sync --off               # stop syncing; keep the directory
 ```
 
-Add `--json` to any command for machine-readable output. `dyad --help` lists every command, and `dyad <command> --help` documents its flags.
+Add `--json` to commands for machine-readable output; `export --raw` writes the directory itself and rejects `--json`. `dyad --help` lists every command, and `dyad <command> --help` documents its flags.
 
 ## Where state lives
 
@@ -117,7 +120,17 @@ Add `--json` to any command for machine-readable output. `dyad --help` lists eve
 ├── dyad.db              # tasks, decisions, questions, releases, search index
 ├── attachments/         # specs, schemas, and mockups, grouped by project
 └── exports/             # default destination for .dyadpack snapshots
+
+<repository>/.dyad/ledger/   # only after `dyad sync`
+├── dyad-ledger.json         # manifest: format, version, project name/description
+├── releases/REL-1.json
+├── decisions/DEC-1.json
+├── tasks/TSK-1.json
+├── questions/Q-1.json
+└── attachments/             # metadata plus materialized payloads
 ```
+
+The raw directory is a deterministic, derived mirror. The XDG database remains authoritative, the mirror is never imported, and `dyad sync --off` leaves the directory in place. Dyad never runs Git; commit the mirror yourself if you want it in history.
 
 Dyad resolves the project from the current directory, so the same commands work in any registered repository and from any subdirectory.
 

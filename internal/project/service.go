@@ -23,13 +23,17 @@ type RegisterInput struct {
 
 // Service implements project registration and resolution.
 type Service struct {
-	repo Repository
+	repo     Repository
+	onChange core.ChangeHook
 }
 
 // NewService constructs a project service.
 func NewService(repo Repository) *Service {
 	return &Service{repo: repo}
 }
+
+// SetChangeHook installs a callback invoked after successful ledger writes.
+func (s *Service) SetChangeHook(hook core.ChangeHook) { s.onChange = hook }
 
 // Register registers the repository containing input.Path. It is idempotent
 // for the same root path.
@@ -47,7 +51,12 @@ func (s *Service) Register(ctx context.Context, input RegisterInput) (Project, e
 			return existing, nil
 		}
 		existing.Name = name
-		return s.repo.Upsert(ctx, existing)
+		updated, err := s.repo.Upsert(ctx, existing)
+		if err != nil {
+			return Project{}, err
+		}
+		s.onChange.Notify(ctx, updated.ID)
+		return updated, nil
 	case !errors.Is(err, core.ErrNotFound):
 		return Project{}, err
 	}
@@ -55,7 +64,12 @@ func (s *Service) Register(ctx context.Context, input RegisterInput) (Project, e
 	if name == "" {
 		name = DefaultName(root)
 	}
-	return s.repo.Upsert(ctx, Project{Name: name, RootPath: root})
+	created, err := s.repo.Upsert(ctx, Project{Name: name, RootPath: root})
+	if err != nil {
+		return Project{}, err
+	}
+	s.onChange.Notify(ctx, created.ID)
+	return created, nil
 }
 
 // Get returns one project by identifier.
@@ -81,6 +95,7 @@ func (s *Service) UpdateDescription(ctx context.Context, id core.ProjectID, desc
 	if err != nil {
 		return Project{}, fmt.Errorf("update project %s description: %w", id, err)
 	}
+	s.onChange.Notify(ctx, updated.ID)
 	return updated, nil
 }
 

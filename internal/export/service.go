@@ -44,6 +44,12 @@ func (s *Service) Export(ctx context.Context, input ExportInput) (ExportResult, 
 	if !input.ProjectID.Valid() {
 		return ExportResult{}, fmt.Errorf("%w: project id is required", core.ErrInvalidInput)
 	}
+	if input.Raw {
+		if input.JSON {
+			return ExportResult{}, fmt.Errorf("%w: raw export cannot be JSON", core.ErrInvalidInput)
+		}
+		return s.exportRaw(ctx, input)
+	}
 	if input.Writer == nil {
 		return ExportResult{}, fmt.Errorf("%w: export destination is required", core.ErrInvalidInput)
 	}
@@ -325,6 +331,44 @@ func removeFiles(paths []string) {
 	}
 }
 
+// writeAttachmentContent copies one attachment revision to w, materializing a
+// delta revision through the configured content reader.
+func (s *Service) writeAttachmentContent(ctx context.Context, w io.Writer, item attachment.Attachment) error {
+	if strings.TrimSpace(item.Path) == "" {
+		return fmt.Errorf("attachment %s has no stored path", item.ID)
+	}
+
+	if item.IsDelta() {
+		if s.contents == nil {
+			return fmt.Errorf("attachment %s is a delta and no content reader is configured", item.ID)
+		}
+		content, err := s.contents.Read(ctx, attachment.ReadInput{ID: item.ID, Limit: attachment.MaxReadLimit})
+		if err != nil {
+			return fmt.Errorf("read attachment %s: %w", item.ID, err)
+		}
+		if content.Truncated {
+			return fmt.Errorf("attachment %s exceeds the export size limit", item.ID)
+		}
+		if _, err := w.Write(content.Data); err != nil {
+			return fmt.Errorf("write attachment %s: %w", item.ID, err)
+		}
+		return nil
+	}
+
+	file, err := os.Open(item.Path)
+	if err != nil {
+		return fmt.Errorf("open attachment %s: %w", item.ID, err)
+	}
+	if _, err := io.Copy(w, file); err != nil {
+		_ = file.Close()
+		return fmt.Errorf("write attachment %s: %w", item.ID, err)
+	}
+	if err := file.Close(); err != nil {
+		return fmt.Errorf("close attachment %s: %w", item.ID, err)
+	}
+	return nil
+}
+
 func (s *Service) writeSnapshot(
 	ctx context.Context,
 	w io.Writer,
@@ -375,34 +419,8 @@ func (s *Service) writeSnapshot(
 		if err != nil {
 			return fmt.Errorf("create attachment entry %s: %w", header.Name, err)
 		}
-
-		if item.IsDelta() {
-			if s.contents == nil {
-				return fmt.Errorf("attachment %s is a delta and no content reader is configured", item.ID)
-			}
-			content, err := s.contents.Read(ctx, attachment.ReadInput{ID: item.ID, Limit: attachment.MaxReadLimit})
-			if err != nil {
-				return fmt.Errorf("read attachment %s: %w", item.ID, err)
-			}
-			if content.Truncated {
-				return fmt.Errorf("attachment %s exceeds the export size limit", item.ID)
-			}
-			if _, err := target.Write(content.Data); err != nil {
-				return fmt.Errorf("write attachment %s: %w", item.ID, err)
-			}
-			continue
-		}
-
-		file, err := os.Open(item.Path)
-		if err != nil {
-			return fmt.Errorf("open attachment %s: %w", item.ID, err)
-		}
-		if _, err := io.Copy(target, file); err != nil {
-			_ = file.Close()
-			return fmt.Errorf("write attachment %s: %w", item.ID, err)
-		}
-		if err := file.Close(); err != nil {
-			return fmt.Errorf("close attachment %s: %w", item.ID, err)
+		if err := s.writeAttachmentContent(ctx, target, item); err != nil {
+			return err
 		}
 	}
 	if err := archive.Close(); err != nil {

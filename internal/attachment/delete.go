@@ -65,6 +65,7 @@ func (s *Service) Delete(ctx context.Context, id core.AttachmentID) (DeleteResul
 	if err != nil {
 		return DeleteResult{}, fmt.Errorf("delete attachment %s: %w", id, err)
 	}
+	s.onChange.Notify(ctx, target.ProjectID)
 	for _, removed := range ids {
 		s.markdownCache.Delete(removed)
 	}

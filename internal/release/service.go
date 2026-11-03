@@ -18,6 +18,7 @@ type Service struct {
 	repo     Repository
 	blockers BlockerLookup
 	clock    core.Clock
+	onChange core.ChangeHook
 }
 
 // NewService constructs a release service.
@@ -27,6 +28,9 @@ func NewService(repo Repository, blockers BlockerLookup, clock core.Clock) *Serv
 	}
 	return &Service{repo: repo, blockers: blockers, clock: clock}
 }
+
+// SetChangeHook installs a callback invoked after successful ledger writes.
+func (s *Service) SetChangeHook(hook core.ChangeHook) { s.onChange = hook }
 
 // DeclareInput describes a planned milestone.
 type DeclareInput struct {
@@ -112,6 +116,7 @@ func (s *Service) Declare(ctx context.Context, input DeclareInput) (Release, err
 	if err != nil {
 		return Release{}, fmt.Errorf("declare release: %w", err)
 	}
+	s.onChange.Notify(ctx, created.ProjectID)
 	return created, nil
 }
 
@@ -229,6 +234,7 @@ func (s *Service) Cut(ctx context.Context, input CutInput) (Release, error) {
 	if err != nil {
 		return Release{}, fmt.Errorf("cut release: %w", err)
 	}
+	s.onChange.Notify(ctx, cut.ProjectID)
 	return cut, nil
 }
 

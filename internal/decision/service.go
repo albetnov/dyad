@@ -11,8 +11,9 @@ import (
 
 // Service implements decision use cases.
 type Service struct {
-	repo  Repository
-	clock core.Clock
+	repo     Repository
+	clock    core.Clock
+	onChange core.ChangeHook
 }
 
 // NewService constructs a decision service.
@@ -22,6 +23,9 @@ func NewService(repo Repository, clock core.Clock) *Service {
 	}
 	return &Service{repo: repo, clock: clock}
 }
+
+// SetChangeHook installs a callback invoked after successful ledger writes.
+func (s *Service) SetChangeHook(hook core.ChangeHook) { s.onChange = hook }
 
 // CreateInput describes a new proposed decision.
 type CreateInput struct {
@@ -81,6 +85,7 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (Decision, erro
 	if err != nil {
 		return Decision{}, fmt.Errorf("create decision: %w", err)
 	}
+	s.onChange.Notify(ctx, created.ProjectID)
 	return created, nil
 }
 
@@ -188,6 +193,7 @@ func (s *Service) Supersede(ctx context.Context, oldID, newID core.DecisionID) (
 	if err != nil {
 		return Decision{}, fmt.Errorf("supersede decision: %w", err)
 	}
+	s.onChange.Notify(ctx, updated.ProjectID)
 	return updated, nil
 }
 
@@ -230,6 +236,7 @@ func (s *Service) transition(ctx context.Context, id core.DecisionID, to Status)
 	if err != nil {
 		return Decision{}, fmt.Errorf("update decision status: %w", err)
 	}
+	s.onChange.Notify(ctx, updated.ProjectID)
 	return updated, nil
 }
 

@@ -61,6 +61,7 @@ type Service struct {
 	dir   string
 	// markdownCache holds the parsed section index of immutable revisions.
 	markdownCache sync.Map
+	onChange      core.ChangeHook
 }
 
 // NewService constructs an attachment service rooted at dir.
@@ -70,6 +71,9 @@ func NewService(repo Repository, tasks TaskLookup, clock core.Clock, dir string)
 	}
 	return &Service{repo: repo, tasks: tasks, clock: clock, dir: dir}
 }
+
+// SetChangeHook installs a callback invoked after successful ledger writes.
+func (s *Service) SetChangeHook(hook core.ChangeHook) { s.onChange = hook }
 
 // AddInput describes a file to copy into the attachment store.
 type AddInput struct {
@@ -166,6 +170,7 @@ func (s *Service) Add(ctx context.Context, input AddInput) (Attachment, error) {
 		_ = os.Remove(destination)
 		return Attachment{}, fmt.Errorf("record attachment: %w", err)
 	}
+	s.onChange.Notify(ctx, created.ProjectID)
 	return created, nil
 }
 
@@ -265,6 +270,7 @@ func (s *Service) Update(ctx context.Context, input UpdateInput) (Attachment, er
 		_ = os.Remove(storedPath)
 		return Attachment{}, fmt.Errorf("record attachment revision: %w", err)
 	}
+	s.onChange.Notify(ctx, created.ProjectID)
 	// The predecessor is no longer current. Keep at most one derived
 	// materialization in the chain: a concurrent reader may already have
 	// written the new revision's cache, so keep that one if present.
@@ -426,6 +432,7 @@ func (s *Service) Supersede(ctx context.Context, id, supersededBy core.Attachmen
 	if err := s.repo.Supersede(ctx, id, supersededBy); err != nil {
 		return Attachment{}, fmt.Errorf("supersede attachment: %w", err)
 	}
+	s.onChange.Notify(ctx, newer.ProjectID)
 	// The two chains are now one. Keep only the current revision's cache.
 	s.pruneFinalCaches(ctx, newer, newer.ID)
 	return s.Get(ctx, supersededBy)

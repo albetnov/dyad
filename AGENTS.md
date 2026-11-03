@@ -30,12 +30,12 @@ Plan Dyad work in three levels: phases `E1`-`E99`, subtasks `E1.1`-`E1.99`, and 
 - Use `list_decisions`, `get_decision`, `list_questions`, and `get_question` to review prior records. Use `search` when the project or task is unknown.
 - Put path scopes on tasks, decisions, and questions that depend on the filesystem. Scope matching is how bundles find relevant context; unscoped decisions apply project-wide.
 - Keep claim metadata and summaries honest. They are self-reported audit data; never treat them as authorization.
-- Never write the database, attachments, or exported ledger state into the repository.
+- Never write the database or attachment store into the repository. An explicitly enabled `dyad sync` mirror is the only repository-local ledger state: it is derived from XDG and never read back.
 
 ## 1. Non-negotiables
 
 - DO NOT COMMIT UNTRACKED FILES THAT ISN'T ORIGINATED FROM YOUR CHANGES.
-- Keep persistent Dyad state in XDG paths (`~/.config/dyad/` or `$XDG_CONFIG_HOME/dyad/`). Never write databases or attachments into a repository.
+- Keep persistent Dyad state in XDG paths (`~/.config/dyad/` or `$XDG_CONFIG_HOME/dyad/`). Never write databases or attachments into a repository. The one exception is the opt-in derived raw mirror written by `dyad sync`; it is never authoritative.
 - MCP stdout is protocol. Never print logs, debug output, or human text to stdout from `dyad mcp`.
 - Never do disk, network, subprocess, or other blocking I/O in `tea.Update`. Use `tea.Cmd`.
 - Business logic belongs in feature packages, not CLI, MCP, TUI, or SQLite adapters.
@@ -75,7 +75,8 @@ internal/
   glance/         # feature: Glance queues, intake tally, and status band
   pathcomplete/   # feature: lazy filesystem path completion with ignore rules
   search/        # feature: FTS cross-project queries
-  export/        # feature: .dyadpack snapshots, import strategies, path anchoring
+  export/        # feature: .dyadpack snapshots, import strategies, path anchoring, raw ledger directories
+  ledgersync/    # feature: raw-ledger mirror settings and automatic exports
   setup/         # feature: repository registration, agent MCP config, AGENTS.md section
   store/
     sqlite/      # adapter: GORM row models, AutoMigrate, repository implementations
@@ -114,9 +115,12 @@ cmd/dyad
          ├── internal/pathcomplete ───> standard library, github.com/gobwas/glob
          ├── internal/search ───> internal/core
          ├── internal/export ───> internal/project, internal/task, internal/decision, internal/question, internal/release, internal/attachment, internal/core
+         ├── internal/ledgersync ───> internal/export, internal/project, internal/core
          ├── internal/setup ───> internal/project, internal/core
-         └── internal/store/sqlite ──> internal/project, internal/task, internal/decision, internal/question, internal/release, internal/attachment, internal/search, internal/export, internal/core
+         └── internal/store/sqlite ──> internal/project, internal/task, internal/decision, internal/question, internal/release, internal/attachment, internal/search, internal/export, internal/ledgersync, internal/core
 ```
+
+- Feature services expose `core.ChangeHook`; `internal/app` subscribes it to `ledgersync` after a successful ledger mutation. Hook failures never fail the write.
 
 - `internal/core` imports only the standard library.
 - Feature packages import `internal/core`, the feature packages they compose, and the standard library. They never import `cli`, `mcp`, `tui`, or `store`.
@@ -229,7 +233,7 @@ TUI testing:
 - MCP tool handlers stay thin: validate input, call a feature service, format the result.
 - Translate domain errors into structured MCP errors. Do not leak SQL or internal paths.
 - Keep tool names and schemas stable. Document breaking changes in the specification attachment and in the tool description itself.
-- Resolve the project from `$PWD` at startup or per tool call. Never create repository-local state.
+- Resolve the project from `$PWD` at startup or per tool call. Never create repository-local state beyond an explicitly enabled `dyad sync` mirror.
 
 ## 7. SQLite and GORM conventions
 
@@ -244,6 +248,7 @@ TUI testing:
 - Set GORM's `NowFunc` from `core.Clock` and enable `TranslateError`.
 - Treat claim fields (`claimed_by`, harness/model/session, claim time) as self-reported audit metadata. They must never authorize or block an update.
 - Attachments may be project-owned: `task_id` is nullable and nil means the project. SQLite cannot relax `NOT NULL` in place, so the boot migration rebuilds the attachments table; keep it tested against a legacy database.
+- `sync_settings` stores one absolute mirror path per project. It configures the derived `dyad sync` mirror and never becomes a second source of truth.
 - Claims are advisory. A duplicate claim updates the metadata instead of failing. A claim may move `unassigned` to `in_progress`; finished tasks remain unclaimable.
 - Status updates never check the claimant. Only the status transition rules protect task state.
 

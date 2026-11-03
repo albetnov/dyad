@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -41,14 +42,17 @@ func newExportCommand(deps Deps) *cobra.Command {
 	var (
 		output string
 		asJSON bool
+		raw    bool
 	)
 
 	cmd := &cobra.Command{
 		Use:   "export [PATH]",
-		Short: "Export the current project to a .dyadpack archive or sanitized JSON",
+		Short: "Export the current project to a .dyadpack archive, sanitized JSON, or raw ledger directory",
 		Long: "Export a normalized project snapshot. A .dyadpack archive carries attachments; " +
-			"a sanitized JSON export carries the task, decision, question, and release graph. " +
-			"Without PATH the archive is written to the XDG exports directory and JSON goes to stdout.",
+			"a sanitized JSON export carries the task, decision, question, and release graph; " +
+			"--raw writes one deterministic JSON file per record plus attachment payloads. " +
+			"Without PATH the archive is written to the XDG exports directory, JSON goes to stdout, " +
+			"and --raw requires an explicit destination directory.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			path := output
@@ -58,11 +62,18 @@ func newExportCommand(deps Deps) *cobra.Command {
 				}
 				path = args[0]
 			}
+			if raw && asJSON {
+				return fmt.Errorf("%w: --raw cannot be combined with --json", core.ErrInvalidInput)
+			}
+			if raw && strings.TrimSpace(path) == "" {
+				return fmt.Errorf("%w: --raw requires a destination directory", core.ErrInvalidInput)
+			}
 
 			result, err := deps.Portability.Export(cmd.Context(), export.ExportInput{
 				Path:   path,
 				Writer: cmd.OutOrStdout(),
 				JSON:   asJSON,
+				Raw:    raw,
 			})
 			if err != nil {
 				return err
@@ -70,12 +81,13 @@ func newExportCommand(deps Deps) *cobra.Command {
 			if asJSON && result.Path == "" {
 				return nil
 			}
-			return writeExportResult(cmd.OutOrStdout(), result, asJSON)
+			return writeExportResult(cmd.OutOrStdout(), result, asJSON, raw)
 		},
 	}
 
-	cmd.Flags().StringVarP(&output, "output", "o", "", "write the snapshot to this path")
+	cmd.Flags().StringVarP(&output, "output", "o", "", "write the snapshot or raw ledger directory to this path")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "write sanitized JSON instead of a .dyadpack archive")
+	cmd.Flags().BoolVar(&raw, "raw", false, "write a deterministic per-record ledger directory")
 	return cmd
 }
 
@@ -114,7 +126,19 @@ func newImportCommand(deps Deps) *cobra.Command {
 	return cmd
 }
 
-func writeExportResult(w io.Writer, result export.ExportResult, asJSON bool) error {
+func writeExportResult(w io.Writer, result export.ExportResult, asJSON, raw bool) error {
+	if raw {
+		_, err := fmt.Fprintf(
+			w,
+			"Raw exported %s (%s) to %s: %s.\n",
+			result.Project.ID,
+			result.Project.Name,
+			result.Path,
+			describeCounts(result.Counts),
+		)
+		return err
+	}
+
 	format := "dyadpack"
 	if asJSON {
 		format = "json"
