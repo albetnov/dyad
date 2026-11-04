@@ -50,7 +50,14 @@ checksum:
 
 changelog:
   sort: asc
+  # The GitHub compare API resolves author handles. It needs both the previous
+  # and current tags on GitHub; without a previous tag GoReleaser falls back to
+  # `git log`, and handles are unavailable.
   use: github
+  # Prefer the GitHub handle over the author name and email. Authors without a
+  # linked GitHub account fall back to their name, never their email address.
+  format: >-
+    {{ .SHA }}: {{ .Message }}{{ if .Logins }} ({{ .Logins | englishJoin }}){{ else if .Authors }} ({{ range $i, $a := .Authors }}{{ if $i }}, {{ end }}{{ $a.Name }}{{ end }}){{ end }}
   filters:
     exclude:
       - "^docs:"
