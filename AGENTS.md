@@ -51,9 +51,32 @@ go vet ./...
 go test ./...
 go test -race ./...
 go run ./cmd/dyad
+
+# Release: validate the config, build every artifact locally, then tag.
+goreleaser check
+goreleaser release --snapshot --clean
+scripts/release.sh v0.3.0
 ```
 
 The module path is `github.com/albetnov/dyad`.
+
+### Continuous integration and releases
+
+`.github/workflows/verify.yml` is the single verification suite: gofmt, `go vet`, `go test -race`, cross-builds for linux/arm64, darwin/arm64, and windows/amd64, and the skills validator. `ci.yml` runs it for pushes to `main` and pull requests.
+
+`release.yml` runs the same suite for a `v*` tag and then publishes with GoReleaser. `.goreleaser.yaml` builds CGO-free linux, darwin, and windows binaries for amd64 and arm64, stamps `internal/version` with the tag, short commit, and commit date, and publishes archives plus `checksums.txt`. The release job needs `contents: write`, which the workflow declares. `scripts/release.sh` runs local checks, declares the milestone in the ledger, pushes an annotated tag, and prints the `dyad release cut` command to run after the workflow succeeds.
+
+Supply-chain rules:
+
+- Pin every third-party action to a full commit SHA, with the release in a trailing comment. Change the SHA only as part of a deliberate upgrade.
+- Install GoReleaser from its release archive after verifying a pinned SHA-256; do not introduce a GoReleaser action. Pin uv by version as `setup-uv` does.
+- Pull requests run on `pull_request`, never `pull_request_target`, with a read-only token and no secrets. Never enable "send write tokens to workflows from pull requests", never add secrets to `verify.yml`, and never check out pull request code in a workflow that has them.
+- Grant permissions per job. `release.yml` starts from `permissions: {}`; only the publish job requests `contents: write`, `id-token: write`, and `attestations: write`.
+- Check out with `persist-credentials: false` outside the release job, keep pull request runs off the Go and uv caches, and run untrusted code only on GitHub-hosted runners.
+- The release job accepts only a `vX.Y.Z[-pre]` tag whose commit is on `main`, builds with `GOTOOLCHAIN=local` and `-mod=readonly`, and attaches build provenance attestations for public repositories. `scripts/release.sh` checks ancestry against `origin/main` before pushing.
+
+Homebrew tap publishing is deferred until the repository and a tap are public (DEC-77). Never hand-edit or commit `dist/`.
+
 
 ## 3. Repository architecture
 

@@ -18,8 +18,9 @@ Dyad keeps tasks, architectural decisions, and open questions in one SQLite ledg
 # With Go 1.27+
 go install github.com/albetnov/dyad/cmd/dyad@latest
 
-# Or with Homebrew
-brew install dyad-dev/tap/dyad
+# Or download a prebuilt archive for Linux, macOS, or Windows
+# (amd64 and arm64) from https://github.com/albetnov/dyad/releases
+# and verify it against checksums.txt.
 ```
 
 Make sure `$(go env GOPATH)/bin` is on your `PATH`, then confirm the build:

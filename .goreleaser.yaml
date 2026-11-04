@@ -1,0 +1,66 @@
+# GoReleaser configuration for tag-driven releases.
+# Validate with `goreleaser check`; build every artifact locally with
+# `goreleaser release --snapshot --clean`.
+version: 2
+
+project_name: dyad
+
+before:
+  hooks:
+    - go mod verify
+
+builds:
+  - id: dyad
+    main: ./cmd/dyad
+    binary: dyad
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+      - -X github.com/albetnov/dyad/internal/version.Version={{ .Version }}
+      - -X github.com/albetnov/dyad/internal/version.Commit={{ .ShortCommit }}
+      - -X github.com/albetnov/dyad/internal/version.Date={{ .CommitDate }}
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - formats:
+      - tar.gz
+    format_overrides:
+      - goos: windows
+        formats:
+          - zip
+    name_template: >-
+      {{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}
+    files:
+      - LICENSE
+      - README.md
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+changelog:
+  sort: asc
+  use: github
+  filters:
+    exclude:
+      - "^docs:"
+      - "^chore:"
+      - "^ci:"
+      - "^test:"
+      - "^style:"
+      - "^Merge pull request"
+
+release:
+  draft: false
+  prerelease: auto
+  name_template: "dyad {{ .Version }}"

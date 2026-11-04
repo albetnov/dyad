@@ -1,0 +1,8 @@
+# Every path is owned by the maintainer.
+* @albetnov
+
+# Keep the automation and release surface explicitly covered, so a future
+# narrower rule cannot leave it unowned by accident.
+/.github/ @albetnov
+/.goreleaser.yaml @albetnov
+/scripts/ @albetnov
