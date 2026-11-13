@@ -223,6 +223,9 @@ func TestV2CatalogAndCompletionContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := service.Claim(context.Background(), task.ClaimInput{TaskID: created.ID}); err != nil {
+		t.Fatal(err)
+	}
 	result, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{Name: "complete_task", Arguments: map[string]any{"task_id": created.Number.String(), "summary": "done", "request_id": "complete-1"}})
 	if err != nil {
 		t.Fatal(err)
@@ -233,6 +236,26 @@ func TestV2CatalogAndCompletionContract(t *testing.T) {
 	envelope, ok := result.StructuredContent.(map[string]any)
 	if !ok || envelope["code"] != "unmet_criteria" || envelope["retryable"] != false {
 		t.Fatalf("structured error = %#v", result.StructuredContent)
+	}
+	completed, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{Name: "complete_task", Arguments: map[string]any{
+		"task_id": created.Number.String(), "summary": "done", "request_id": "complete-1",
+		"acceptance_criteria": []map[string]any{{"text": "verified", "satisfied": true}},
+	}})
+	if err != nil || completed.IsError {
+		t.Fatalf("complete_task with lowercase criterion fields failed: err=%v result=%+v", err, completed)
+	}
+	updated := callTool[taskView](t, session, "get_task", map[string]any{"task_id": created.Number.String()})
+	if len(updated.AcceptanceCriteria) != 1 || !updated.AcceptanceCriteria[0].Satisfied || updated.AcceptanceCriteria[0].Text != "verified" {
+		t.Fatalf("completion criteria = %+v", updated.AcceptanceCriteria)
+	}
+	unknownField, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{Name: "start_task", Arguments: map[string]any{
+		"task_id": created.Number.String(), "request_id": "bad-start", "project_id": "PROJ-2",
+	}})
+	if err != nil || !unknownField.IsError {
+		t.Fatalf("start_task accepted unknown project_id: err=%v result=%+v", err, unknownField)
+	}
+	if envelope, ok := unknownField.StructuredContent.(map[string]any); !ok || envelope["code"] != "invalid_input" {
+		t.Fatalf("unknown field error = %#v", unknownField.StructuredContent)
 	}
 }
 

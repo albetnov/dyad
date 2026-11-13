@@ -59,6 +59,14 @@ func addTool[In, Out any](sdk *mcpgo.Server, version string, tool *mcpgo.Tool, h
 		}
 		tool.InputSchema = schema
 	}
+	var inputSchema *jsonschema.Resolved
+	if schema, ok := tool.InputSchema.(*jsonschema.Schema); ok && schema != nil {
+		resolved, err := schema.Resolve(nil)
+		if err != nil {
+			panic(fmt.Sprintf("resolve generated input schema for %s: %v", tool.Name, err))
+		}
+		inputSchema = resolved
+	}
 	if schema, err := jsonschema.For[Out](nil); err == nil && schema.Type == "object" {
 		// MCP tool output schemas are object schemas. jsonschema.For[any]
 		// produces the boolean schema `true`, which older MCP protocol
@@ -67,10 +75,21 @@ func addTool[In, Out any](sdk *mcpgo.Server, version string, tool *mcpgo.Tool, h
 	}
 	wrapped := func(ctx context.Context, req *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
 		var input In
+		arguments := json.RawMessage(`{}`)
 		if req.Params.Arguments != nil {
-			if err := json.Unmarshal(req.Params.Arguments, &input); err != nil {
+			arguments = req.Params.Arguments
+		}
+		if inputSchema != nil {
+			var value any
+			if err := json.Unmarshal(arguments, &value); err != nil {
 				return structuredToolError(fmt.Errorf("%w: malformed arguments", core.ErrInvalidInput)), nil
 			}
+			if err := inputSchema.Validate(value); err != nil {
+				return structuredToolError(fmt.Errorf("%w: arguments do not match the input schema", core.ErrInvalidInput)), nil
+			}
+		}
+		if err := json.Unmarshal(arguments, &input); err != nil {
+			return structuredToolError(fmt.Errorf("%w: malformed arguments", core.ErrInvalidInput)), nil
 		}
 		result, output, err := handler(ctx, req, input)
 		if err != nil {

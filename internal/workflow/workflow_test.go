@@ -43,7 +43,7 @@ func TestReplaySurvivesServiceRecreationAndFailuresAreNotStored(t *testing.T) {
 		return bundle.Bundle{}, errors.New("context read failed")
 	}
 	firstService := workflow.New(runner)
-	in := workflow.StartInput{ProjectID: p.ID, TaskID: item.ID, RequestID: "start-key", Agent: task.AgentInfo{Label: "agent"}}
+	in := workflow.StartInput{ProjectID: p.ID, TaskID: item.ID, RequestID: "start-key", Agent: task.AgentInfo{Label: "agent", SessionID: "session-before-restart"}}
 	if _, _, err := firstService.Start(ctx, in); err == nil {
 		t.Fatal("Start succeeded despite context assembly failure")
 	}
@@ -71,12 +71,31 @@ func TestReplaySurvivesServiceRecreationAndFailuresAreNotStored(t *testing.T) {
 	ts = task.NewService(sqlite.NewTaskRepository(db.Gorm), ds, sqlite.NewReleaseRepository(db.Gorm), nil)
 	retry := in
 	retry.RequestID = " start-key "
+	retry.Agent.SessionID = "session-after-restart"
 	restarted, _, err := workflow.New(runner).Start(ctx, retry)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if started.ClaimedAt == nil || restarted.ClaimedAt == nil || !started.ClaimedAt.Equal(*restarted.ClaimedAt) {
 		t.Fatalf("replay changed claim time: %v / %v", started.ClaimedAt, restarted.ClaimedAt)
+	}
+	createStart := workflow.CreateStartInput{
+		ProjectID: p.ID,
+		RequestID: "create-start-key",
+		Add:       task.AddInput{Title: "create replay"},
+		Agent:     task.AgentInfo{SessionID: "create-session-before-restart"},
+	}
+	created, _, err := workflow.New(runner).CreateStart(ctx, createStart)
+	if err != nil {
+		t.Fatal(err)
+	}
+	createStart.Agent.SessionID = "create-session-after-restart"
+	recreated, _, err := workflow.New(runner).CreateStart(ctx, createStart)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recreated.ID != created.ID {
+		t.Fatalf("create-start replay created another task: %s / %s", created.ID, recreated.ID)
 	}
 	parallel := in
 	parallel.RequestID = "parallel-key"

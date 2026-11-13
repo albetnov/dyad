@@ -221,7 +221,7 @@ type completeTaskInput struct {
 	TaskID             string                      `json:"task_id" jsonschema:"task identifier such as TSK-1"`
 	RequestID          string                      `json:"request_id" jsonschema:"required stable identifier for retry-safe completion"`
 	Summary            string                      `json:"summary" jsonschema:"required completion summary"`
-	AcceptanceCriteria *[]task.AcceptanceCriterion `json:"acceptance_criteria,omitempty" jsonschema:"optional explicit replacement; every criterion must be marked satisfied"`
+	AcceptanceCriteria *[]acceptanceCriterionInput `json:"acceptance_criteria,omitempty" jsonschema:"optional explicit replacement; every criterion must be marked satisfied"`
 }
 
 type executionBundleView struct {
@@ -1452,7 +1452,7 @@ func (s *Server) completeTask(ctx context.Context, _ *mcpgo.CallToolRequest, inp
 		return nil, taskView{}, toolError(err)
 	}
 	if s.workflows != nil {
-		updated, err := s.workflows.Complete(ctx, workflow.CompleteInput{ProjectID: s.projectID, TaskID: id, RequestID: input.RequestID, Summary: input.Summary, Criteria: input.AcceptanceCriteria})
+		updated, err := s.workflows.Complete(ctx, workflow.CompleteInput{ProjectID: s.projectID, TaskID: id, RequestID: input.RequestID, Summary: input.Summary, Criteria: acceptanceCriteriaToDomain(input.AcceptanceCriteria)})
 		if err != nil {
 			return nil, taskView{}, toolError(err)
 		}
@@ -1467,7 +1467,7 @@ func (s *Server) completeTask(ctx context.Context, _ *mcpgo.CallToolRequest, inp
 	}
 	criteria := current.AcceptanceCriteria
 	if input.AcceptanceCriteria != nil {
-		criteria = *input.AcceptanceCriteria
+		criteria = *acceptanceCriteriaToDomain(input.AcceptanceCriteria)
 	}
 	for _, criterion := range criteria {
 		if !criterion.Satisfied {
@@ -1475,7 +1475,7 @@ func (s *Server) completeTask(ctx context.Context, _ *mcpgo.CallToolRequest, inp
 		}
 	}
 	if input.AcceptanceCriteria != nil {
-		if _, err := s.tasks.UpdateInfo(ctx, task.UpdateInfoInput{TaskID: id, AcceptanceCriteria: input.AcceptanceCriteria}); err != nil {
+		if _, err := s.tasks.UpdateInfo(ctx, task.UpdateInfoInput{TaskID: id, AcceptanceCriteria: acceptanceCriteriaToDomain(input.AcceptanceCriteria)}); err != nil {
 			return nil, taskView{}, toolError(err)
 		}
 	}
@@ -1484,6 +1484,17 @@ func (s *Server) completeTask(ctx context.Context, _ *mcpgo.CallToolRequest, inp
 		return nil, taskView{}, toolError(err)
 	}
 	return nil, newTaskView(updated), nil
+}
+
+func acceptanceCriteriaToDomain(values *[]acceptanceCriterionInput) *[]task.AcceptanceCriterion {
+	if values == nil {
+		return nil
+	}
+	criteria := make([]task.AcceptanceCriterion, 0, len(*values))
+	for _, value := range *values {
+		criteria = append(criteria, task.AcceptanceCriterion{Text: value.Text, Satisfied: value.Satisfied})
+	}
+	return &criteria
 }
 
 func (s *Server) claimTask(ctx context.Context, req *mcpgo.CallToolRequest, input claimTaskInput) (*mcpgo.CallToolResult, taskView, error) {

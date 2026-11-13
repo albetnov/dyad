@@ -88,16 +88,17 @@
           "items": {
             "additionalProperties": false,
             "properties": {
-              "Satisfied": {
+              "satisfied": {
+                "description": "whether the criterion is satisfied",
                 "type": "boolean"
               },
-              "Text": {
+              "text": {
+                "description": "acceptance criterion text",
                 "type": "string"
               }
             },
             "required": [
-              "Text",
-              "Satisfied"
+              "text"
             ],
             "type": "object"
           },
