@@ -115,12 +115,8 @@ func TestBuildEnrichesAndSorts(t *testing.T) {
 		t.Fatalf("task portion = %+v", got)
 	}
 
-	gotDecisionIDs := make([]core.DecisionID, 0, len(got.Decisions))
-	for _, d := range got.Decisions {
-		gotDecisionIDs = append(gotDecisionIDs, d.ID)
-	}
-	if len(gotDecisionIDs) != 2 || gotDecisionIDs[0] != 1 || gotDecisionIDs[1] != 2 {
-		t.Fatalf("decision IDs = %v, want [1 2]", gotDecisionIDs)
+	if len(got.Decisions) != 0 {
+		t.Fatalf("bundle included project-wide decisions: %+v", got.Decisions)
 	}
 
 	gotQuestionIDs := make([]core.QuestionID, 0, len(got.Questions))

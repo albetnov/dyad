@@ -136,6 +136,7 @@ func newTestService() (*Service, *fakeRepository, *fakeTasks, *fakePromoter) {
 	tasks := &fakeTasks{tasks: map[core.TaskID]task.Task{
 		1: {ID: 1, ProjectID: 1, Title: "Task"},
 		2: {ID: 2, ProjectID: 2, Title: "Other task"},
+		3: {ID: 3, ProjectID: 1, Title: "Another task"},
 	}}
 	promoter := &fakePromoter{decision: decision.Decision{
 		ID:        1,
@@ -332,10 +333,10 @@ func TestMatching(t *testing.T) {
 	}
 }
 
-func TestMatchingTaskAnchorOverridesPathScope(t *testing.T) {
+func TestMatchingTaskAnchorMatchesOnlyExactTask(t *testing.T) {
 	service, _, _, _ := newTestService()
 	anchored, err := service.Create(context.Background(), CreateInput{
-		ProjectID: 1, TaskID: taskIDPtr(2), PathScopes: []string{"src/**"}, Question: "Other task question",
+		ProjectID: 1, TaskID: taskIDPtr(3), PathScopes: []string{"src/**"}, Question: "Other task question",
 	})
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)

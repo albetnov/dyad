@@ -9,6 +9,9 @@ import (
 
 func TestRunSyncAutoExports(t *testing.T) {
 	projectRoot := t.TempDir()
+	if err := os.Mkdir(filepath.Join(projectRoot, ".git"), 0o755); err != nil {
+		t.Fatalf("create repository marker: %v", err)
+	}
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Chdir(projectRoot)
 
@@ -19,13 +22,14 @@ func TestRunSyncAutoExports(t *testing.T) {
 	}
 	runApp(t, application, &out, &errOut, "register", "--name", "sync-e2e")
 
-	if got := runApp(t, application, &out, &errOut, "sync"); !bytes.HasPrefix([]byte(got), []byte("Sync enabled for PROJ-1")) {
-		t.Fatalf("sync stdout = %q", got)
+	syncOutput := runApp(t, application, &out, &errOut, "sync")
+	if !bytes.HasPrefix([]byte(syncOutput), []byte("Sync enabled for PROJ-1")) {
+		t.Fatalf("sync stdout = %q", syncOutput)
 	}
 	mirror := filepath.Join(projectRoot, ".dyad", "ledger")
 	manifest := filepath.Join(mirror, "dyad-ledger.json")
 	if _, err := os.Stat(manifest); err != nil {
-		t.Fatalf("manifest missing: %v", err)
+		t.Fatalf("manifest missing: %v; sync stdout=%q; stderr=%q", err, syncOutput, errOut.String())
 	}
 
 	runApp(t, application, &out, &errOut, "task", "add", "Auto synced")
