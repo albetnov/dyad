@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -284,6 +285,63 @@ func TestV1ListDecisionSchemaRemainsUntouched(t *testing.T) {
 	}
 	if !foundDecisions || !foundUpdate {
 		t.Fatalf("v1 schemas missing legacy fields: decisions=%t update=%t", foundDecisions, foundUpdate)
+	}
+}
+
+func TestCatalogsMatchCompatibilityFixtures(t *testing.T) {
+	for _, version := range []string{"1", "2"} {
+		t.Run("v"+version, func(t *testing.T) { assertCatalogFixture(t, version) })
+	}
+}
+
+func assertCatalogFixture(t *testing.T, version string) {
+	t.Helper()
+	server, _ := newTestServerVersion(t, version)
+	session := connectTestClient(t, server)
+	listing, err := session.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type catalogEntry struct {
+		Name         string          `json:"name"`
+		InputSchema  json.RawMessage `json:"input_schema"`
+		OutputSchema json.RawMessage `json:"output_schema,omitempty"`
+	}
+	catalog := make([]catalogEntry, 0, len(listing.Tools))
+	for _, tool := range listing.Tools {
+		input, err := json.Marshal(tool.InputSchema)
+		if err != nil {
+			t.Fatalf("marshal %s input schema: %v", tool.Name, err)
+		}
+		entry := catalogEntry{Name: tool.Name, InputSchema: input}
+		if tool.OutputSchema != nil {
+			entry.OutputSchema, err = json.Marshal(tool.OutputSchema)
+			if err != nil {
+				t.Fatalf("marshal %s output schema: %v", tool.Name, err)
+			}
+		}
+		catalog = append(catalog, entry)
+	}
+	sort.Slice(catalog, func(i, j int) bool { return catalog[i].Name < catalog[j].Name })
+	actual, err := json.MarshalIndent(catalog, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixturePath := filepath.Join("testdata", "v"+version+"_tool_catalog.json")
+	if os.Getenv("UPDATE_MCP_CATALOG_FIXTURES") == "1" {
+		if err := os.MkdirAll(filepath.Dir(fixturePath), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(fixturePath, append(actual, '\n'), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expected, err := os.ReadFile(fixturePath)
+	if err != nil {
+		t.Fatalf("read v%s catalog fixture: %v", version, err)
+	}
+	if string(actual)+"\n" != string(expected) {
+		t.Fatalf("v%s catalog changed; update the compatibility fixture only for an intentional contract change", version)
 	}
 }
 

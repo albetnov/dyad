@@ -59,7 +59,10 @@ func addTool[In, Out any](sdk *mcpgo.Server, version string, tool *mcpgo.Tool, h
 		}
 		tool.InputSchema = schema
 	}
-	if schema, err := jsonschema.For[Out](nil); err == nil {
+	if schema, err := jsonschema.For[Out](nil); err == nil && schema.Type == "object" {
+		// MCP tool output schemas are object schemas. jsonschema.For[any]
+		// produces the boolean schema `true`, which older MCP protocol
+		// versions cannot represent as a tool output schema.
 		tool.OutputSchema = schema
 	}
 	wrapped := func(ctx context.Context, req *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
