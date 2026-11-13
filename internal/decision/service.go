@@ -197,8 +197,8 @@ func (s *Service) Supersede(ctx context.Context, oldID, newID core.DecisionID) (
 	return updated, nil
 }
 
-// Matching returns accepted decisions relevant to the supplied task path
-// scopes. Decisions without path scopes apply project-wide.
+// Matching returns accepted decisions whose path scopes overlap the supplied
+// task path scopes. Decisions without path scopes remain project-level records.
 func (s *Service) Matching(ctx context.Context, projectID core.ProjectID, taskPathScopes []string) ([]Decision, error) {
 	if !projectID.Valid() {
 		return nil, fmt.Errorf("%w: project id is required", core.ErrInvalidInput)
@@ -212,7 +212,7 @@ func (s *Service) Matching(ctx context.Context, projectID core.ProjectID, taskPa
 
 	matches := make([]Decision, 0)
 	for _, candidate := range decisions {
-		if len(candidate.PathScopes) == 0 || pathscope.Overlaps(candidate.PathScopes, taskPathScopes) {
+		if pathscope.Overlaps(candidate.PathScopes, taskPathScopes) {
 			matches = append(matches, candidate)
 		}
 	}

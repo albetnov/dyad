@@ -305,7 +305,7 @@ func TestMatching(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Create(unrelated) error = %v", err)
 	}
-	global, err := service.Create(context.Background(), CreateInput{ProjectID: 1, Question: "Global question"})
+	projectQuestion, err := service.Create(context.Background(), CreateInput{ProjectID: 1, Question: "Project-level question"})
 	if err != nil {
 		t.Fatalf("Create(global) error = %v", err)
 	}
@@ -313,7 +313,7 @@ func TestMatching(t *testing.T) {
 		t.Fatalf("Resolve(unrelated) error = %v", err)
 	}
 
-	matches, err := service.Matching(context.Background(), 1, 1, []string{"src/auth/*"}, nil)
+	matches, err := service.Matching(context.Background(), 1, 1, nil)
 	if err != nil {
 		t.Fatalf("Matching() error = %v", err)
 	}
@@ -321,11 +321,33 @@ func TestMatching(t *testing.T) {
 	for _, q := range matches {
 		found[q.ID] = true
 	}
-	if !found[taskAnchored.ID] || !found[scoped.ID] || !found[global.ID] {
+	if !found[taskAnchored.ID] || !found[scoped.ID] {
 		t.Fatalf("matches = %+v", matches)
+	}
+	if !found[projectQuestion.ID] {
+		t.Fatalf("unanchored project question missing: %+v", matches)
 	}
 	if found[unrelated.ID] {
 		t.Fatalf("resolved/unrelated question matched: %+v", matches)
+	}
+}
+
+func TestMatchingTaskAnchorOverridesPathScope(t *testing.T) {
+	service, _, _, _ := newTestService()
+	anchored, err := service.Create(context.Background(), CreateInput{
+		ProjectID: 1, TaskID: taskIDPtr(2), PathScopes: []string{"src/**"}, Question: "Other task question",
+	})
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+	matches, err := service.Matching(context.Background(), 1, 1, nil)
+	if err != nil {
+		t.Fatalf("Matching() error = %v", err)
+	}
+	for _, q := range matches {
+		if q.ID == anchored.ID {
+			t.Fatalf("question anchored to another task matched by path scope: %+v", matches)
+		}
 	}
 }
 
@@ -450,7 +472,7 @@ func TestMatchingIncludesReleaseQuestions(t *testing.T) {
 		t.Fatalf("Create(other release) error = %v", err)
 	}
 
-	matches, err := service.Matching(context.Background(), 1, 1, nil, releaseIDPtr(1))
+	matches, err := service.Matching(context.Background(), 1, 1, releaseIDPtr(1))
 	if err != nil {
 		t.Fatalf("Matching() error = %v", err)
 	}

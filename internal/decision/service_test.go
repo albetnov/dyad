@@ -291,9 +291,9 @@ func TestSupersedeValidation(t *testing.T) {
 
 func TestMatching(t *testing.T) {
 	service, _ := newTestService()
-	global := createTestDecision(t, service, 1, "Global")
-	if _, err := service.Accept(context.Background(), global.ID); err != nil {
-		t.Fatalf("Accept(global) error = %v", err)
+	projectDecision := createTestDecision(t, service, 1, "Project level")
+	if _, err := service.Accept(context.Background(), projectDecision.ID); err != nil {
+		t.Fatalf("Accept(project-level) error = %v", err)
 	}
 
 	sourceDecision, err := service.Create(context.Background(), CreateInput{
@@ -329,8 +329,11 @@ func TestMatching(t *testing.T) {
 	for _, d := range matches {
 		found[d.ID] = true
 	}
-	if !found[global.ID] || !found[sourceDecision.ID] {
-		t.Fatalf("matches = %+v, want global and source", matches)
+	if !found[sourceDecision.ID] {
+		t.Fatalf("matches = %+v, want scoped source decision", matches)
+	}
+	if found[projectDecision.ID] {
+		t.Fatalf("unscoped project decision matched: %+v", matches)
 	}
 	if found[unrelatedDecision.ID] {
 		t.Fatalf("unrelated decision matched: %+v", matches)

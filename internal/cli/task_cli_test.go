@@ -10,7 +10,6 @@ import (
 
 	"github.com/albetnov/dyad/internal/bundle"
 	"github.com/albetnov/dyad/internal/core"
-	"github.com/albetnov/dyad/internal/decision"
 	"github.com/albetnov/dyad/internal/question"
 	"github.com/albetnov/dyad/internal/task"
 )
@@ -422,15 +421,6 @@ func TestTaskBundleCommand(t *testing.T) {
 					Task:     sampleTask(),
 					Parent:   &parent,
 					Children: []task.Task{child},
-					Decisions: []decision.Decision{{
-						ID:         core.DecisionID(1),
-						ProjectID:  core.ProjectID(1),
-						Number:     core.DecisionNumber(1),
-						Title:      "Use WAL",
-						Decision:   "Enable WAL through the DSN.",
-						PathScopes: []string{"src/**"},
-						Status:     decision.StatusAccepted,
-					}},
 					Questions: []question.Question{{
 						ID:         core.QuestionID(1),
 						ProjectID:  core.ProjectID(1),
@@ -455,7 +445,7 @@ func TestTaskBundleCommand(t *testing.T) {
 	}
 	for _, want := range []string{
 		"# TSK-1 — Implement ledger", "Parent task", "Child task", "Path scopes", "Acceptance criteria",
-		"## Linked decisions", "## Open questions", "Enable WAL through the DSN.", "Should claims expire?",
+		"## Open questions", "Should claims expire?",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("output %q missing %q", out, want)
@@ -476,8 +466,8 @@ func TestTaskBundleCommand(t *testing.T) {
 	if len(output.Children) != 1 || output.Children[0].ID != "TSK-3" {
 		t.Fatalf("bundle children = %+v", output.Children)
 	}
-	if len(output.Decisions) != 1 || output.Decisions[0].ID != "DEC-1" {
-		t.Fatalf("bundle decisions = %+v", output.Decisions)
+	if len(output.Decisions) != 0 {
+		t.Fatalf("bundle decisions = %+v, want no project decisions", output.Decisions)
 	}
 	if len(output.Questions) != 1 || output.Questions[0].ID != "Q-1" {
 		t.Fatalf("bundle questions = %+v", output.Questions)

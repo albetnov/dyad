@@ -582,19 +582,19 @@ func TestTaskExecutionBundleTool(t *testing.T) {
 	if bundle.Task.ClaimedBy != "agent-a" {
 		t.Fatalf("bundle claimed_by = %q", bundle.Task.ClaimedBy)
 	}
-	if len(bundle.Decisions) != 2 || bundle.Decisions[0].ID != "DEC-1" || bundle.Decisions[1].ID != "DEC-3" {
-		t.Fatalf("bundle decisions = %+v, want DEC-1, DEC-3", bundle.Decisions)
+	if len(bundle.Decisions) != 0 {
+		t.Fatalf("bundle decisions = %+v, want no project decisions", bundle.Decisions)
 	}
-	if len(bundle.Questions) != 2 || bundle.Questions[0].ID != "Q-1" || bundle.Questions[1].ID != "Q-3" {
-		t.Fatalf("bundle questions = %+v, want Q-1, Q-3", bundle.Questions)
+	if len(bundle.Questions) != 3 || bundle.Questions[0].ID != "Q-1" || bundle.Questions[1].ID != "Q-2" || bundle.Questions[2].ID != "Q-3" {
+		t.Fatalf("bundle questions = %+v, want task-anchored and project-wide questions", bundle.Questions)
 	}
 	text := toolText(t, result)
-	for _, want := range []string{"## Linked decisions", "## Open questions", "Use matching", "Matching question?", "(high)"} {
+	for _, want := range []string{"## Open questions", "Matching question?", "Project-wide question?", "(high)"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("bundle markdown = %q, missing %q", text, want)
 		}
 	}
-	for _, unwanted := range []string{"Docs only", "Unrelated question?"} {
+	for _, unwanted := range []string{"Matching decision", "Unrelated decision", "Docs only"} {
 		if strings.Contains(text, unwanted) {
 			t.Fatalf("bundle markdown = %q, unexpected %q", text, unwanted)
 		}

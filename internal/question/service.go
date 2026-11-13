@@ -253,9 +253,9 @@ func (s *Service) Resolve(ctx context.Context, input ResolveInput) (Resolution, 
 	return Resolution{Question: resolved, Decision: promoted}, nil
 }
 
-// Matching returns open questions anchored to the task, its release, or
-// relevant path scopes.
-func (s *Service) Matching(ctx context.Context, projectID core.ProjectID, taskID core.TaskID, taskPathScopes []string, releaseID *core.ReleaseID) ([]Question, error) {
+// Matching returns open questions anchored to the task or its release. An
+// unanchored question is project-wide and matches every task.
+func (s *Service) Matching(ctx context.Context, projectID core.ProjectID, taskID core.TaskID, releaseID *core.ReleaseID) ([]Question, error) {
 	if !projectID.Valid() {
 		return nil, fmt.Errorf("%w: project id is required", core.ErrInvalidInput)
 	}
@@ -268,19 +268,19 @@ func (s *Service) Matching(ctx context.Context, projectID core.ProjectID, taskID
 
 	matches := make([]Question, 0)
 	for _, candidate := range questions {
-		if candidate.TaskID != nil && taskID.Valid() && *candidate.TaskID == taskID {
-			matches = append(matches, candidate)
+		if candidate.TaskID != nil {
+			if taskID.Valid() && *candidate.TaskID == taskID {
+				matches = append(matches, candidate)
+			}
 			continue
 		}
-		if candidate.ReleaseID != nil && releaseID != nil && *candidate.ReleaseID == *releaseID {
-			matches = append(matches, candidate)
+		if candidate.ReleaseID != nil {
+			if releaseID != nil && *candidate.ReleaseID == *releaseID {
+				matches = append(matches, candidate)
+			}
 			continue
 		}
-		if candidate.TaskID == nil && candidate.ReleaseID == nil && len(candidate.PathScopes) == 0 {
-			matches = append(matches, candidate)
-			continue
-		}
-		if pathscope.Overlaps(candidate.PathScopes, taskPathScopes) {
+		if candidate.TaskID == nil && candidate.ReleaseID == nil {
 			matches = append(matches, candidate)
 		}
 	}

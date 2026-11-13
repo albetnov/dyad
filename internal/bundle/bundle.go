@@ -20,15 +20,9 @@ type TaskBundler interface {
 	Bundle(ctx context.Context, id core.TaskID) (task.ExecutionBundle, error)
 }
 
-// DecisionMatcher returns accepted decisions relevant to path scopes.
-type DecisionMatcher interface {
-	Matching(ctx context.Context, projectID core.ProjectID, taskPathScopes []string) ([]decision.Decision, error)
-}
-
-// QuestionMatcher returns open questions relevant to a task, its release, and
-// path scopes.
+// QuestionMatcher returns open questions relevant to a task or its release.
 type QuestionMatcher interface {
-	Matching(ctx context.Context, projectID core.ProjectID, taskID core.TaskID, taskPathScopes []string, releaseID *core.ReleaseID) ([]question.Question, error)
+	Matching(ctx context.Context, projectID core.ProjectID, taskID core.TaskID, releaseID *core.ReleaseID) ([]question.Question, error)
 }
 
 // AttachmentLister returns the task's stored attachments.
@@ -46,20 +40,15 @@ type Bundle struct {
 	Attachments []attachment.Attachment
 }
 
-// Build loads the task bundle and enriches it with matching decisions and
-// questions.
-func Build(ctx context.Context, id core.TaskID, tasks TaskBundler, decisions DecisionMatcher, questions QuestionMatcher, attachments AttachmentLister) (Bundle, error) {
+// Build loads the task bundle and enriches it with matching questions and
+// attachments. Decisions stay in the project-wide log.
+func Build(ctx context.Context, id core.TaskID, tasks TaskBundler, questions QuestionMatcher, attachments AttachmentLister) (Bundle, error) {
 	base, err := tasks.Bundle(ctx, id)
 	if err != nil {
 		return Bundle{}, err
 	}
 
-	matchedDecisions, err := decisions.Matching(ctx, base.Task.ProjectID, base.Task.PathScopes)
-	if err != nil {
-		return Bundle{}, fmt.Errorf("match decisions: %w", err)
-	}
-
-	matchedQuestions, err := questions.Matching(ctx, base.Task.ProjectID, base.Task.ID, base.Task.PathScopes, base.Task.ReleaseID)
+	matchedQuestions, err := questions.Matching(ctx, base.Task.ProjectID, base.Task.ID, base.Task.ReleaseID)
 	if err != nil {
 		return Bundle{}, fmt.Errorf("match questions: %w", err)
 	}
@@ -72,7 +61,6 @@ func Build(ctx context.Context, id core.TaskID, tasks TaskBundler, decisions Dec
 		return Bundle{}, fmt.Errorf("list attachments: %w", err)
 	}
 
-	slices.SortFunc(matchedDecisions, func(a, b decision.Decision) int { return cmp.Compare(a.ID, b.ID) })
 	slices.SortFunc(matchedQuestions, func(a, b question.Question) int { return cmp.Compare(a.ID, b.ID) })
 	slices.SortFunc(matchedAttachments, func(a, b attachment.Attachment) int { return cmp.Compare(a.ID, b.ID) })
 
@@ -80,13 +68,12 @@ func Build(ctx context.Context, id core.TaskID, tasks TaskBundler, decisions Dec
 		Task:        base.Task,
 		Parent:      base.Parent,
 		Children:    base.Children,
-		Decisions:   matchedDecisions,
 		Questions:   matchedQuestions,
 		Attachments: matchedAttachments,
 	}, nil
 }
 
-// Markdown renders the task bundle followed by linked decisions and questions.
+// Markdown renders the task bundle followed by open questions and attachments.
 func (b Bundle) Markdown() string {
 	var builder strings.Builder
 	builder.WriteString(task.ExecutionBundle{
@@ -95,24 +82,7 @@ func (b Bundle) Markdown() string {
 		Children: b.Children,
 	}.Markdown())
 
-	builder.WriteString("\n\n## Linked decisions\n\n")
-	if len(b.Decisions) == 0 {
-		builder.WriteString("_None._\n\n")
-	} else {
-		for _, d := range b.Decisions {
-			fmt.Fprintf(&builder, "### %s — %s\n\n", d.Number, d.Title)
-			if len(d.PathScopes) > 0 {
-				fmt.Fprintf(&builder, "- Path scopes: %s\n", strings.Join(d.PathScopes, ", "))
-			}
-			fmt.Fprintf(&builder, "- Decision: %s\n", d.Decision)
-			if d.Consequences != "" {
-				fmt.Fprintf(&builder, "- Consequences: %s\n", d.Consequences)
-			}
-			builder.WriteString("\n")
-		}
-	}
-
-	builder.WriteString("## Open questions\n\n")
+	builder.WriteString("\n\n## Open questions\n\n")
 	if len(b.Questions) == 0 {
 		builder.WriteString("_None._\n\n")
 	} else {

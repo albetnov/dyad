@@ -259,7 +259,7 @@ func (a *App) taskBundle(ctx context.Context, id core.TaskID) (bundle.Bundle, er
 	}
 	defer db.Close()
 
-	return bundle.Build(ctx, id, a.taskService(db), a.decisionService(db), a.questionService(db), a.attachmentService(db))
+	return bundle.Build(ctx, id, a.taskService(db), a.questionService(db), a.attachmentService(db))
 }
 
 func (a *App) createDecision(ctx context.Context, input decision.CreateInput) (decision.Decision, error) {
@@ -1111,7 +1111,7 @@ func (l tuiLoader) Load(ctx context.Context) (project.Project, []task.Task, erro
 
 // Detail returns the execution bundle already rendered by bundle.Build.
 func (l tuiLoader) Detail(ctx context.Context, taskID core.TaskID) (bundle.Bundle, error) {
-	return bundle.Build(ctx, taskID, l.tasks, l.decisions, l.questions, l.attachments)
+	return bundle.Build(ctx, taskID, l.tasks, l.questions, l.attachments)
 }
 
 // Decisions lists every decision in the current project for the ADR drawer.

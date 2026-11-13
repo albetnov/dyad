@@ -54,8 +54,8 @@ type executionBundleView struct {
 	Task        taskView         `json:"task" jsonschema:"the requested task with structured context"`
 	Parent      *taskView        `json:"parent,omitempty" jsonschema:"parent task, when present"`
 	Children    []taskView       `json:"children" jsonschema:"direct child tasks ordered by task ID"`
-	Decisions   []decisionView   `json:"decisions" jsonschema:"accepted decisions matching the task path scopes, ordered by decision ID"`
-	Questions   []questionView   `json:"questions" jsonschema:"open questions matching the task or path scopes, ordered by question ID"`
+	Decisions   []decisionView   `json:"decisions" jsonschema:"project-wide decision log entries; task bundles do not include decisions"`
+	Questions   []questionView   `json:"questions" jsonschema:"open questions anchored to the task or its release, plus project-wide questions, ordered by question ID"`
 	Attachments []attachmentView `json:"attachments" jsonschema:"files attached to the task, ordered by attachment ID"`
 	Markdown    string           `json:"markdown" jsonschema:"prompt-ready Markdown rendering of the bundle"`
 }
@@ -750,7 +750,7 @@ func (s *Server) getTaskExecutionBundle(ctx context.Context, _ *mcpgo.CallToolRe
 		return nil, executionBundleView{}, toolError(err)
 	}
 
-	b, err := bundle.Build(ctx, taskID, s.tasks, s.decisions, s.questions, s.attachments)
+	b, err := bundle.Build(ctx, taskID, s.tasks, s.questions, s.attachments)
 	if err != nil {
 		return nil, executionBundleView{}, toolError(err)
 	}
