@@ -62,7 +62,7 @@ The module path is `github.com/albetnov/dyad`.
 
 ### Continuous integration and releases
 
-`.github/workflows/verify.yml` is the single verification suite: gofmt, `go vet`, `go test -race`, cross-builds for linux/arm64, darwin/arm64, and windows/amd64, and the skills validator. `ci.yml` runs it for pushes to `main` and pull requests.
+`.github/workflows/verify.yml` is the shared verification suite: gofmt, `go vet`, `go test -race`, and the skills validator run for every caller; cross-builds for linux/arm64, darwin/arm64, and windows/amd64 run only for version-tag releases. `ci.yml` runs the suite for pushes to `main` and pull requests.
 
 `release.yml` runs the same suite for a `v*` tag and then publishes with GoReleaser. `.goreleaser.yaml` builds CGO-free linux, darwin, and windows binaries for amd64 and arm64, stamps `internal/version` with the tag, short commit, and commit date, and publishes archives plus `checksums.txt`. The release job needs `contents: write`, which the workflow declares. `scripts/release.sh` runs local checks, declares the milestone in the ledger, pushes an annotated tag, and prints the `dyad release cut` command to run after the workflow succeeds.
 
