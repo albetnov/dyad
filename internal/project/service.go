@@ -84,6 +84,15 @@ func (s *Service) Get(ctx context.Context, id core.ProjectID) (Project, error) {
 	return found, nil
 }
 
+// List returns all registered projects in deterministic display order.
+func (s *Service) List(ctx context.Context) ([]Project, error) {
+	projects, err := s.repo.List(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list projects: %w", err)
+	}
+	return projects, nil
+}
+
 // UpdateDescription replaces a project's Markdown cover text. An empty
 // description clears the cover. The caller supplies the project identity; no
 // root-path resolution is involved.

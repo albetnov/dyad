@@ -33,6 +33,7 @@ import (
 	"github.com/albetnov/dyad/internal/store/sqlite"
 	"github.com/albetnov/dyad/internal/task"
 	"github.com/albetnov/dyad/internal/tui"
+	globaltui "github.com/albetnov/dyad/internal/tui/global"
 	"github.com/albetnov/dyad/internal/tui/termimage"
 	"github.com/albetnov/dyad/internal/version"
 )
@@ -140,6 +141,7 @@ func (a *App) Run(ctx context.Context, args []string) error {
 		},
 		MCP:       a.runMCP,
 		TUI:       a.runTUI,
+		GlobalTUI: a.runGlobalTUI,
 		Setup:     a.runSetup,
 		Uninstall: a.uninstall,
 		In:        a.in,
@@ -877,6 +879,58 @@ func (a *App) runTUI(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	return a.runProjectTUI(ctx, db, current)
+}
+
+func (a *App) runGlobalTUI(ctx context.Context) error {
+	file, ok := a.out.(*os.File)
+	if !ok || (!isatty.IsTerminal(file.Fd()) && !isatty.IsCygwinTerminal(file.Fd())) {
+		return fmt.Errorf("%w: dyad global requires a terminal", core.ErrInvalidInput)
+	}
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return err
+	}
+	projects := a.projectService(db)
+	tasks := a.taskService(db)
+	backend := globaltui.Funcs{
+		ListProjects: projects.List,
+		ListTasks: func(ctx context.Context, id core.ProjectID) ([]task.Task, error) {
+			return tasks.List(ctx, task.ListInput{ProjectID: id})
+		},
+		RegisterPath: projects.Register,
+	}
+	selected, runErr := globaltui.Run(ctx, backend, a.out, globaltui.Options{
+		Color: tuiColorEnabled(os.Getenv),
+		Mouse: os.Getenv("DYAD_NO_MOUSE") == "",
+	})
+	closeErr := db.Close()
+	if runErr != nil {
+		return runErr
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	if !selected.Valid() {
+		return nil
+	}
+	return a.runTUIForProject(ctx, selected)
+}
+
+func (a *App) runTUIForProject(ctx context.Context, id core.ProjectID) error {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	current, err := a.projectService(db).Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	return a.runProjectTUI(ctx, db, current)
+}
+
+func (a *App) runProjectTUI(ctx context.Context, db *sqlite.DB, current project.Project) error {
 
 	loader := tuiLoader{
 		current:     current,

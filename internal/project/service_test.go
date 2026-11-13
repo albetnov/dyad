@@ -36,6 +36,14 @@ func (r *fakeRepository) ByID(_ context.Context, id core.ProjectID) (Project, er
 	return Project{}, core.ErrNotFound
 }
 
+func (r *fakeRepository) List(_ context.Context) ([]Project, error) {
+	projects := make([]Project, 0, len(r.projects))
+	for _, item := range r.projects {
+		projects = append(projects, item)
+	}
+	return projects, nil
+}
+
 func (r *fakeRepository) UpdateDescription(_ context.Context, id core.ProjectID, description string) (Project, error) {
 	for root, project := range r.projects {
 		if project.ID == id {

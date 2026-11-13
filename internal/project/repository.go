@@ -18,6 +18,9 @@ type Repository interface {
 	// ByID returns the project with the given identifier.
 	ByID(ctx context.Context, id core.ProjectID) (Project, error)
 
+	// List returns every registered project in deterministic display order.
+	List(ctx context.Context) ([]Project, error)
+
 	// UpdateDescription replaces the project's Markdown cover text and returns
 	// the canonical stored project.
 	UpdateDescription(ctx context.Context, id core.ProjectID, description string) (Project, error)

@@ -140,6 +140,8 @@ The raw directory is a deterministic, derived mirror. The XDG database remains a
 
 Dyad resolves the project from the current directory, so the same commands work in any registered repository and from any subdirectory.
 
+Run `dyad global` to open Global Glance from any directory. It summarizes task status across all registered projects, including projects with no open tasks. Select a project to inspect its root and counts, then press Enter to open that project's existing Glance. On first run, register the current directory or enter another project path.
+
 ## Documentation
 
 - `dyad --help` and `dyad <command> --help` — every command and flag.

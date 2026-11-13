@@ -19,8 +19,30 @@ func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	if m.page == PageGlance && m.glance.Modal() {
+		m.glance.FocusAtModalCell(msg.X, msg.Y-1)
+		return m, nil
+	}
 
-	if m.form.Open() || m.tree.Editing() || m.tree.FilterOpen() || m.keymap.IsOpen() || m.finder.IsOpen() || m.glance.Modal() || m.projectDrawerOpen() {
+	if m.form.Modal() {
+		bodyRow := msg.Y - 1
+		modalHeight := m.modalHeight()
+		top := max(0, (m.bodyHeight()-modalHeight)/2)
+		left := max(0, (m.width-m.modalWidth())/2)
+		if msg.X >= left && msg.X < left+m.modalWidth() &&
+			bodyRow > top && bodyRow < top+modalHeight-1 {
+			m.form.FocusAtModalRow(bodyRow - top - 1)
+		}
+		return m, nil
+	}
+	if m.form.Open() {
+		if m.inspectorContains(msg.X, msg.Y) {
+			m.form.FocusAtContentRow(msg.Y - 2)
+		}
+		return m, nil
+	}
+
+	if m.tree.Editing() || m.tree.FilterOpen() || m.keymap.IsOpen() || m.finder.IsOpen() || m.glance.Modal() || m.projectDrawerOpen() {
 		return m, nil
 	}
 	switch m.page {

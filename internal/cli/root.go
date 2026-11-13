@@ -44,6 +44,7 @@ type Deps struct {
 	Version     version.Info
 	MCP         MCPFunc
 	TUI         TUIFunc
+	GlobalTUI   TUIFunc
 	Setup       SetupFunc
 	Uninstall   UninstallFunc
 	In          io.Reader
@@ -84,7 +85,7 @@ func NewRootCommand(deps Deps) *cobra.Command {
 		Short: "Local-first project tracker for humans and agents",
 		Long: "Local-first project tracker for humans and agents.\n\n" +
 			"Run dyad with no arguments to open the interactive dashboard for the project " +
-			"resolved from the current directory. Run dyad --help for the full command list.",
+			"resolved from the current directory. Run dyad global for the cross-project Global Glance. Run dyad --help for the full command list.",
 		Args:          cobra.NoArgs,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -118,6 +119,7 @@ func NewRootCommand(deps Deps) *cobra.Command {
 	root.AddCommand(newSyncCommand(deps))
 	root.AddCommand(newMCPCommand(deps))
 	root.AddCommand(newTUICommand(deps))
+	root.AddCommand(newGlobalCommand(deps))
 	root.AddCommand(newSetupCommand(deps))
 	root.AddCommand(newVersionCommand(deps))
 

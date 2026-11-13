@@ -65,6 +65,21 @@ func (r *ProjectRepository) ByID(ctx context.Context, id core.ProjectID) (projec
 	return projectFromRow(row), nil
 }
 
+// List returns every project ordered by case-insensitive name and root path.
+func (r *ProjectRepository) List(ctx context.Context) ([]project.Project, error) {
+	rows, err := gorm.G[projectRow](r.db).
+		Order("name COLLATE NOCASE ASC, root_path ASC").
+		Find(ctx)
+	if err != nil {
+		return nil, translateError(err)
+	}
+	projects := make([]project.Project, len(rows))
+	for i, row := range rows {
+		projects[i] = projectFromRow(row)
+	}
+	return projects, nil
+}
+
 // UpdateDescription replaces the project's Markdown cover text.
 func (r *ProjectRepository) UpdateDescription(ctx context.Context, id core.ProjectID, description string) (project.Project, error) {
 	if _, err := gorm.G[projectRow](r.db).

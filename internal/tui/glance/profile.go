@@ -90,6 +90,36 @@ func (m Model) Modal() bool {
 	return m.modal != modalNone
 }
 
+// FocusAtModalCell moves focus to the project-file field under a pointer click.
+// bodyY is relative to the page body, below the shell header.
+func (m *Model) FocusAtModalCell(x, bodyY int) bool {
+	if m.modal != modalAddFile || m.addSaving || bodyY < 0 {
+		return false
+	}
+	width, height := m.modalWidth(), m.modalHeight()
+	left := max(0, (m.width-width)/2)
+	top := max(0, (m.height-2-height)/2)
+	if x < left || x >= left+width || bodyY <= top || bodyY >= top+height-1 {
+		return false
+	}
+	row := bodyY - top - 1
+	captionRows := height - 2 - 3
+	if m.addErr != "" {
+		captionRows--
+	}
+	switch {
+	case row < 3:
+		m.pathFocused = true
+		return true
+	case row < 6 && captionRows >= 3 && len(m.suggestions) == 0 && !m.suggesting && m.suggestErr == nil:
+		m.cancelSuggestions()
+		m.pathFocused = false
+		return true
+	default:
+		return false
+	}
+}
+
 // SetPorts injects the profile writers. Either may be nil in read-only tests.
 func (m *Model) SetPorts(writer ProjectWriter, adder FileAdder) {
 	m.writer = writer

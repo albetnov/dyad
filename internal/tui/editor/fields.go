@@ -227,34 +227,47 @@ func wrapField(value string, width int) wrappedField {
 	width = max(1, width)
 	runes := []rune(value)
 	wrapped := wrappedField{}
+	appendParagraph := func(start, end int) {
+		lineStart, i, col, lastSpace := start, start, 0, -1
+		for i < end {
+			r := runes[i]
+			rw := lipgloss.Width(string(r))
+			if col+rw > width && i > lineStart {
+				breakAt := i
+				if lastSpace >= lineStart {
+					breakAt = lastSpace + 1
+				}
+				wrapped.lines = append(wrapped.lines, string(runes[lineStart:breakAt]))
+				wrapped.starts = append(wrapped.starts, lineStart)
+				wrapped.ends = append(wrapped.ends, breakAt)
+				lineStart, i, col, lastSpace = breakAt, breakAt, 0, -1
+				continue
+			}
+			if col+rw > width && i == lineStart {
+				// Keep a rune wider than the field intact on its own line.
+				col += rw
+				i++
+				continue
+			}
+			col += rw
+			if r == ' ' {
+				lastSpace = i
+			}
+			i++
+		}
+		wrapped.lines = append(wrapped.lines, string(runes[lineStart:end]))
+		wrapped.starts = append(wrapped.starts, lineStart)
+		wrapped.ends = append(wrapped.ends, end)
+	}
+
 	start := 0
-	col := 0
-	line := make([]rune, 0, width)
 	for i, r := range runes {
 		if r == '\n' {
-			wrapped.lines = append(wrapped.lines, string(line))
-			wrapped.starts = append(wrapped.starts, start)
-			wrapped.ends = append(wrapped.ends, i)
-			line = line[:0]
-			col = 0
+			appendParagraph(start, i)
 			start = i + 1
-			continue
 		}
-		rw := lipgloss.Width(string(r))
-		if col+rw > width && len(line) > 0 {
-			wrapped.lines = append(wrapped.lines, string(line))
-			wrapped.starts = append(wrapped.starts, start)
-			wrapped.ends = append(wrapped.ends, i)
-			line = line[:0]
-			col = 0
-			start = i
-		}
-		line = append(line, r)
-		col += rw
 	}
-	wrapped.lines = append(wrapped.lines, string(line))
-	wrapped.starts = append(wrapped.starts, start)
-	wrapped.ends = append(wrapped.ends, len(runes))
+	appendParagraph(start, len(runes))
 	return wrapped
 }
 

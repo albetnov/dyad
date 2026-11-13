@@ -418,6 +418,53 @@ func (m *Model) FocusField() int {
 	return m.focus
 }
 
+// FocusAtModalRow focuses a task form field at a visible content row. row is
+// relative to the modal body, below its title frame. It reports whether the
+// row belongs to a field.
+func (m *Model) FocusAtModalRow(row int) bool {
+	if !m.Modal() || m.preview || m.busy || row < 0 {
+		return false
+	}
+	layout := m.buildModal()
+	documentRow := row + m.scroll
+	for i := range layout.fieldStart {
+		if documentRow < layout.fieldStart[i] || documentRow >= layout.fieldEnd[i] {
+			continue
+		}
+		m.focus = i
+		m.closeParentPicker()
+		m.closeScopePicker()
+		m.syncScroll()
+		return true
+	}
+	return false
+}
+
+// FocusAtContentRow focuses the status choice or summary field at a row in the
+// inline status form. It reports whether the row belongs to an editable item.
+func (m *Model) FocusAtContentRow(row int) bool {
+	if m.kind != KindStatus || m.busy || row < 0 {
+		return false
+	}
+	errorRows := len(render.Wrap("! "+m.err, max(1, m.width)))
+	if m.err == "" {
+		errorRows = 0
+	}
+	choiceStart := errorRows + m.statusChoiceRow()
+	if row >= choiceStart && row < choiceStart+len(m.choices) {
+		m.focus = 0
+		m.choice = row - choiceStart
+		m.confirm = false
+		return true
+	}
+	fieldRow := errorRows + len(m.statusLines(m.width)) - 1
+	if row == fieldRow {
+		m.focus = 1
+		return true
+	}
+	return false
+}
+
 // Choices are the allowed status transitions the picker offers.
 func (m *Model) Choices() []task.Status {
 	return m.choices
