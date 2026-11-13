@@ -183,8 +183,8 @@ func TestSetupCommandRunYesEndToEnd(t *testing.T) {
 		t.Fatalf("mcpServers.dyad = %T, want object", servers["dyad"])
 	}
 	args, ok := entry["args"].([]any)
-	if !ok || len(args) != 1 || args[0] != "mcp" {
-		t.Fatalf("args = %v, want [mcp]", entry["args"])
+	if !ok || len(args) != 2 || args[0] != "mcp" || args[1] != "--api-version=2" {
+		t.Fatalf("args = %v, want [mcp --api-version=2]", entry["args"])
 	}
 
 	updated := string(readFile(t, instructions))

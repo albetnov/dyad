@@ -36,6 +36,7 @@ import (
 	globaltui "github.com/albetnov/dyad/internal/tui/global"
 	"github.com/albetnov/dyad/internal/tui/termimage"
 	"github.com/albetnov/dyad/internal/version"
+	"github.com/albetnov/dyad/internal/workflow"
 )
 
 // App is the composition root for the Dyad binary.
@@ -84,8 +85,11 @@ func (a *App) Run(ctx context.Context, args []string) error {
 		},
 		Tasks: cli.TaskDeps{
 			Add:          a.addTask,
+			Get:          a.getTask,
 			List:         a.listTasks,
 			Claim:        a.claimTask,
+			Start:        a.startTask,
+			Complete:     a.completeTask,
 			UpdateStatus: a.updateTaskStatus,
 			UpdateInfo:   a.updateTaskInfo,
 			Delete:       a.deleteTask,
@@ -93,6 +97,7 @@ func (a *App) Run(ctx context.Context, args []string) error {
 		},
 		Decisions: cli.DecisionDeps{
 			Create:    a.createDecision,
+			Record:    a.recordDecision,
 			List:      a.listDecisions,
 			Get:       a.getDecision,
 			Accept:    a.acceptDecision,
@@ -139,14 +144,15 @@ func (a *App) Run(ctx context.Context, args []string) error {
 			Question: a.resolveQuestionNumber,
 			Release:  a.resolveReleaseNumber,
 		},
-		MCP:       a.runMCP,
-		TUI:       a.runTUI,
-		GlobalTUI: a.runGlobalTUI,
-		Setup:     a.runSetup,
-		Uninstall: a.uninstall,
-		In:        a.in,
-		Out:       a.out,
-		Err:       a.errOut,
+		MCP:        a.runMCP,
+		MCPVersion: a.runMCPVersion,
+		TUI:        a.runTUI,
+		GlobalTUI:  a.runGlobalTUI,
+		Setup:      a.runSetup,
+		Uninstall:  a.uninstall,
+		In:         a.in,
+		Out:        a.out,
+		Err:        a.errOut,
 	})
 	root.SetArgs(args)
 	return root.ExecuteContext(ctx)
@@ -197,6 +203,15 @@ func (a *App) addTask(ctx context.Context, input task.AddInput) (task.Task, erro
 	return runtime.service.Add(ctx, input)
 }
 
+func (a *App) getTask(ctx context.Context, id core.TaskID) (task.Task, error) {
+	db, err := a.openDB(ctx)
+	if err != nil {
+		return task.Task{}, err
+	}
+	defer db.Close()
+	return a.taskService(db).Get(ctx, id)
+}
+
 func (a *App) listTasks(ctx context.Context, input task.ListInput) ([]task.Task, error) {
 	runtime, err := a.openTaskRuntime(ctx)
 	if err != nil {
@@ -217,6 +232,29 @@ func (a *App) claimTask(ctx context.Context, input task.ClaimInput) (task.Task, 
 
 	service := a.taskService(db)
 	return service.Claim(ctx, input)
+}
+
+func (a *App) startTask(ctx context.Context, id core.TaskID, requestID string, agent task.AgentInfo) (bundle.Bundle, error) {
+	runtime, err := a.openTaskRuntime(ctx)
+	if err != nil {
+		return bundle.Bundle{}, err
+	}
+	defer runtime.Close()
+	service := workflow.New(sqlite.NewWorkflowRunner(runtime.db.Gorm, a.clock))
+	service.SetChangeHook(a.changeHook(runtime.db))
+	_, contextBundle, err := service.Start(ctx, workflow.StartInput{ProjectID: runtime.project.ID, TaskID: id, RequestID: requestID, Agent: agent})
+	return contextBundle, err
+}
+
+func (a *App) completeTask(ctx context.Context, id core.TaskID, requestID, summary string) (task.Task, error) {
+	runtime, err := a.openTaskRuntime(ctx)
+	if err != nil {
+		return task.Task{}, err
+	}
+	defer runtime.Close()
+	service := workflow.New(sqlite.NewWorkflowRunner(runtime.db.Gorm, a.clock))
+	service.SetChangeHook(a.changeHook(runtime.db))
+	return service.Complete(ctx, workflow.CompleteInput{ProjectID: runtime.project.ID, TaskID: id, RequestID: requestID, Summary: summary})
 }
 
 func (a *App) updateTaskStatus(ctx context.Context, input task.UpdateStatusInput) (task.Task, error) {
@@ -277,6 +315,19 @@ func (a *App) createDecision(ctx context.Context, input decision.CreateInput) (d
 
 	service := a.decisionService(db)
 	return service.Create(ctx, input)
+}
+
+func (a *App) recordDecision(ctx context.Context, input workflow.RecordDecisionInput) (decision.Decision, error) {
+	runtime, err := a.openTaskRuntime(ctx)
+	if err != nil {
+		return decision.Decision{}, err
+	}
+	defer runtime.Close()
+	input.ProjectID = runtime.project.ID
+	input.Create.ProjectID = runtime.project.ID
+	service := workflow.New(sqlite.NewWorkflowRunner(runtime.db.Gorm, a.clock))
+	service.SetChangeHook(a.changeHook(runtime.db))
+	return service.RecordDecision(ctx, input)
 }
 
 func (a *App) listDecisions(ctx context.Context, input decision.ListInput) ([]decision.Decision, error) {
@@ -824,7 +875,18 @@ func (a *App) runMCP(ctx context.Context) error {
 	return a.runMCPTransport(ctx, &mcpgo.StdioTransport{})
 }
 
+func (a *App) runMCPVersion(ctx context.Context, apiVersion string) error {
+	return a.runMCPVersionTransport(ctx, apiVersion, &mcpgo.StdioTransport{})
+}
+
 func (a *App) runMCPTransport(ctx context.Context, transport mcpgo.Transport) error {
+	return a.runMCPVersionTransport(ctx, "1", transport)
+}
+
+func (a *App) runMCPVersionTransport(ctx context.Context, apiVersion string, transport mcpgo.Transport) error {
+	if apiVersion != "1" && apiVersion != "2" {
+		return fmt.Errorf("unsupported MCP API version %q", apiVersion)
+	}
 	db, err := a.openDB(ctx)
 	if err != nil {
 		return err
@@ -844,8 +906,9 @@ func (a *App) runMCPTransport(ctx context.Context, transport mcpgo.Transport) er
 		Level: slog.LevelInfo,
 	}))
 
-	server := dyadmcp.New(
+	server := dyadmcp.NewVersioned(
 		ctx,
+		apiVersion,
 		currentProject.ID,
 		projectService,
 		taskService,
@@ -856,6 +919,9 @@ func (a *App) runMCPTransport(ctx context.Context, transport mcpgo.Transport) er
 		a.searchService(db),
 		logger,
 	)
+	workflowService := workflow.New(sqlite.NewWorkflowRunner(db.Gorm, a.clock))
+	workflowService.SetChangeHook(a.changeHook(db))
+	server.SetWorkflowService(workflowService)
 	return server.Run(ctx, transport)
 }
 

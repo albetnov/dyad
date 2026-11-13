@@ -2,8 +2,12 @@ package mcp
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,9 +22,15 @@ import (
 	"github.com/albetnov/dyad/internal/release"
 	"github.com/albetnov/dyad/internal/search"
 	"github.com/albetnov/dyad/internal/task"
+	"github.com/albetnov/dyad/internal/workflow"
+)
+
+var (
+	errInvalidCursor = errors.New("invalid cursor")
 )
 
 type listTasksInput struct {
+	ProjectID string `json:"-"`
 	Status    string `json:"status,omitempty" jsonschema:"optional status filter: unassigned, in_progress, awaiting_review, blocked, done, cancelled"`
 	ReleaseID string `json:"release_id,omitempty" jsonschema:"optional release filter: a release identifier such as REL-1, or unreleased for tasks without a milestone"`
 	Owner     string `json:"owner,omitempty" jsonschema:"optional claim filter: unclaimed, claimed, mine, stale"`
@@ -46,8 +56,172 @@ type listTasksOutput struct {
 	Tasks []taskView `json:"tasks" jsonschema:"tasks in the current project"`
 }
 
+type listTasksV2Input struct {
+	ProjectID string `json:"project_id,omitempty" jsonschema:"project identifier; defaults to current project"`
+	Status    string `json:"status,omitempty" jsonschema:"status filter"`
+	ReleaseID string `json:"release_id,omitempty" jsonschema:"release identifier or unreleased"`
+	Owner     string `json:"owner,omitempty" jsonschema:"claim filter: unclaimed, claimed, mine, stale"`
+	AgentID   string `json:"agent_id,omitempty" jsonschema:"claim label for owner=mine"`
+	Criteria  string `json:"criteria,omitempty" jsonschema:"criteria filter: unmet, met, partial"`
+	Limit     int    `json:"limit,omitempty" jsonschema:"page size from 1 to 100; defaults to 20"`
+	Cursor    string `json:"cursor,omitempty" jsonschema:"opaque continuation cursor"`
+	Detail    string `json:"detail,omitempty" jsonschema:"summary or full; defaults to summary"`
+}
+
+type listTasksV2Output struct {
+	Tasks      []taskSummaryView `json:"tasks"`
+	Records    []taskView        `json:"records,omitempty" jsonschema:"full records when detail=full"`
+	NextCursor string            `json:"next_cursor,omitempty"`
+}
+
+type listDomainV2Input struct {
+	ProjectID         string `json:"project_id,omitempty" jsonschema:"project identifier; defaults to current project"`
+	Status            string `json:"status,omitempty" jsonschema:"optional lifecycle status filter"`
+	TaskID            string `json:"task_id,omitempty" jsonschema:"optional task identifier filter"`
+	ReleaseID         string `json:"release_id,omitempty" jsonschema:"optional release identifier filter"`
+	IncludeSuperseded bool   `json:"include_superseded,omitempty" jsonschema:"include superseded attachment revisions"`
+	Limit             int    `json:"limit,omitempty" jsonschema:"page size from 1 to 100; defaults to 20"`
+	Cursor            string `json:"cursor,omitempty" jsonschema:"opaque continuation cursor"`
+	Detail            string `json:"detail,omitempty" jsonschema:"summary or full; defaults to summary"`
+}
+
+type listDecisionV2Input struct {
+	ProjectID string `json:"project_id,omitempty" jsonschema:"project identifier; defaults to current project"`
+	Status    string `json:"status,omitempty" jsonschema:"proposed, accepted, rejected, or superseded"`
+	Limit     int    `json:"limit,omitempty" jsonschema:"page size from 1 to 100; defaults to 20"`
+	Cursor    string `json:"cursor,omitempty" jsonschema:"opaque continuation cursor"`
+	Detail    string `json:"detail,omitempty" jsonschema:"summary or full; defaults to summary"`
+}
+type listQuestionV2Input struct {
+	ProjectID string `json:"project_id,omitempty" jsonschema:"project identifier; defaults to current project"`
+	Status    string `json:"status,omitempty" jsonschema:"open or resolved"`
+	ReleaseID string `json:"release_id,omitempty" jsonschema:"optional release identifier filter"`
+	Limit     int    `json:"limit,omitempty" jsonschema:"page size from 1 to 100; defaults to 20"`
+	Cursor    string `json:"cursor,omitempty" jsonschema:"opaque continuation cursor"`
+	Detail    string `json:"detail,omitempty" jsonschema:"summary or full; defaults to summary"`
+}
+type listAttachmentV2Input struct {
+	ProjectID         string `json:"project_id,omitempty" jsonschema:"project identifier; defaults to current project"`
+	TaskID            string `json:"task_id,omitempty" jsonschema:"optional task identifier filter"`
+	IncludeSuperseded bool   `json:"include_superseded,omitempty" jsonschema:"include superseded attachment revisions"`
+	Limit             int    `json:"limit,omitempty" jsonschema:"page size from 1 to 100; defaults to 20"`
+	Cursor            string `json:"cursor,omitempty" jsonschema:"opaque continuation cursor"`
+	Detail            string `json:"detail,omitempty" jsonschema:"summary or full; defaults to summary"`
+}
+type listReleaseV2Input struct {
+	ProjectID string `json:"project_id,omitempty" jsonschema:"project identifier; defaults to current project"`
+	Status    string `json:"status,omitempty" jsonschema:"planned or cut"`
+	Limit     int    `json:"limit,omitempty" jsonschema:"page size from 1 to 100; defaults to 20"`
+	Cursor    string `json:"cursor,omitempty" jsonschema:"opaque continuation cursor"`
+	Detail    string `json:"detail,omitempty" jsonschema:"summary or full; defaults to summary"`
+}
+
+type domainRecordSummary struct {
+	ID           string `json:"id"`
+	ProjectID    string `json:"project_id"`
+	Title        string `json:"title,omitempty"`
+	Status       string `json:"status,omitempty"`
+	TaskID       string `json:"task_id,omitempty"`
+	ReleaseID    string `json:"release_id,omitempty"`
+	SupersedesID string `json:"supersedes_id,omitempty"`
+	SupersededBy string `json:"superseded_by,omitempty"`
+}
+
+type listDomainV2Output struct {
+	Records    []domainRecordSummary `json:"records"`
+	Full       any                   `json:"full_records,omitempty"`
+	NextCursor string                `json:"next_cursor,omitempty"`
+}
+
+type taskSummaryView struct {
+	ID                string `json:"id"`
+	ProjectID         string `json:"project_id"`
+	Title             string `json:"title"`
+	Status            string `json:"status"`
+	ParentID          string `json:"parent_id,omitempty"`
+	ReleaseID         string `json:"release_id,omitempty"`
+	Claimed           bool   `json:"claimed"`
+	CriteriaCount     int    `json:"criteria_count"`
+	SatisfiedCriteria int    `json:"satisfied_criteria"`
+}
+
+type taskPageCursor struct {
+	Offset int    `json:"o"`
+	Filter string `json:"f"`
+}
+
+type getRecordsInput struct {
+	Records []recordReference `json:"records" jsonschema:"ordered record references, up to 100"`
+}
+type recordReference struct {
+	Kind      string `json:"kind" jsonschema:"task, decision, question, or attachment"`
+	ID        string `json:"id" jsonschema:"project-local identifier"`
+	ProjectID string `json:"project_id,omitempty" jsonschema:"optional project identifier; defaults to current project"`
+}
+type recordResult struct {
+	Kind      string `json:"kind"`
+	ID        string `json:"id"`
+	ProjectID string `json:"project_id"`
+	Record    any    `json:"record,omitempty"`
+	Error     string `json:"error,omitempty"`
+	Code      string `json:"code,omitempty"`
+	Retryable *bool  `json:"retryable,omitempty"`
+}
+type getRecordsOutput struct {
+	Results []recordResult `json:"results"`
+}
+
 type getTaskExecutionBundleInput struct {
 	TaskID string `json:"task_id" jsonschema:"task identifier such as TSK-1"`
+}
+
+type getTaskInput struct {
+	TaskID    string `json:"task_id" jsonschema:"task identifier such as TSK-1"`
+	ProjectID string `json:"project_id,omitempty" jsonschema:"optional project identifier; defaults to current project"`
+}
+type getProjectV2Input struct {
+	ProjectID string `json:"project_id,omitempty" jsonschema:"project identifier; defaults to current project"`
+}
+type getDecisionV2Input struct {
+	DecisionID string `json:"decision_id" jsonschema:"decision identifier such as DEC-1"`
+	ProjectID  string `json:"project_id,omitempty" jsonschema:"project identifier; defaults to current project"`
+}
+type getQuestionV2Input struct {
+	QuestionID string `json:"question_id" jsonschema:"question identifier such as Q-1"`
+	ProjectID  string `json:"project_id,omitempty" jsonschema:"project identifier; defaults to current project"`
+}
+type getReleaseV2Input struct {
+	ReleaseID string `json:"release_id" jsonschema:"release identifier such as REL-1"`
+	ProjectID string `json:"project_id,omitempty" jsonschema:"project identifier; defaults to current project"`
+}
+
+type getTaskBundleV2Input struct {
+	TaskID    string `json:"task_id" jsonschema:"task identifier such as TSK-1"`
+	Format    string `json:"format,omitempty" jsonschema:"output format: json or markdown; defaults to json"`
+	ProjectID string `json:"project_id,omitempty" jsonschema:"optional project identifier; defaults to current project"`
+}
+
+type executionBundleV2View struct {
+	Task        taskView         `json:"task"`
+	Parent      *taskView        `json:"parent,omitempty"`
+	Children    []taskView       `json:"children"`
+	Questions   []questionView   `json:"questions"`
+	Attachments []attachmentView `json:"attachments"`
+}
+
+type startTaskInput struct {
+	TaskID    string `json:"task_id" jsonschema:"task identifier such as TSK-1"`
+	RequestID string `json:"request_id" jsonschema:"required stable identifier for retry-safe start requests"`
+	AgentID   string `json:"agent_id,omitempty" jsonschema:"self-reported agent label"`
+	Harness   string `json:"harness,omitempty" jsonschema:"self-reported harness name"`
+	Model     string `json:"model,omitempty" jsonschema:"self-reported model name"`
+}
+
+type completeTaskInput struct {
+	TaskID             string                      `json:"task_id" jsonschema:"task identifier such as TSK-1"`
+	RequestID          string                      `json:"request_id" jsonschema:"required stable identifier for retry-safe completion"`
+	Summary            string                      `json:"summary" jsonschema:"required completion summary"`
+	AcceptanceCriteria *[]task.AcceptanceCriterion `json:"acceptance_criteria,omitempty" jsonschema:"optional explicit replacement; every criterion must be marked satisfied"`
 }
 
 type executionBundleView struct {
@@ -71,6 +245,20 @@ type searchOutput struct {
 	Results []searchResultView `json:"results" jsonschema:"matches ranked by relevance"`
 }
 
+type searchV2Input struct {
+	Query          string `json:"query" jsonschema:"full-text query"`
+	Kind           string `json:"kind,omitempty" jsonschema:"task, decision, question, or attachment"`
+	ProjectID      string `json:"project_id,omitempty" jsonschema:"project identifier; defaults to current project"`
+	Limit          int    `json:"limit,omitempty" jsonschema:"page size from 1 to 100; defaults to 20"`
+	Cursor         string `json:"cursor,omitempty" jsonschema:"opaque continuation cursor"`
+	IncludeRecords bool   `json:"include_records,omitempty" jsonschema:"include full matching records and attachment metadata"`
+}
+type searchV2Output struct {
+	Results    []searchResultView `json:"results"`
+	Records    []recordResult     `json:"records,omitempty"`
+	NextCursor string             `json:"next_cursor,omitempty"`
+}
+
 type searchResultView struct {
 	Kind        string `json:"kind" jsonschema:"record kind"`
 	ID          string `json:"id" jsonschema:"record identifier"`
@@ -87,6 +275,7 @@ type attachFileInput struct {
 }
 
 type listAttachmentsInput struct {
+	ProjectID         string `json:"-"`
 	TaskID            string `json:"task_id,omitempty" jsonschema:"optional task identifier such as TSK-1"`
 	IncludeSuperseded bool   `json:"include_superseded,omitempty" jsonschema:"include superseded revisions; defaults to current revisions only"`
 }
@@ -143,6 +332,15 @@ type getAttachmentInput struct {
 	ReadInRanges []attachmentRangeInput `json:"read_in_ranges,omitempty" jsonschema:"ordered line ranges for any text media, or Markdown sections; cannot be combined with offset or limit"`
 }
 
+type getAttachmentV2Input struct {
+	AttachmentID    string                 `json:"attachment_id" jsonschema:"attachment identifier such as ATT-1"`
+	ProjectID       string                 `json:"project_id,omitempty" jsonschema:"project identifier; defaults to current project"`
+	Offset          *int64                 `json:"offset,omitempty" jsonschema:"byte offset"`
+	Limit           *int                   `json:"limit,omitempty" jsonschema:"maximum bytes"`
+	ReadInRanges    []attachmentRangeInput `json:"read_in_ranges,omitempty" jsonschema:"ordered content ranges"`
+	IncludeSections bool                   `json:"include_sections,omitempty" jsonschema:"include Markdown table of contents with range reads"`
+}
+
 type markdownSectionView struct {
 	ID        string `json:"id" jsonschema:"stable section id usable in read_in_ranges.section"`
 	Title     string `json:"title" jsonschema:"heading text without leading or closing hashes"`
@@ -193,7 +391,8 @@ type declareReleaseInput struct {
 }
 
 type listReleasesInput struct {
-	Status string `json:"status,omitempty" jsonschema:"optional status filter: planned, cut"`
+	ProjectID string `json:"-"`
+	Status    string `json:"status,omitempty" jsonschema:"optional status filter: planned, cut"`
 }
 
 type listReleasesOutput struct {
@@ -256,8 +455,21 @@ type raiseDecisionRequestInput struct {
 	PathScopes        []string `json:"path_scopes,omitempty" jsonschema:"relative path scopes or globs this decision applies to"`
 }
 
+type recordDecisionInput struct {
+	RequestID         string   `json:"request_id" jsonschema:"required stable identifier for decision writes"`
+	Title             string   `json:"title" jsonschema:"decision title"`
+	Context           string   `json:"context,omitempty" jsonschema:"background context"`
+	OptionsConsidered []string `json:"options_considered,omitempty" jsonschema:"options considered before deciding"`
+	Decision          string   `json:"decision" jsonschema:"chosen decision"`
+	Consequences      string   `json:"consequences,omitempty" jsonschema:"expected consequences"`
+	PathScopes        []string `json:"path_scopes,omitempty" jsonschema:"relative path scopes or globs this decision applies to"`
+	Status            string   `json:"status,omitempty" jsonschema:"lifecycle status: proposed or accepted; defaults to proposed"`
+	SupersedesID      string   `json:"supersedes_id,omitempty" jsonschema:"accepted decision replaced by this record; requires status=accepted"`
+}
+
 type listDecisionsInput struct {
-	Status string `json:"status,omitempty" jsonschema:"optional status filter: proposed, accepted, rejected, superseded"`
+	ProjectID string `json:"-"`
+	Status    string `json:"status,omitempty" jsonschema:"optional status filter: proposed, accepted, rejected, superseded"`
 }
 
 type listDecisionsOutput struct {
@@ -306,6 +518,7 @@ type raiseOpenQuestionInput struct {
 }
 
 type listQuestionsInput struct {
+	ProjectID string `json:"-"`
 	Status    string `json:"status,omitempty" jsonschema:"optional status filter: open, resolved"`
 	ReleaseID string `json:"release_id,omitempty" jsonschema:"optional release identifier such as REL-1"`
 }
@@ -366,6 +579,22 @@ type createTaskInput struct {
 	AcceptanceCriteria []acceptanceCriterionInput `json:"acceptance_criteria,omitempty" jsonschema:"structured acceptance criteria"`
 }
 
+type createTaskV2Input struct {
+	Title              string                     `json:"title" jsonschema:"task title"`
+	Description        string                     `json:"description,omitempty" jsonschema:"task description"`
+	ParentID           string                     `json:"parent_id,omitempty" jsonschema:"optional parent task identifier"`
+	ReleaseID          string                     `json:"release_id,omitempty" jsonschema:"optional release milestone identifier"`
+	PathScopes         []string                   `json:"path_scopes,omitempty" jsonschema:"relative path scopes or globs"`
+	AcceptanceCriteria []acceptanceCriterionInput `json:"acceptance_criteria,omitempty" jsonschema:"structured acceptance criteria"`
+	Start              bool                       `json:"start,omitempty" jsonschema:"create and claim the task and return execution context"`
+	RequestID          string                     `json:"request_id,omitempty" jsonschema:"required when start=true"`
+}
+
+type createTaskV2Output struct {
+	Task             taskView               `json:"task"`
+	ExecutionContext *executionBundleV2View `json:"execution_context,omitempty"`
+}
+
 type updateTaskInput struct {
 	TaskID                  string                      `json:"task_id" jsonschema:"task identifier such as TSK-1"`
 	Title                   *string                     `json:"title,omitempty" jsonschema:"new task title"`
@@ -378,6 +607,20 @@ type updateTaskInput struct {
 	ClearRelease            bool                        `json:"clear_release,omitempty" jsonschema:"clear the release milestone; cannot be combined with a non-empty release_id"`
 	ClearPathScopes         bool                        `json:"clear_path_scopes,omitempty" jsonschema:"clear all path scopes; cannot be combined with path_scopes"`
 	ClearAcceptanceCriteria bool                        `json:"clear_acceptance_criteria,omitempty" jsonschema:"clear all acceptance criteria; cannot be combined with acceptance_criteria"`
+}
+
+type updateTaskV2Input struct {
+	TaskID             string                      `json:"task_id" jsonschema:"task identifier such as TSK-1"`
+	Title              *string                     `json:"title,omitempty" jsonschema:"new task title"`
+	Description        *string                     `json:"description,omitempty" jsonschema:"new description; empty string clears it"`
+	ParentID           *string                     `json:"parent_id,omitempty" jsonschema:"new parent task; empty string clears it"`
+	ReleaseID          *string                     `json:"release_id,omitempty" jsonschema:"new release; empty string clears it"`
+	PathScopes         *[]string                   `json:"path_scopes,omitempty" jsonschema:"replacement relative paths; empty array clears them"`
+	AcceptanceCriteria *[]acceptanceCriterionInput `json:"acceptance_criteria,omitempty" jsonschema:"replacement criteria; empty array clears them"`
+}
+
+type updateTasksV2Input struct {
+	Updates []updateTaskV2Input `json:"updates" jsonschema:"task metadata updates; omitted fields stay unchanged and empty values clear optional fields"`
 }
 
 type updateTaskStatusInput struct {
@@ -399,6 +642,34 @@ type deleteTaskOutput struct {
 
 type createTasksInput struct {
 	Tasks []createTaskInput `json:"tasks" jsonschema:"tasks to create"`
+}
+
+type createTasksV2Input struct {
+	Tasks []createTaskV2Input `json:"tasks" jsonschema:"tasks to create; start requires request_id"`
+}
+type createTasksV2Output struct {
+	Results []createTaskV2Result `json:"results"`
+}
+type createTaskV2Result struct {
+	Index            int                    `json:"index"`
+	ID               string                 `json:"id,omitempty"`
+	Task             *taskView              `json:"task,omitempty"`
+	ExecutionContext *executionBundleV2View `json:"execution_context,omitempty"`
+	Error            string                 `json:"error,omitempty"`
+	Code             string                 `json:"code,omitempty"`
+	Retryable        *bool                  `json:"retryable,omitempty"`
+}
+
+type updateTasksV2Output struct {
+	Results []updateTaskV2Result `json:"results"`
+}
+type updateTaskV2Result struct {
+	Index     int       `json:"index"`
+	ID        string    `json:"id,omitempty"`
+	Task      *taskView `json:"task,omitempty"`
+	Error     string    `json:"error,omitempty"`
+	Code      string    `json:"code,omitempty"`
+	Retryable *bool     `json:"retryable,omitempty"`
 }
 
 type updateTasksInput struct {
@@ -481,6 +752,72 @@ func (s *Server) createTask(ctx context.Context, _ *mcpgo.CallToolRequest, input
 	return nil, newTaskView(created), nil
 }
 
+func (s *Server) createTaskV2(ctx context.Context, req *mcpgo.CallToolRequest, input createTaskV2Input) (*mcpgo.CallToolResult, createTaskV2Output, error) {
+	if input.Start && strings.TrimSpace(input.RequestID) == "" {
+		return nil, createTaskV2Output{}, toolError(fmt.Errorf("%w: request_id is required when start=true", core.ErrInvalidInput))
+	}
+	if input.Start && s.workflows != nil {
+		var parent *core.TaskID
+		if strings.TrimSpace(input.ParentID) != "" {
+			id, err := s.resolveTask(ctx, input.ParentID)
+			if err != nil {
+				return nil, createTaskV2Output{}, toolError(err)
+			}
+			parent = &id
+		}
+		var releaseID *core.ReleaseID
+		if strings.TrimSpace(input.ReleaseID) != "" {
+			id, err := s.resolveRelease(ctx, input.ReleaseID)
+			if err != nil {
+				return nil, createTaskV2Output{}, toolError(err)
+			}
+			releaseID = &id
+		}
+		criteria := acceptanceCriteriaFromInput(input.AcceptanceCriteria)
+		created, contextBundle, err := s.workflows.CreateStart(ctx, workflow.CreateStartInput{ProjectID: s.projectID, RequestID: input.RequestID, Add: task.AddInput{ProjectID: s.projectID, ParentID: parent, Title: input.Title, Description: input.Description, PathScopes: input.PathScopes, AcceptanceCriteria: criteria, ReleaseID: releaseID}, Agent: task.AgentInfo{Harness: requestClientName(req), SessionID: s.sessionID}})
+		if err != nil {
+			return nil, createTaskV2Output{}, toolError(err)
+		}
+		output := createTaskV2Output{Task: newTaskView(created)}
+		bundleView := newExecutionBundleView(contextBundle)
+		output.ExecutionContext = &executionBundleV2View{Task: bundleView.Task, Parent: bundleView.Parent, Children: bundleView.Children, Questions: bundleView.Questions, Attachments: bundleView.Attachments}
+		output.Task = bundleView.Task
+		return nil, output, nil
+	}
+	_, created, err := s.createTask(ctx, req, createTaskInput{Title: input.Title, Description: input.Description, ParentID: input.ParentID, ReleaseID: input.ReleaseID, PathScopes: input.PathScopes, AcceptanceCriteria: input.AcceptanceCriteria})
+	if err != nil {
+		return nil, createTaskV2Output{}, err
+	}
+	output := createTaskV2Output{Task: created}
+	if !input.Start {
+		return nil, output, nil
+	}
+	id, err := s.resolveTask(ctx, created.ID)
+	if err == nil {
+		_, _, err = s.claimTask(ctx, req, claimTaskInput{TaskID: created.ID})
+	}
+	if err == nil {
+		var contextOutput any
+		_, contextOutput, err = s.getTaskExecutionBundleV2(ctx, req, getTaskBundleV2Input{TaskID: created.ID})
+		if err == nil {
+			contextView, ok := contextOutput.(executionBundleV2View)
+			if !ok {
+				err = errors.New("execution context has an invalid result")
+			} else {
+				output.ExecutionContext = &contextView
+				output.Task = contextView.Task
+			}
+		}
+	}
+	if err != nil {
+		if id.Valid() {
+			_ = s.tasks.Delete(ctx, id)
+		}
+		return nil, createTaskV2Output{}, err
+	}
+	return nil, output, nil
+}
+
 func acceptanceCriteriaFromInput(values []acceptanceCriterionInput) []task.AcceptanceCriterion {
 	criteria := make([]task.AcceptanceCriterion, 0, len(values))
 	for _, value := range values {
@@ -503,6 +840,10 @@ func (s *Server) updateTask(ctx context.Context, _ *mcpgo.CallToolRequest, input
 		return nil, taskView{}, toolError(err)
 	}
 	return nil, newTaskView(updated), nil
+}
+
+func (s *Server) updateTaskV2(ctx context.Context, req *mcpgo.CallToolRequest, input updateTaskV2Input) (*mcpgo.CallToolResult, taskView, error) {
+	return s.updateTask(ctx, req, legacyUpdateTaskInput(input))
 }
 
 func (s *Server) updateInfoInput(ctx context.Context, input updateTaskInput) (task.UpdateInfoInput, error) {
@@ -629,6 +970,28 @@ func (s *Server) createTasks(ctx context.Context, _ *mcpgo.CallToolRequest, inpu
 	return nil, bulkTasksOutput{Results: results}, nil
 }
 
+func (s *Server) createTasksV2(ctx context.Context, req *mcpgo.CallToolRequest, input createTasksV2Input) (*mcpgo.CallToolResult, createTasksV2Output, error) {
+	if len(input.Tasks) == 0 || len(input.Tasks) > 100 {
+		return nil, createTasksV2Output{}, toolError(fmt.Errorf("%w: tasks must contain between 1 and 100 items", core.ErrInvalidInput))
+	}
+	results := make([]createTaskV2Result, len(input.Tasks))
+	for i, item := range input.Tasks {
+		results[i].Index = i
+		_, created, err := s.createTaskV2(ctx, req, item)
+		if err != nil {
+			results[i].Error = err.Error()
+			results[i].Code, _ = errorCode(err)
+			_, retryable := errorCode(err)
+			results[i].Retryable = boolPointer(retryable)
+			continue
+		}
+		results[i].Task = &created.Task
+		results[i].ID = created.Task.ID
+		results[i].ExecutionContext = created.ExecutionContext
+	}
+	return nil, createTasksV2Output{Results: results}, nil
+}
+
 func (s *Server) updateTasks(ctx context.Context, _ *mcpgo.CallToolRequest, input updateTasksInput) (*mcpgo.CallToolResult, bulkTasksOutput, error) {
 	if len(input.Updates) == 0 {
 		return nil, bulkTasksOutput{}, toolError(fmt.Errorf("%w: at least one task update is required", core.ErrInvalidInput))
@@ -658,6 +1021,39 @@ func (s *Server) updateTasks(ctx context.Context, _ *mcpgo.CallToolRequest, inpu
 	return nil, bulkTasksOutput{Results: results}, nil
 }
 
+func (s *Server) updateTasksV2(ctx context.Context, _ *mcpgo.CallToolRequest, input updateTasksV2Input) (*mcpgo.CallToolResult, updateTasksV2Output, error) {
+	if len(input.Updates) == 0 || len(input.Updates) > 100 {
+		return nil, updateTasksV2Output{}, toolError(fmt.Errorf("%w: updates must contain between 1 and 100 items", core.ErrInvalidInput))
+	}
+	results := make([]updateTaskV2Result, len(input.Updates))
+	for index, item := range input.Updates {
+		results[index].Index = index
+		results[index].ID = strings.TrimSpace(item.TaskID)
+		update, err := s.updateInfoInput(ctx, legacyUpdateTaskInput(item))
+		if err == nil {
+			var updated task.Task
+			updated, err = s.tasks.UpdateInfo(ctx, update)
+			if err == nil {
+				view := newTaskView(updated)
+				results[index].ID = view.ID
+				results[index].Task = &view
+			}
+		}
+		if err != nil {
+			wrapped := toolError(err)
+			results[index].Error = wrapped.Error()
+			results[index].Code, _ = errorCode(wrapped)
+			_, retryable := errorCode(wrapped)
+			results[index].Retryable = boolPointer(retryable)
+		}
+	}
+	return nil, updateTasksV2Output{Results: results}, nil
+}
+
+func legacyUpdateTaskInput(input updateTaskV2Input) updateTaskInput {
+	return updateTaskInput{TaskID: input.TaskID, Title: input.Title, Description: input.Description, ParentID: input.ParentID, ReleaseID: input.ReleaseID, PathScopes: input.PathScopes, AcceptanceCriteria: input.AcceptanceCriteria}
+}
+
 func (s *Server) deleteTasks(ctx context.Context, _ *mcpgo.CallToolRequest, input deleteTasksInput) (*mcpgo.CallToolResult, bulkTasksOutput, error) {
 	if len(input.TaskIDs) == 0 {
 		return nil, bulkTasksOutput{}, toolError(fmt.Errorf("%w: at least one task id is required", core.ErrInvalidInput))
@@ -685,6 +1081,10 @@ func (s *Server) deleteTasks(ctx context.Context, _ *mcpgo.CallToolRequest, inpu
 }
 
 func (s *Server) listTasks(ctx context.Context, req *mcpgo.CallToolRequest, input listTasksInput) (*mcpgo.CallToolResult, listTasksOutput, error) {
+	projectID, err := s.readProjectID(ctx, input.ProjectID)
+	if err != nil {
+		return nil, listTasksOutput{}, toolError(err)
+	}
 	var status *task.Status
 	if strings.TrimSpace(input.Status) != "" {
 		parsed, err := task.ParseStatus(input.Status)
@@ -696,11 +1096,15 @@ func (s *Server) listTasks(ctx context.Context, req *mcpgo.CallToolRequest, inpu
 	var releaseID *core.ReleaseID
 	unassignedRelease := strings.EqualFold(strings.TrimSpace(input.ReleaseID), task.UnreleasedRelease)
 	if strings.TrimSpace(input.ReleaseID) != "" && !unassignedRelease {
-		parsed, err := s.resolveRelease(ctx, input.ReleaseID)
+		number, err := core.ParseReleaseNumber(input.ReleaseID)
 		if err != nil {
 			return nil, listTasksOutput{}, toolError(err)
 		}
-		releaseID = &parsed
+		release, err := s.releases.GetByNumber(ctx, projectID, number)
+		if err != nil {
+			return nil, listTasksOutput{}, toolError(err)
+		}
+		releaseID = &release.ID
 	}
 	var owner *task.OwnerFilter
 	if strings.TrimSpace(input.Owner) != "" {
@@ -725,7 +1129,7 @@ func (s *Server) listTasks(ctx context.Context, req *mcpgo.CallToolRequest, inpu
 	}
 
 	tasks, err := s.tasks.List(ctx, task.ListInput{
-		ProjectID:         s.projectID,
+		ProjectID:         projectID,
 		Status:            status,
 		ReleaseID:         releaseID,
 		UnassignedRelease: unassignedRelease,
@@ -742,6 +1146,67 @@ func (s *Server) listTasks(ctx context.Context, req *mcpgo.CallToolRequest, inpu
 		views = append(views, newTaskView(t))
 	}
 	return nil, listTasksOutput{Tasks: views}, nil
+}
+
+func (s *Server) listTasksV2(ctx context.Context, req *mcpgo.CallToolRequest, input listTasksV2Input) (*mcpgo.CallToolResult, listTasksV2Output, error) {
+	if input.Limit == 0 {
+		input.Limit = 20
+	}
+	if input.Limit < 1 || input.Limit > 100 {
+		return nil, listTasksV2Output{}, toolError(fmt.Errorf("%w: limit must be between 1 and 100", core.ErrInvalidInput))
+	}
+	if input.Detail != "" && input.Detail != "summary" && input.Detail != "full" {
+		return nil, listTasksV2Output{}, toolError(fmt.Errorf("%w: detail must be summary or full", core.ErrInvalidInput))
+	}
+	projectID, err := s.readProjectID(ctx, input.ProjectID)
+	if err != nil {
+		return nil, listTasksV2Output{}, toolError(err)
+	}
+	filterData, _ := json.Marshal([]any{int64(projectID), input.Status, input.ReleaseID, input.Owner, input.AgentID, input.Criteria})
+	filterHash := fmt.Sprintf("%x", sha256.Sum256(filterData))
+	offset := 0
+	if input.Cursor != "" {
+		payload, err := base64.RawURLEncoding.DecodeString(input.Cursor)
+		if err != nil {
+			return nil, listTasksV2Output{}, toolError(fmt.Errorf("%w", errInvalidCursor))
+		}
+		var cursor taskPageCursor
+		if json.Unmarshal(payload, &cursor) != nil || cursor.Offset < 0 || cursor.Filter != filterHash {
+			return nil, listTasksV2Output{}, toolError(fmt.Errorf("%w", errInvalidCursor))
+		}
+		offset = cursor.Offset
+	}
+	legacy := listTasksInput{ProjectID: projectID.String(), Status: input.Status, ReleaseID: input.ReleaseID, Owner: input.Owner, AgentID: input.AgentID, Criteria: input.Criteria}
+	_, listed, err := s.listTasks(ctx, req, legacy)
+	if err != nil {
+		return nil, listTasksV2Output{}, err
+	}
+	if offset > len(listed.Tasks) {
+		return nil, listTasksV2Output{}, toolError(fmt.Errorf("%w", errInvalidCursor))
+	}
+	end := offset + input.Limit
+	if end > len(listed.Tasks) {
+		end = len(listed.Tasks)
+	}
+	page := append([]taskView{}, listed.Tasks[offset:end]...)
+	output := listTasksV2Output{Tasks: make([]taskSummaryView, 0, len(page))}
+	for _, item := range page {
+		summary := taskSummaryView{ID: item.ID, ProjectID: item.ProjectID, Title: item.Title, Status: item.Status, ParentID: item.ParentID, ReleaseID: item.ReleaseID, Claimed: item.ClaimedBy != "", CriteriaCount: len(item.AcceptanceCriteria)}
+		for _, criterion := range item.AcceptanceCriteria {
+			if criterion.Satisfied {
+				summary.SatisfiedCriteria++
+			}
+		}
+		output.Tasks = append(output.Tasks, summary)
+	}
+	if input.Detail == "full" {
+		output.Records = page
+	}
+	if end < len(listed.Tasks) {
+		payload, _ := json.Marshal(taskPageCursor{Offset: end, Filter: filterHash})
+		output.NextCursor = base64.RawURLEncoding.EncodeToString(payload)
+	}
+	return nil, output, nil
 }
 
 func (s *Server) getTaskExecutionBundle(ctx context.Context, _ *mcpgo.CallToolRequest, input getTaskExecutionBundleInput) (*mcpgo.CallToolResult, executionBundleView, error) {
@@ -762,6 +1227,263 @@ func (s *Server) getTaskExecutionBundle(ctx context.Context, _ *mcpgo.CallToolRe
 		},
 	}
 	return result, view, nil
+}
+
+func (s *Server) getTaskExecutionBundleV2(ctx context.Context, _ *mcpgo.CallToolRequest, input getTaskBundleV2Input) (*mcpgo.CallToolResult, any, error) {
+	if input.Format != "" && input.Format != "json" && input.Format != "markdown" {
+		return nil, nil, toolError(fmt.Errorf("%w: format must be json or markdown", core.ErrInvalidInput))
+	}
+	projectID, err := s.readProjectID(ctx, input.ProjectID)
+	if err != nil {
+		return nil, nil, toolError(err)
+	}
+	number, err := core.ParseTaskNumber(input.TaskID)
+	if err != nil {
+		return nil, nil, toolError(err)
+	}
+	item, err := s.tasks.GetByNumber(ctx, projectID, number)
+	if err != nil {
+		return nil, nil, toolError(err)
+	}
+	b, err := bundle.Build(ctx, item.ID, s.tasks, s.questions, s.attachments)
+	if err != nil {
+		return nil, nil, toolError(err)
+	}
+	if input.Format == "markdown" {
+		return &mcpgo.CallToolResult{Content: []mcpgo.Content{&mcpgo.TextContent{Text: b.Markdown()}}}, nil, nil
+	}
+	return nil, newExecutionBundleV2View(b), nil
+}
+
+func newExecutionBundleV2View(b bundle.Bundle) executionBundleV2View {
+	full := newExecutionBundleView(b)
+	return executionBundleV2View{Task: full.Task, Parent: full.Parent, Children: full.Children, Questions: full.Questions, Attachments: full.Attachments}
+}
+
+func (s *Server) getTask(ctx context.Context, _ *mcpgo.CallToolRequest, input getTaskInput) (*mcpgo.CallToolResult, taskView, error) {
+	projectID, err := s.readProjectID(ctx, input.ProjectID)
+	if err != nil {
+		return nil, taskView{}, toolError(err)
+	}
+	number, err := core.ParseTaskNumber(input.TaskID)
+	if err != nil {
+		return nil, taskView{}, toolError(err)
+	}
+	item, err := s.tasks.GetByNumber(ctx, projectID, number)
+	if err != nil {
+		return nil, taskView{}, toolError(err)
+	}
+	return nil, newTaskView(item), nil
+}
+
+func (s *Server) getRecords(ctx context.Context, _ *mcpgo.CallToolRequest, input getRecordsInput) (*mcpgo.CallToolResult, getRecordsOutput, error) {
+	if len(input.Records) > 100 {
+		return nil, getRecordsOutput{}, toolError(fmt.Errorf("%w: at most 100 records may be requested", core.ErrInvalidInput))
+	}
+	results := make([]recordResult, len(input.Records))
+	for i, ref := range input.Records {
+		result := recordResult{Kind: ref.Kind, ID: ref.ID, ProjectID: s.projectID.String()}
+		projectID := s.projectID
+		if ref.ProjectID != "" {
+			parsed, parseErr := core.ParseProjectID(ref.ProjectID)
+			if parseErr != nil {
+				result.Error = toolError(parseErr).Error()
+				results[i] = result
+				continue
+			}
+			if _, getErr := s.projects.Get(ctx, parsed); getErr != nil {
+				result.Error = toolError(getErr).Error()
+				results[i] = result
+				continue
+			}
+			projectID = parsed
+			result.ProjectID = parsed.String()
+		}
+		var record any
+		var err error
+		switch ref.Kind {
+		case "task":
+			var id core.TaskID
+			n, parseErr := core.ParseTaskNumber(ref.ID)
+			err = parseErr
+			if err == nil {
+				var item task.Task
+				item, err = s.tasks.GetByNumber(ctx, projectID, n)
+				id = item.ID
+			}
+			if err == nil {
+				var item task.Task
+				item, err = s.tasks.Get(ctx, id)
+				record = newTaskView(item)
+			}
+		case "decision":
+			var id core.DecisionID
+			n, parseErr := core.ParseDecisionNumber(ref.ID)
+			err = parseErr
+			if err == nil {
+				var item decision.Decision
+				item, err = s.decisions.GetByNumber(ctx, projectID, n)
+				id = item.ID
+			}
+			if err == nil {
+				var item decision.Decision
+				item, err = s.decisions.Get(ctx, id)
+				record = newDecisionView(item)
+			}
+		case "question":
+			var id core.QuestionID
+			n, parseErr := core.ParseQuestionNumber(ref.ID)
+			err = parseErr
+			if err == nil {
+				var item question.Question
+				item, err = s.questions.GetByNumber(ctx, projectID, n)
+				id = item.ID
+			}
+			if err == nil {
+				var item question.Question
+				item, err = s.questions.Get(ctx, id)
+				record = newQuestionView(item)
+			}
+		case "attachment":
+			value := strings.TrimPrefix(strings.TrimSpace(ref.ID), "dyad://attachment/")
+			value = strings.TrimPrefix(value, "ATT-")
+			n, parseErr := strconv.ParseInt(value, 10, 64)
+			if parseErr != nil {
+				err = fmt.Errorf("%w: invalid attachment identifier", core.ErrInvalidInput)
+			} else {
+				var item attachment.Attachment
+				item, err = s.attachments.Get(ctx, core.AttachmentID(n))
+				if err == nil && item.ProjectID != projectID {
+					err = core.ErrNotFound
+				}
+				if err == nil {
+					record = newAttachmentView(item)
+				}
+			}
+		default:
+			err = fmt.Errorf("%w: kind must be task, decision, question, or attachment", core.ErrInvalidInput)
+		}
+		if err != nil {
+			result.Error = toolError(err).Error()
+			result.Code, _ = errorCode(err)
+			_, retryable := errorCode(err)
+			result.Retryable = boolPointer(retryable)
+		} else {
+			result.Record = record
+		}
+		results[i] = result
+	}
+	return nil, getRecordsOutput{Results: results}, nil
+}
+
+func errorCode(err error) (string, bool) {
+	switch {
+	case errors.Is(err, core.ErrUnmetCriteria):
+		return "unmet_criteria", false
+	case errors.Is(err, errInvalidCursor):
+		return "invalid_cursor", false
+	case errors.Is(err, core.ErrNotFound):
+		return "not_found", false
+	case errors.Is(err, core.ErrConflict):
+		return "conflict", false
+	case errors.Is(err, core.ErrInvalidTransition):
+		return "invalid_transition", false
+	case errors.Is(err, core.ErrInvalidInput):
+		return "invalid_input", false
+	default:
+		return "internal", true
+	}
+}
+
+func (s *Server) startTask(ctx context.Context, req *mcpgo.CallToolRequest, input startTaskInput) (*mcpgo.CallToolResult, executionBundleV2View, error) {
+	if strings.TrimSpace(input.RequestID) == "" {
+		return nil, executionBundleV2View{}, toolError(fmt.Errorf("%w: request_id is required", core.ErrInvalidInput))
+	}
+	if s.workflows != nil {
+		id, err := s.resolveTask(ctx, input.TaskID)
+		if err != nil {
+			return nil, executionBundleV2View{}, toolError(err)
+		}
+		_, contextBundle, err := s.workflows.Start(ctx, workflow.StartInput{ProjectID: s.projectID, TaskID: id, RequestID: input.RequestID, Agent: task.AgentInfo{Label: input.AgentID, Harness: firstNonEmpty(input.Harness, requestClientName(req)), Model: input.Model, SessionID: s.sessionID}})
+		if err != nil {
+			return nil, executionBundleV2View{}, toolError(err)
+		}
+		return nil, newExecutionBundleV2View(contextBundle), nil
+	} else {
+		_, _, err := s.claimTask(ctx, req, claimTaskInput{TaskID: input.TaskID, AgentID: input.AgentID, Harness: input.Harness, Model: input.Model})
+		if err != nil {
+			return nil, executionBundleV2View{}, err
+		}
+	}
+	view, err := s.loadTaskBundle(ctx, input.TaskID)
+	if err != nil {
+		id, resolveErr := s.resolveTask(ctx, input.TaskID)
+		if resolveErr == nil {
+			_, _ = s.tasks.Unclaim(ctx, id)
+		}
+		return nil, executionBundleV2View{}, toolError(err)
+	}
+	return nil, executionBundleV2View{Task: view.Task, Parent: view.Parent, Children: view.Children, Questions: view.Questions, Attachments: view.Attachments}, nil
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
+}
+
+func (s *Server) loadTaskBundle(ctx context.Context, taskID string) (executionBundleView, error) {
+	_, view, err := s.getTaskExecutionBundle(ctx, nil, getTaskExecutionBundleInput{TaskID: taskID})
+	return view, err
+}
+
+func (s *Server) completeTask(ctx context.Context, _ *mcpgo.CallToolRequest, input completeTaskInput) (*mcpgo.CallToolResult, taskView, error) {
+	if s.apiVersion != "2" {
+		return nil, taskView{}, toolError(fmt.Errorf("%w: complete_task requires MCP API v2", core.ErrInvalidInput))
+	}
+	if strings.TrimSpace(input.Summary) == "" {
+		return nil, taskView{}, toolError(fmt.Errorf("%w: completion summary is required", core.ErrInvalidInput))
+	}
+	id, err := s.resolveTask(ctx, input.TaskID)
+	if err != nil {
+		return nil, taskView{}, toolError(err)
+	}
+	if s.workflows != nil {
+		updated, err := s.workflows.Complete(ctx, workflow.CompleteInput{ProjectID: s.projectID, TaskID: id, RequestID: input.RequestID, Summary: input.Summary, Criteria: input.AcceptanceCriteria})
+		if err != nil {
+			return nil, taskView{}, toolError(err)
+		}
+		return nil, newTaskView(updated), nil
+	}
+	current, err := s.tasks.Get(ctx, id)
+	if err != nil {
+		return nil, taskView{}, toolError(err)
+	}
+	if !task.CanTransition(current.Status, task.StatusDone) {
+		return nil, taskView{}, toolError(fmt.Errorf("%w: %s -> %s", core.ErrInvalidTransition, current.Status, task.StatusDone))
+	}
+	criteria := current.AcceptanceCriteria
+	if input.AcceptanceCriteria != nil {
+		criteria = *input.AcceptanceCriteria
+	}
+	for _, criterion := range criteria {
+		if !criterion.Satisfied {
+			return nil, taskView{}, toolError(fmt.Errorf("%w: %s", core.ErrUnmetCriteria, criterion.Text))
+		}
+	}
+	if input.AcceptanceCriteria != nil {
+		if _, err := s.tasks.UpdateInfo(ctx, task.UpdateInfoInput{TaskID: id, AcceptanceCriteria: input.AcceptanceCriteria}); err != nil {
+			return nil, taskView{}, toolError(err)
+		}
+	}
+	updated, err := s.tasks.UpdateStatus(ctx, task.UpdateStatusInput{TaskID: id, Status: task.StatusDone, Summary: strings.TrimSpace(input.Summary)})
+	if err != nil {
+		return nil, taskView{}, toolError(err)
+	}
+	return nil, newTaskView(updated), nil
 }
 
 func (s *Server) claimTask(ctx context.Context, req *mcpgo.CallToolRequest, input claimTaskInput) (*mcpgo.CallToolResult, taskView, error) {
@@ -802,6 +1524,27 @@ func (s *Server) updateTaskStatus(ctx context.Context, _ *mcpgo.CallToolRequest,
 	if err != nil {
 		return nil, taskView{}, toolError(err)
 	}
+	if s.apiVersion == "2" && status == task.StatusDone {
+		if strings.TrimSpace(input.Summary) == "" {
+			return nil, taskView{}, toolError(fmt.Errorf("%w: completion summary is required", core.ErrInvalidInput))
+		}
+		if s.workflows != nil {
+			updated, err := s.workflows.CompleteStatus(ctx, s.projectID, taskID, input.Summary)
+			if err != nil {
+				return nil, taskView{}, toolError(err)
+			}
+			return nil, newTaskView(updated), nil
+		}
+		current, err := s.tasks.Get(ctx, taskID)
+		if err != nil {
+			return nil, taskView{}, toolError(err)
+		}
+		for _, criterion := range current.AcceptanceCriteria {
+			if !criterion.Satisfied {
+				return nil, taskView{}, toolError(fmt.Errorf("%w: %s", core.ErrUnmetCriteria, criterion.Text))
+			}
+		}
+	}
 
 	update := task.UpdateStatusInput{
 		TaskID:  taskID,
@@ -828,7 +1571,7 @@ func (s *Server) updateTaskStatus(ctx context.Context, _ *mcpgo.CallToolRequest,
 }
 
 func (s *Server) raiseDecisionRequest(ctx context.Context, _ *mcpgo.CallToolRequest, input raiseDecisionRequestInput) (*mcpgo.CallToolResult, decisionView, error) {
-	created, err := s.decisions.Create(ctx, decision.CreateInput{
+	createInput := decision.CreateInput{
 		ProjectID:         s.projectID,
 		Title:             input.Title,
 		Context:           input.Context,
@@ -836,14 +1579,79 @@ func (s *Server) raiseDecisionRequest(ctx context.Context, _ *mcpgo.CallToolRequ
 		Decision:          input.Decision,
 		Consequences:      input.Consequences,
 		PathScopes:        input.PathScopes,
-	})
+	}
+	created, err := s.decisions.Create(ctx, createInput)
 	if err != nil {
 		return nil, decisionView{}, toolError(err)
 	}
 	return nil, newDecisionView(created), nil
 }
 
+func (s *Server) recordDecision(ctx context.Context, _ *mcpgo.CallToolRequest, input recordDecisionInput) (*mcpgo.CallToolResult, decisionView, error) {
+	status := input.Status
+	if status == "" {
+		status = string(decision.StatusProposed)
+	}
+	if status != string(decision.StatusProposed) && status != string(decision.StatusAccepted) {
+		return nil, decisionView{}, toolError(fmt.Errorf("%w: status must be proposed or accepted", core.ErrInvalidInput))
+	}
+	if s.workflows != nil {
+		var supersedes *core.DecisionID
+		if strings.TrimSpace(input.SupersedesID) != "" {
+			id, err := s.resolveDecision(ctx, input.SupersedesID)
+			if err != nil {
+				return nil, decisionView{}, toolError(err)
+			}
+			supersedes = &id
+		}
+		created, err := s.workflows.RecordDecision(ctx, workflow.RecordDecisionInput{ProjectID: s.projectID, RequestID: input.RequestID, Create: decision.CreateInput{ProjectID: s.projectID, Title: input.Title, Context: input.Context, OptionsConsidered: input.OptionsConsidered, Decision: input.Decision, Consequences: input.Consequences, PathScopes: input.PathScopes}, Status: decision.Status(status), SupersedesID: supersedes})
+		if err != nil {
+			return nil, decisionView{}, toolError(err)
+		}
+		return nil, newDecisionView(created), nil
+	}
+	var supersedesID *core.DecisionID
+	if strings.TrimSpace(input.SupersedesID) != "" {
+		if status != string(decision.StatusAccepted) {
+			return nil, decisionView{}, toolError(fmt.Errorf("%w: supersedes_id requires status=accepted", core.ErrInvalidInput))
+		}
+		oldID, err := s.resolveDecision(ctx, input.SupersedesID)
+		if err != nil {
+			return nil, decisionView{}, toolError(err)
+		}
+		old, err := s.decisions.Get(ctx, oldID)
+		if err != nil {
+			return nil, decisionView{}, toolError(err)
+		}
+		if old.Status != decision.StatusAccepted {
+			return nil, decisionView{}, toolError(fmt.Errorf("%w: superseded decision must be accepted", core.ErrInvalidTransition))
+		}
+		supersedesID = &oldID
+	}
+	createInput := decision.CreateInput{ProjectID: s.projectID, Title: input.Title, Context: input.Context, OptionsConsidered: input.OptionsConsidered, Decision: input.Decision, Consequences: input.Consequences, PathScopes: input.PathScopes}
+	var created decision.Decision
+	var err error
+	if status == string(decision.StatusAccepted) {
+		created, err = s.decisions.CreateAccepted(ctx, createInput)
+	} else {
+		created, err = s.decisions.Create(ctx, createInput)
+	}
+	if err != nil {
+		return nil, decisionView{}, toolError(err)
+	}
+	if supersedesID != nil {
+		if _, err := s.decisions.Supersede(ctx, *supersedesID, created.ID); err != nil {
+			return nil, decisionView{}, toolError(err)
+		}
+	}
+	return nil, newDecisionView(created), nil
+}
+
 func (s *Server) listDecisions(ctx context.Context, _ *mcpgo.CallToolRequest, input listDecisionsInput) (*mcpgo.CallToolResult, listDecisionsOutput, error) {
+	projectID, err := s.readProjectID(ctx, input.ProjectID)
+	if err != nil {
+		return nil, listDecisionsOutput{}, toolError(err)
+	}
 	var status *decision.Status
 	if strings.TrimSpace(input.Status) != "" {
 		parsed, err := decision.ParseStatus(input.Status)
@@ -854,7 +1662,7 @@ func (s *Server) listDecisions(ctx context.Context, _ *mcpgo.CallToolRequest, in
 	}
 
 	decisions, err := s.decisions.List(ctx, decision.ListInput{
-		ProjectID: s.projectID,
+		ProjectID: projectID,
 		Status:    status,
 	})
 	if err != nil {
@@ -868,6 +1676,31 @@ func (s *Server) listDecisions(ctx context.Context, _ *mcpgo.CallToolRequest, in
 	return nil, listDecisionsOutput{Decisions: views}, nil
 }
 
+func (s *Server) listDecisionsV2(ctx context.Context, _ *mcpgo.CallToolRequest, in listDecisionV2Input) (*mcpgo.CallToolResult, listDomainV2Output, error) {
+	input := listDomainV2Input{ProjectID: in.ProjectID, Status: in.Status, Limit: in.Limit, Cursor: in.Cursor, Detail: in.Detail}
+	projectID, err := s.readProjectID(ctx, input.ProjectID)
+	if err != nil {
+		return nil, listDomainV2Output{}, toolError(err)
+	}
+	_, listed, err := s.listDecisions(ctx, nil, listDecisionsInput{ProjectID: projectID.String(), Status: input.Status})
+	if err != nil {
+		return nil, listDomainV2Output{}, err
+	}
+	views, next, err := paginateDomain(listed.Decisions, input, []any{int64(projectID), input.Status})
+	if err != nil {
+		return nil, listDomainV2Output{}, toolError(err)
+	}
+	out := listDomainV2Output{Records: make([]domainRecordSummary, 0, len(views))}
+	for _, v := range views {
+		out.Records = append(out.Records, domainRecordSummary{ID: v.ID, ProjectID: v.ProjectID, Title: v.Title, Status: v.Status, SupersedesID: v.SupersedesID, SupersededBy: v.SupersededByID})
+	}
+	if input.Detail == "full" {
+		out.Full = views
+	}
+	out.NextCursor = next
+	return nil, out, nil
+}
+
 func (s *Server) getDecision(ctx context.Context, _ *mcpgo.CallToolRequest, input getDecisionInput) (*mcpgo.CallToolResult, decisionView, error) {
 	decisionID, err := s.resolveDecision(ctx, input.DecisionID)
 	if err != nil {
@@ -875,6 +1708,22 @@ func (s *Server) getDecision(ctx context.Context, _ *mcpgo.CallToolRequest, inpu
 	}
 
 	found, err := s.decisions.Get(ctx, decisionID)
+	if err != nil {
+		return nil, decisionView{}, toolError(err)
+	}
+	return nil, newDecisionView(found), nil
+}
+
+func (s *Server) getDecisionV2(ctx context.Context, _ *mcpgo.CallToolRequest, input getDecisionV2Input) (*mcpgo.CallToolResult, decisionView, error) {
+	projectID, err := s.readProjectID(ctx, input.ProjectID)
+	if err != nil {
+		return nil, decisionView{}, toolError(err)
+	}
+	number, err := core.ParseDecisionNumber(input.DecisionID)
+	if err != nil {
+		return nil, decisionView{}, toolError(err)
+	}
+	found, err := s.decisions.GetByNumber(ctx, projectID, number)
 	if err != nil {
 		return nil, decisionView{}, toolError(err)
 	}
@@ -966,6 +1815,10 @@ func (s *Server) raiseOpenQuestion(ctx context.Context, _ *mcpgo.CallToolRequest
 }
 
 func (s *Server) listQuestions(ctx context.Context, _ *mcpgo.CallToolRequest, input listQuestionsInput) (*mcpgo.CallToolResult, listQuestionsOutput, error) {
+	projectID, err := s.readProjectID(ctx, input.ProjectID)
+	if err != nil {
+		return nil, listQuestionsOutput{}, toolError(err)
+	}
 	var status *question.Status
 	if strings.TrimSpace(input.Status) != "" {
 		parsed, err := question.ParseStatus(input.Status)
@@ -976,15 +1829,19 @@ func (s *Server) listQuestions(ctx context.Context, _ *mcpgo.CallToolRequest, in
 	}
 	var releaseID *core.ReleaseID
 	if strings.TrimSpace(input.ReleaseID) != "" {
-		parsed, err := s.resolveRelease(ctx, input.ReleaseID)
+		number, err := core.ParseReleaseNumber(input.ReleaseID)
 		if err != nil {
 			return nil, listQuestionsOutput{}, toolError(err)
 		}
-		releaseID = &parsed
+		found, err := s.releases.GetByNumber(ctx, projectID, number)
+		if err != nil {
+			return nil, listQuestionsOutput{}, toolError(err)
+		}
+		releaseID = &found.ID
 	}
 
 	questions, err := s.questions.List(ctx, question.ListInput{
-		ProjectID: s.projectID,
+		ProjectID: projectID,
 		Status:    status,
 		ReleaseID: releaseID,
 	})
@@ -999,6 +1856,31 @@ func (s *Server) listQuestions(ctx context.Context, _ *mcpgo.CallToolRequest, in
 	return nil, listQuestionsOutput{Questions: views}, nil
 }
 
+func (s *Server) listQuestionsV2(ctx context.Context, _ *mcpgo.CallToolRequest, in listQuestionV2Input) (*mcpgo.CallToolResult, listDomainV2Output, error) {
+	input := listDomainV2Input{ProjectID: in.ProjectID, Status: in.Status, ReleaseID: in.ReleaseID, Limit: in.Limit, Cursor: in.Cursor, Detail: in.Detail}
+	projectID, err := s.readProjectID(ctx, input.ProjectID)
+	if err != nil {
+		return nil, listDomainV2Output{}, toolError(err)
+	}
+	_, listed, err := s.listQuestions(ctx, nil, listQuestionsInput{ProjectID: projectID.String(), Status: input.Status, ReleaseID: input.ReleaseID})
+	if err != nil {
+		return nil, listDomainV2Output{}, err
+	}
+	views, next, err := paginateDomain(listed.Questions, input, []any{int64(projectID), input.Status, input.ReleaseID})
+	if err != nil {
+		return nil, listDomainV2Output{}, toolError(err)
+	}
+	out := listDomainV2Output{Records: make([]domainRecordSummary, 0, len(views))}
+	for _, v := range views {
+		out.Records = append(out.Records, domainRecordSummary{ID: v.ID, ProjectID: v.ProjectID, Title: v.Question, Status: v.Status, TaskID: v.TaskID, ReleaseID: v.ReleaseID})
+	}
+	if input.Detail == "full" {
+		out.Full = views
+	}
+	out.NextCursor = next
+	return nil, out, nil
+}
+
 func (s *Server) getQuestion(ctx context.Context, _ *mcpgo.CallToolRequest, input getQuestionInput) (*mcpgo.CallToolResult, questionView, error) {
 	questionID, err := s.resolveQuestion(ctx, input.QuestionID)
 	if err != nil {
@@ -1006,6 +1888,22 @@ func (s *Server) getQuestion(ctx context.Context, _ *mcpgo.CallToolRequest, inpu
 	}
 
 	found, err := s.questions.Get(ctx, questionID)
+	if err != nil {
+		return nil, questionView{}, toolError(err)
+	}
+	return nil, newQuestionView(found), nil
+}
+
+func (s *Server) getQuestionV2(ctx context.Context, _ *mcpgo.CallToolRequest, input getQuestionV2Input) (*mcpgo.CallToolResult, questionView, error) {
+	projectID, err := s.readProjectID(ctx, input.ProjectID)
+	if err != nil {
+		return nil, questionView{}, toolError(err)
+	}
+	number, err := core.ParseQuestionNumber(input.QuestionID)
+	if err != nil {
+		return nil, questionView{}, toolError(err)
+	}
+	found, err := s.questions.GetByNumber(ctx, projectID, number)
 	if err != nil {
 		return nil, questionView{}, toolError(err)
 	}
@@ -1065,11 +1963,80 @@ func (s *Server) searchRecords(ctx context.Context, _ *mcpgo.CallToolRequest, in
 	return nil, searchOutput{Results: views}, nil
 }
 
+func (s *Server) searchRecordsV2(ctx context.Context, _ *mcpgo.CallToolRequest, input searchV2Input) (*mcpgo.CallToolResult, searchV2Output, error) {
+	if input.Limit == 0 {
+		input.Limit = 20
+	}
+	if input.Limit < 1 || input.Limit > 100 {
+		return nil, searchV2Output{}, toolError(fmt.Errorf("%w: limit must be between 1 and 100", core.ErrInvalidInput))
+	}
+	projectID, err := s.readProjectID(ctx, input.ProjectID)
+	if err != nil {
+		return nil, searchV2Output{}, toolError(err)
+	}
+	filterData, _ := json.Marshal([]any{input.Query, input.Kind, int64(projectID)})
+	filterHash := fmt.Sprintf("%x", sha256.Sum256(filterData))
+	offset := 0
+	if input.Cursor != "" {
+		payload, e := base64.RawURLEncoding.DecodeString(input.Cursor)
+		if e != nil {
+			return nil, searchV2Output{}, toolError(fmt.Errorf("%w", errInvalidCursor))
+		}
+		var c taskPageCursor
+		if json.Unmarshal(payload, &c) != nil || c.Offset < 0 || c.Filter != filterHash {
+			return nil, searchV2Output{}, toolError(fmt.Errorf("%w", errInvalidCursor))
+		}
+		offset = c.Offset
+	}
+	results, err := s.search.Search(ctx, search.Input{Text: input.Query, Kind: input.Kind, ProjectID: &projectID, Limit: input.Limit, Offset: offset})
+	if err != nil {
+		return nil, searchV2Output{}, toolError(err)
+	}
+	output := searchV2Output{Results: make([]searchResultView, 0, len(results))}
+	refs := make([]recordReference, 0, len(results))
+	for _, item := range results {
+		output.Results = append(output.Results, searchResultView{Kind: string(item.Kind), ID: item.ID, ProjectID: item.ProjectID.String(), ProjectName: item.ProjectName, Title: item.Title, Snippet: item.Snippet})
+		refs = append(refs, recordReference{Kind: string(item.Kind), ID: item.ID, ProjectID: item.ProjectID.String()})
+	}
+	if input.IncludeRecords && len(refs) > 0 {
+		_, hydrated, e := s.getRecords(ctx, nil, getRecordsInput{Records: refs})
+		if e != nil {
+			return nil, searchV2Output{}, e
+		}
+		output.Records = hydrated.Results
+	}
+	hasMore := false
+	if len(results) == input.Limit {
+		probe, probeErr := s.search.Search(ctx, search.Input{Text: input.Query, Kind: input.Kind, ProjectID: &projectID, Limit: 1, Offset: offset + len(results)})
+		if probeErr != nil {
+			return nil, searchV2Output{}, toolError(probeErr)
+		}
+		hasMore = len(probe) > 0
+	}
+	if hasMore {
+		payload, _ := json.Marshal(taskPageCursor{Offset: offset + len(results), Filter: filterHash})
+		output.NextCursor = base64.RawURLEncoding.EncodeToString(payload)
+	}
+	return nil, output, nil
+}
+
 func (s *Server) getProject(ctx context.Context, _ *mcpgo.CallToolRequest, _ getProjectInput) (*mcpgo.CallToolResult, projectView, error) {
 	if s.projects == nil {
 		return nil, projectView{}, toolError(fmt.Errorf("%w: project profile is unavailable", core.ErrInvalidInput))
 	}
 	found, err := s.projects.Get(ctx, s.projectID)
+	if err != nil {
+		return nil, projectView{}, toolError(err)
+	}
+	return nil, newProjectView(found), nil
+}
+
+func (s *Server) getProjectV2(ctx context.Context, _ *mcpgo.CallToolRequest, input getProjectV2Input) (*mcpgo.CallToolResult, projectView, error) {
+	projectID, err := s.readProjectID(ctx, input.ProjectID)
+	if err != nil {
+		return nil, projectView{}, toolError(err)
+	}
+	found, err := s.projects.Get(ctx, projectID)
 	if err != nil {
 		return nil, projectView{}, toolError(err)
 	}
@@ -1124,13 +2091,21 @@ func (s *Server) attachFile(ctx context.Context, _ *mcpgo.CallToolRequest, input
 }
 
 func (s *Server) listAttachments(ctx context.Context, _ *mcpgo.CallToolRequest, input listAttachmentsInput) (*mcpgo.CallToolResult, listAttachmentsOutput, error) {
-	request := attachment.ListInput{ProjectID: s.projectID, IncludeSuperseded: input.IncludeSuperseded}
+	projectID, err := s.readProjectID(ctx, input.ProjectID)
+	if err != nil {
+		return nil, listAttachmentsOutput{}, toolError(err)
+	}
+	request := attachment.ListInput{ProjectID: projectID, IncludeSuperseded: input.IncludeSuperseded}
 	if strings.TrimSpace(input.TaskID) != "" {
-		taskID, err := s.resolveTask(ctx, input.TaskID)
+		number, err := core.ParseTaskNumber(input.TaskID)
 		if err != nil {
 			return nil, listAttachmentsOutput{}, toolError(err)
 		}
-		request.TaskID = &taskID
+		found, err := s.tasks.GetByNumber(ctx, projectID, number)
+		if err != nil {
+			return nil, listAttachmentsOutput{}, toolError(err)
+		}
+		request.TaskID = &found.ID
 	}
 
 	attachments, err := s.attachments.List(ctx, request)
@@ -1143,6 +2118,31 @@ func (s *Server) listAttachments(ctx context.Context, _ *mcpgo.CallToolRequest, 
 		views = append(views, newAttachmentView(item))
 	}
 	return nil, listAttachmentsOutput{Attachments: views}, nil
+}
+
+func (s *Server) listAttachmentsV2(ctx context.Context, _ *mcpgo.CallToolRequest, in listAttachmentV2Input) (*mcpgo.CallToolResult, listDomainV2Output, error) {
+	input := listDomainV2Input{ProjectID: in.ProjectID, TaskID: in.TaskID, IncludeSuperseded: in.IncludeSuperseded, Limit: in.Limit, Cursor: in.Cursor, Detail: in.Detail}
+	projectID, err := s.readProjectID(ctx, input.ProjectID)
+	if err != nil {
+		return nil, listDomainV2Output{}, toolError(err)
+	}
+	_, listed, err := s.listAttachments(ctx, nil, listAttachmentsInput{ProjectID: projectID.String(), TaskID: input.TaskID, IncludeSuperseded: input.IncludeSuperseded})
+	if err != nil {
+		return nil, listDomainV2Output{}, err
+	}
+	views, next, err := paginateDomain(listed.Attachments, input, []any{int64(projectID), input.TaskID, input.IncludeSuperseded})
+	if err != nil {
+		return nil, listDomainV2Output{}, toolError(err)
+	}
+	out := listDomainV2Output{Records: make([]domainRecordSummary, 0, len(views))}
+	for _, v := range views {
+		out.Records = append(out.Records, domainRecordSummary{ID: v.ID, ProjectID: v.ProjectID, Title: v.Filename, TaskID: v.TaskID, SupersededBy: v.SupersededBy})
+	}
+	if input.Detail == "full" {
+		out.Full = views
+	}
+	out.NextCursor = next
+	return nil, out, nil
 }
 
 func (s *Server) downloadAttachment(ctx context.Context, _ *mcpgo.CallToolRequest, input downloadAttachmentInput) (*mcpgo.CallToolResult, downloadAttachmentOutput, error) {
@@ -1353,6 +2353,24 @@ func (s *Server) getAttachment(ctx context.Context, _ *mcpgo.CallToolRequest, in
 	return nil, output, nil
 }
 
+func (s *Server) getAttachmentV2(ctx context.Context, req *mcpgo.CallToolRequest, input getAttachmentV2Input) (*mcpgo.CallToolResult, getAttachmentOutput, error) {
+	projectID, err := s.readProjectID(ctx, input.ProjectID)
+	if err != nil {
+		return nil, getAttachmentOutput{}, toolError(err)
+	}
+	result, output, err := s.getAttachment(ctx, req, getAttachmentInput{AttachmentID: input.AttachmentID, Offset: input.Offset, Limit: input.Limit, ReadInRanges: input.ReadInRanges})
+	if err != nil {
+		return result, output, err
+	}
+	if output.ProjectID != projectID.String() {
+		return nil, getAttachmentOutput{}, toolError(core.ErrNotFound)
+	}
+	if len(input.ReadInRanges) > 0 && !input.IncludeSections {
+		output.Sections = nil
+	}
+	return result, output, nil
+}
+
 func newGetAttachmentOutput(item attachment.Attachment) getAttachmentOutput {
 	output := getAttachmentOutput{
 		ID:        item.ID.String(),
@@ -1399,6 +2417,10 @@ func (s *Server) declareRelease(ctx context.Context, _ *mcpgo.CallToolRequest, i
 }
 
 func (s *Server) listReleases(ctx context.Context, _ *mcpgo.CallToolRequest, input listReleasesInput) (*mcpgo.CallToolResult, listReleasesOutput, error) {
+	projectID, err := s.readProjectID(ctx, input.ProjectID)
+	if err != nil {
+		return nil, listReleasesOutput{}, toolError(err)
+	}
 	var status *release.Status
 	if strings.TrimSpace(input.Status) != "" {
 		parsed, err := release.ParseStatus(input.Status)
@@ -1409,7 +2431,7 @@ func (s *Server) listReleases(ctx context.Context, _ *mcpgo.CallToolRequest, inp
 	}
 
 	releases, err := s.releases.List(ctx, release.ListInput{
-		ProjectID: s.projectID,
+		ProjectID: projectID,
 		Status:    status,
 	})
 	if err != nil {
@@ -1423,6 +2445,68 @@ func (s *Server) listReleases(ctx context.Context, _ *mcpgo.CallToolRequest, inp
 	return nil, listReleasesOutput{Releases: views}, nil
 }
 
+func (s *Server) listReleasesV2(ctx context.Context, _ *mcpgo.CallToolRequest, in listReleaseV2Input) (*mcpgo.CallToolResult, listDomainV2Output, error) {
+	input := listDomainV2Input{ProjectID: in.ProjectID, Status: in.Status, Limit: in.Limit, Cursor: in.Cursor, Detail: in.Detail}
+	projectID, err := s.readProjectID(ctx, input.ProjectID)
+	if err != nil {
+		return nil, listDomainV2Output{}, toolError(err)
+	}
+	_, listed, err := s.listReleases(ctx, nil, listReleasesInput{ProjectID: projectID.String(), Status: input.Status})
+	if err != nil {
+		return nil, listDomainV2Output{}, err
+	}
+	views, next, err := paginateDomain(listed.Releases, input, []any{int64(projectID), input.Status})
+	if err != nil {
+		return nil, listDomainV2Output{}, toolError(err)
+	}
+	out := listDomainV2Output{Records: make([]domainRecordSummary, 0, len(views))}
+	for _, v := range views {
+		out.Records = append(out.Records, domainRecordSummary{ID: v.ID, ProjectID: v.ProjectID, Title: v.Name, Status: v.Status})
+	}
+	if input.Detail == "full" {
+		out.Full = views
+	}
+	out.NextCursor = next
+	return nil, out, nil
+}
+
+func paginateDomain[T any](all []T, input listDomainV2Input, filters []any) ([]T, string, error) {
+	limit := input.Limit
+	if limit == 0 {
+		limit = 20
+	}
+	if limit < 1 || limit > 100 {
+		return nil, "", fmt.Errorf("%w: limit must be between 1 and 100", core.ErrInvalidInput)
+	}
+	if input.Detail != "" && input.Detail != "summary" && input.Detail != "full" {
+		return nil, "", fmt.Errorf("%w: detail must be summary or full", core.ErrInvalidInput)
+	}
+	filterData, _ := json.Marshal(filters)
+	filterHash := fmt.Sprintf("%x", sha256.Sum256(filterData))
+	offset := 0
+	if input.Cursor != "" {
+		payload, err := base64.RawURLEncoding.DecodeString(input.Cursor)
+		if err != nil {
+			return nil, "", fmt.Errorf("%w", errInvalidCursor)
+		}
+		var cursor taskPageCursor
+		if json.Unmarshal(payload, &cursor) != nil || cursor.Offset < 0 || cursor.Filter != filterHash {
+			return nil, "", fmt.Errorf("%w", errInvalidCursor)
+		}
+		offset = cursor.Offset
+	}
+	if offset > len(all) {
+		return nil, "", fmt.Errorf("%w", errInvalidCursor)
+	}
+	end := min(offset+limit, len(all))
+	page := append([]T{}, all[offset:end]...)
+	if end == len(all) {
+		return page, "", nil
+	}
+	payload, _ := json.Marshal(taskPageCursor{Offset: end, Filter: filterHash})
+	return page, base64.RawURLEncoding.EncodeToString(payload), nil
+}
+
 func (s *Server) getRelease(ctx context.Context, _ *mcpgo.CallToolRequest, input getReleaseInput) (*mcpgo.CallToolResult, releaseView, error) {
 	releaseID, err := s.resolveRelease(ctx, input.ReleaseID)
 	if err != nil {
@@ -1434,6 +2518,26 @@ func (s *Server) getRelease(ctx context.Context, _ *mcpgo.CallToolRequest, input
 		return nil, releaseView{}, toolError(err)
 	}
 	blockers, err := s.releases.Blockers(ctx, releaseID)
+	if err != nil {
+		return nil, releaseView{}, toolError(err)
+	}
+	return nil, newReleaseView(found, blockers), nil
+}
+
+func (s *Server) getReleaseV2(ctx context.Context, _ *mcpgo.CallToolRequest, input getReleaseV2Input) (*mcpgo.CallToolResult, releaseView, error) {
+	projectID, err := s.readProjectID(ctx, input.ProjectID)
+	if err != nil {
+		return nil, releaseView{}, toolError(err)
+	}
+	number, err := core.ParseReleaseNumber(input.ReleaseID)
+	if err != nil {
+		return nil, releaseView{}, toolError(err)
+	}
+	found, err := s.releases.GetByNumber(ctx, projectID, number)
+	if err != nil {
+		return nil, releaseView{}, toolError(err)
+	}
+	blockers, err := s.releases.Blockers(ctx, found.ID)
 	if err != nil {
 		return nil, releaseView{}, toolError(err)
 	}
@@ -1663,6 +2767,20 @@ func (s *Server) resolveTask(ctx context.Context, value string) (core.TaskID, er
 		return 0, err
 	}
 	return found.ID, nil
+}
+
+func (s *Server) readProjectID(ctx context.Context, value string) (core.ProjectID, error) {
+	if strings.TrimSpace(value) == "" {
+		return s.projectID, nil
+	}
+	id, err := core.ParseProjectID(value)
+	if err != nil {
+		return 0, err
+	}
+	if _, err := s.projects.Get(ctx, id); err != nil {
+		return 0, err
+	}
+	return id, nil
 }
 
 // resolveDecision maps a public decision number to the internal key.

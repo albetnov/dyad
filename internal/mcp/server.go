@@ -4,13 +4,16 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	mcpgo "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/albetnov/dyad/internal/attachment"
@@ -22,7 +25,163 @@ import (
 	"github.com/albetnov/dyad/internal/search"
 	"github.com/albetnov/dyad/internal/task"
 	"github.com/albetnov/dyad/internal/version"
+	"github.com/albetnov/dyad/internal/workflow"
 )
+
+type toolErrorEnvelope struct {
+	Code      string         `json:"code"`
+	Message   string         `json:"message"`
+	Retryable bool           `json:"retryable"`
+	Details   map[string]any `json:"details,omitempty"`
+}
+
+func addTool[In, Out any](sdk *mcpgo.Server, version string, tool *mcpgo.Tool, handler mcpgo.ToolHandlerFor[In, Out]) {
+	if version != "2" {
+		mcpgo.AddTool(sdk, tool, handler)
+		return
+	}
+	readOnly := isReadOnlyTool(tool.Name)
+	destructive := isDestructiveTool(tool.Name)
+	tool.Annotations = &mcpgo.ToolAnnotations{ReadOnlyHint: readOnly, DestructiveHint: &destructive, IdempotentHint: readOnly || isReplayableWrite(tool.Name), OpenWorldHint: boolPointer(false)}
+	if schema, err := jsonschema.For[In](nil); err == nil {
+		for field, values := range closedVocabulary(tool.Name) {
+			if property := schema.Properties[field]; property != nil {
+				property.Enum = values
+			}
+		}
+		if tool.Name == "get_records" {
+			if records := schema.Properties["records"]; records != nil && records.Items != nil {
+				if kind := records.Items.Properties["kind"]; kind != nil {
+					kind.Enum = []any{"task", "decision", "question", "attachment"}
+				}
+				records.MaxItems = jsonschema.Ptr(100)
+			}
+		}
+		tool.InputSchema = schema
+	}
+	if schema, err := jsonschema.For[Out](nil); err == nil {
+		tool.OutputSchema = schema
+	}
+	wrapped := func(ctx context.Context, req *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
+		var input In
+		if req.Params.Arguments != nil {
+			if err := json.Unmarshal(req.Params.Arguments, &input); err != nil {
+				return structuredToolError(fmt.Errorf("%w: malformed arguments", core.ErrInvalidInput)), nil
+			}
+		}
+		result, output, err := handler(ctx, req, input)
+		if err != nil {
+			return structuredToolError(err), nil
+		}
+		if result == nil {
+			result = &mcpgo.CallToolResult{}
+		}
+		if any(output) == nil && result.Content != nil {
+			return result, nil
+		}
+		encoded, err := json.Marshal(output)
+		if err != nil {
+			return structuredToolError(err), nil
+		}
+		result.StructuredContent = json.RawMessage(encoded)
+		if result.Content == nil {
+			result.Content = []mcpgo.Content{&mcpgo.TextContent{Text: string(encoded)}}
+		}
+		return result, nil
+	}
+	sdk.AddTool(tool, wrapped)
+}
+
+func structuredToolError(err error) *mcpgo.CallToolResult {
+	code, retryable := errorCode(err)
+	message := err.Error()
+	var details map[string]any
+	if code == "internal" {
+		slog.Error("MCP tool failed", "error", err)
+		message = "internal operation failed"
+	}
+	if code == "invalid_transition" {
+		if current, ok := transitionCurrent(message); ok {
+			allowed := make([]string, 0, 5)
+			for _, candidate := range []task.Status{task.StatusUnassigned, task.StatusInProgress, task.StatusAwaitingReview, task.StatusBlocked, task.StatusDone, task.StatusCancelled} {
+				if task.CanTransition(current, candidate) {
+					allowed = append(allowed, string(candidate))
+				}
+			}
+			details = map[string]any{"current_state": string(current), "allowed_states": allowed}
+		}
+	}
+	if code == "unmet_criteria" && strings.Contains(message, ":") {
+		details = map[string]any{"unmet_criteria": strings.TrimSpace(strings.TrimPrefix(message, core.ErrUnmetCriteria.Error()+":"))}
+	}
+	envelope := toolErrorEnvelope{Code: code, Message: message, Retryable: retryable, Details: details}
+	encoded, _ := json.Marshal(envelope)
+	return &mcpgo.CallToolResult{Content: []mcpgo.Content{&mcpgo.TextContent{Text: string(encoded)}}, StructuredContent: envelope, IsError: true}
+}
+
+func closedVocabulary(name string) map[string][]any {
+	switch name {
+	case "list_tasks":
+		return map[string][]any{"status": {"unassigned", "in_progress", "awaiting_review", "blocked", "done", "cancelled"}, "owner": {"unclaimed", "claimed", "mine", "stale"}, "criteria": {"unmet", "met", "partial"}, "detail": {"summary", "full"}}
+	case "list_decisions":
+		return map[string][]any{"status": {"proposed", "accepted", "rejected", "superseded"}, "detail": {"summary", "full"}}
+	case "list_questions":
+		return map[string][]any{"status": {"open", "resolved"}, "detail": {"summary", "full"}}
+	case "list_releases":
+		return map[string][]any{"status": {"planned", "cut"}, "detail": {"summary", "full"}}
+	case "list_attachments":
+		return map[string][]any{"detail": {"summary", "full"}}
+	case "search":
+		return map[string][]any{"kind": {"task", "decision", "question", "attachment"}}
+	case "get_task_execution_bundle":
+		return map[string][]any{"format": {"json", "markdown"}}
+	case "record_decision":
+		return map[string][]any{"status": {"proposed", "accepted"}}
+	case "update_task_status":
+		return map[string][]any{"status": {"unassigned", "in_progress", "awaiting_review", "blocked", "done", "cancelled"}}
+	case "update_decision_status":
+		return map[string][]any{"status": {"accepted", "rejected"}}
+	case "raise_open_question":
+		return map[string][]any{"priority": {"low", "medium", "high", "critical"}}
+	}
+	return nil
+}
+
+func boolPointer(value bool) *bool { return &value }
+func isReadOnlyTool(name string) bool {
+	switch name {
+	case "get_project", "get_task", "get_task_execution_bundle", "get_decision", "get_question", "get_release", "get_attachment", "get_records", "list_tasks", "list_decisions", "list_questions", "list_releases", "list_attachments", "search":
+		return true
+	}
+	return false
+}
+func isDestructiveTool(name string) bool {
+	switch name {
+	case "delete_task", "delete_tasks", "delete_attachment", "supersede_attachment", "supersede_decision", "cut_release":
+		return true
+	}
+	return false
+}
+func isReplayableWrite(name string) bool {
+	switch name {
+	case "start_task", "complete_task", "record_decision":
+		return true
+	}
+	return false
+}
+
+func transitionCurrent(message string) (task.Status, bool) {
+	index := strings.LastIndex(message, " -> ")
+	if index < 0 {
+		return "", false
+	}
+	prefix := strings.TrimSpace(message[:index])
+	if colon := strings.LastIndex(prefix, ":"); colon >= 0 {
+		prefix = strings.TrimSpace(prefix[colon+1:])
+	}
+	status, err := task.ParseStatus(prefix)
+	return status, err == nil
+}
 
 const serverInstructions = `Dyad is a local project task ledger.
 Claim metadata is self-reported and advisory. It never blocks an update.
@@ -42,8 +201,19 @@ Use declare_release to plan a milestone, cut_release to cut it after its critica
 open questions are resolved, and get_release to inspect blockers. Assign tasks
 and questions to releases with task/question release fields.`
 
+const serverInstructionsV2 = `Dyad is a local project task ledger using MCP contract v2.
+Use get_task_execution_bundle for task context; use get_task for one task read.
+Use start_task to claim work and receive its execution context. Claims are advisory.
+Use complete_task to record a summary after satisfying every acceptance criterion.
+Use record_decision to add a proposed or accepted architectural decision. Decisions remain in the project log; retrieve them with list_decisions or get_decision.
+Use search with project_id to read another registered project; omitted project_id
+uses the current project. Mutations affect the current project only.
+Use get_attachment to read attachment content.`
+
 // Server is Dyad's MCP adapter.
 type Server struct {
+	apiVersion  string
+	workflows   *workflow.Service
 	projectID   core.ProjectID
 	projects    *project.Service
 	tasks       *task.Service
@@ -61,10 +231,22 @@ type Server struct {
 	downloadsDir string
 }
 
+// SetWorkflowService installs transactional v2 compound writes.
+func (s *Server) SetWorkflowService(service *workflow.Service) { s.workflows = service }
+
 // New constructs the MCP server, registers its tools, and advertises the
 // attachments already stored for the project as resources.
 func New(ctx context.Context, projectID core.ProjectID, projects *project.Service, tasks *task.Service, decisions *decision.Service, questions *question.Service, releases *release.Service, attachments *attachment.Service, searching *search.Service, logger *slog.Logger) *Server {
+	return NewVersioned(ctx, "1", projectID, projects, tasks, decisions, questions, releases, attachments, searching, logger)
+}
+
+// NewVersioned constructs an MCP server with exactly one versioned tool catalog.
+func NewVersioned(ctx context.Context, apiVersion string, projectID core.ProjectID, projects *project.Service, tasks *task.Service, decisions *decision.Service, questions *question.Service, releases *release.Service, attachments *attachment.Service, searching *search.Service, logger *slog.Logger) *Server {
+	if apiVersion != "1" && apiVersion != "2" {
+		panic("unsupported MCP API version")
+	}
 	s := &Server{
+		apiVersion:  apiVersion,
 		projectID:   projectID,
 		projects:    projects,
 		tasks:       tasks,
@@ -76,178 +258,201 @@ func New(ctx context.Context, projectID core.ProjectID, projects *project.Servic
 		sessionID:   newSessionID(),
 	}
 
+	instructions := serverInstructions
+	if apiVersion == "2" {
+		instructions = serverInstructionsV2
+	}
 	s.sdk = mcpgo.NewServer(
 		&mcpgo.Implementation{
 			Name:    "dyad",
 			Version: version.Current().Version,
 		},
 		&mcpgo.ServerOptions{
-			Instructions: serverInstructions,
+			Instructions: fmt.Sprintf("Dyad MCP contract v%s.\n%s", apiVersion, instructions),
 			Logger:       logger,
 		},
 	)
 
-	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
-		Name:        "get_project",
-		Description: "Return the current project's identity and Markdown cover description.",
-	}, s.getProject)
+	if apiVersion == "1" {
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "get_project", Description: "Return the current project's identity and Markdown cover description."}, s.getProject)
+	} else {
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "get_project", Description: "Return project identity and Markdown cover; project_id defaults to the current project."}, s.getProjectV2)
+	}
 
-	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+	addTool(s.sdk, s.apiVersion, &mcpgo.Tool{
 		Name:        "update_project",
 		Description: "Replace the current project's Markdown cover description. An empty description clears it.",
 	}, s.updateProject)
 
-	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
-		Name:        "create_task",
-		Description: "Create an unassigned task in the current Dyad project. Optionally attach it to a parent task.",
-	}, s.createTask)
+	if apiVersion == "1" {
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "create_task", Description: "Create an unassigned task in the current project."}, s.createTask)
+	} else {
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "create_task", Description: "Create a task; optionally start it and return its execution context."}, s.createTaskV2)
+	}
 
-	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
-		Name:        "create_tasks",
-		Description: "Create multiple tasks in the current Dyad project. Returns one result per input item and allows partial success.",
-	}, s.createTasks)
+	if apiVersion == "1" {
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "create_tasks", Description: "Create tasks with per-item partial success."}, s.createTasks)
+	} else {
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "create_tasks", Description: "Create tasks with per-item partial success; items may start work with request_id."}, s.createTasksV2)
+	}
 
-	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
-		Name:        "list_tasks",
-		Description: "List tasks in the current Dyad project. Optionally filter by status, release (including unreleased), claim owner, or acceptance criteria.",
-	}, s.listTasks)
+	if apiVersion == "1" {
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "list_tasks", Description: "List tasks in the current project with optional filters."}, s.listTasks)
+	} else {
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "list_tasks", Description: "List a page of current-project tasks with optional filters."}, s.listTasksV2)
+	}
+	if apiVersion == "2" {
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "get_task", Description: "Return one task by project-local task ID."}, s.getTask)
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "complete_task", Description: "Complete a task after all acceptance criteria are satisfied. Requires a summary."}, s.completeTask)
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "get_records", Description: "Read up to 100 ordered task, decision, question, or attachment references."}, s.getRecords)
+	}
 
-	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
-		Name:        "get_task_execution_bundle",
-		Description: "Return a prompt-ready execution bundle for a task, including metadata, path scopes, acceptance criteria, claim data, parent, direct children, task or release anchored questions, project-wide questions, and attachments. Project decisions remain in the project log and are not included.",
-	}, s.getTaskExecutionBundle)
+	if apiVersion == "1" {
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "get_task_execution_bundle", Description: "Return a prompt-ready task execution bundle."}, s.getTaskExecutionBundle)
+	} else {
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "get_task_execution_bundle", Description: "Return structured task execution context. Set format=markdown for a Markdown rendering."}, s.getTaskExecutionBundleV2)
+	}
 
-	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
-		Name:        "claim_task",
-		Description: "Record self-reported claim metadata for a task. Duplicate claims are allowed and never block updates.",
-	}, s.claimTask)
+	if apiVersion == "1" {
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "claim_task", Description: "Record self-reported claim metadata for a task."}, s.claimTask)
+	} else {
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "start_task", Description: "Claim an existing task and return its execution context. Requires a request_id."}, s.startTask)
+	}
 
-	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
-		Name:        "update_task",
-		Description: "Update a task's title, description, or parent. Status and claim metadata are unchanged; use update_task_status for lifecycle transitions.",
-	}, s.updateTask)
+	if apiVersion == "1" {
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "update_task", Description: "Update a task's title, description, or parent. Status and claim metadata are unchanged; use update_task_status for lifecycle transitions."}, s.updateTask)
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "update_tasks", Description: "Update metadata for multiple tasks. Returns one result per input item and allows partial success."}, s.updateTasks)
+	} else {
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "update_task", Description: "Update task metadata. Omitted fields stay unchanged; empty strings or arrays clear optional fields."}, s.updateTaskV2)
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "update_tasks", Description: "Update task metadata in input order. Omitted fields stay unchanged; empty strings or arrays clear optional fields. Returns per-item partial results."}, s.updateTasksV2)
+	}
 
-	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
-		Name:        "update_tasks",
-		Description: "Update metadata for multiple tasks. Returns one result per input item and allows partial success.",
-	}, s.updateTasks)
-
-	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+	addTool(s.sdk, s.apiVersion, &mcpgo.Tool{
 		Name:        "update_task_status",
 		Description: "Update a task's status. Claim metadata is not an authorization gate.",
 	}, s.updateTaskStatus)
 
-	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+	addTool(s.sdk, s.apiVersion, &mcpgo.Tool{
 		Name:        "delete_task",
 		Description: "Delete a task that has no child tasks. Reparent or delete children first.",
 	}, s.deleteTask)
 
-	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+	addTool(s.sdk, s.apiVersion, &mcpgo.Tool{
 		Name:        "delete_tasks",
 		Description: "Delete multiple leaf tasks in input order. Returns one result per input item and allows partial success.",
 	}, s.deleteTasks)
 
-	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
-		Name:        "raise_decision_request",
-		Description: "Create a proposed architectural decision record with context, considered options, consequences, and path scopes.",
-	}, s.raiseDecisionRequest)
+	if apiVersion == "1" {
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "raise_decision_request", Description: "Create a proposed architectural decision record."}, s.raiseDecisionRequest)
+	} else {
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "record_decision", Description: "Record an architectural decision as proposed or accepted."}, s.recordDecision)
+	}
 
-	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
-		Name:        "list_decisions",
-		Description: "List decision records in the current project, optionally filtered by lifecycle status.",
-	}, s.listDecisions)
+	if apiVersion == "1" {
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "list_decisions", Description: "List decision records in the current project, optionally filtered by lifecycle status."}, s.listDecisions)
+	} else {
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "list_decisions", Description: "List paged decision summaries; use detail=full for complete records."}, s.listDecisionsV2)
+	}
 
-	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
-		Name:        "get_decision",
-		Description: "Return one decision record by identifier.",
-	}, s.getDecision)
+	if apiVersion == "1" {
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "get_decision", Description: "Return one decision record by identifier."}, s.getDecision)
+	} else {
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "get_decision", Description: "Return one decision record by identifier and project."}, s.getDecisionV2)
+	}
 
-	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+	addTool(s.sdk, s.apiVersion, &mcpgo.Tool{
 		Name:        "update_decision_status",
 		Description: "Accept or reject a proposed decision. Accepted decisions can only be superseded.",
 	}, s.updateDecisionStatus)
 
-	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+	addTool(s.sdk, s.apiVersion, &mcpgo.Tool{
 		Name:        "supersede_decision",
 		Description: "Mark an accepted decision as superseded by another accepted decision.",
 	}, s.supersedeDecision)
 
-	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+	addTool(s.sdk, s.apiVersion, &mcpgo.Tool{
 		Name:        "raise_open_question",
 		Description: "Create an open question anchored to a task or path scopes with priority and context.",
 	}, s.raiseOpenQuestion)
 
-	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
-		Name:        "list_questions",
-		Description: "List open questions in the current project, optionally filtered by status.",
-	}, s.listQuestions)
+	if apiVersion == "1" {
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "list_questions", Description: "List open questions in the current project, optionally filtered by status."}, s.listQuestions)
+	} else {
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "list_questions", Description: "List paged question summaries; use detail=full for complete records."}, s.listQuestionsV2)
+	}
 
-	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
-		Name:        "get_question",
-		Description: "Return one open question by identifier.",
-	}, s.getQuestion)
+	if apiVersion == "1" {
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "get_question", Description: "Return one open question by identifier."}, s.getQuestion)
+	} else {
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "get_question", Description: "Return one question by identifier and project."}, s.getQuestionV2)
+	}
 
-	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+	addTool(s.sdk, s.apiVersion, &mcpgo.Tool{
 		Name:        "resolve_open_question",
 		Description: "Resolve an open question into an accepted architectural decision and link both records.",
 	}, s.resolveOpenQuestion)
 
-	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
-		Name:        "search",
-		Description: "Search tasks, decisions, questions, and attachments across all registered projects with SQLite FTS5.",
-	}, s.searchRecords)
+	if apiVersion == "1" {
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "search", Description: "Search records across registered projects."}, s.searchRecords)
+	} else {
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "search", Description: "Search compact records with pagination and optional hydration."}, s.searchRecordsV2)
+	}
 
-	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+	addTool(s.sdk, s.apiVersion, &mcpgo.Tool{
 		Name:        "attach_file",
 		Description: "Add a new attachment: copy a file into Dyad's central attachment store, link it to a task or the project, and index its text or caption. To revise an existing attachment, call download_attachment and then update_attachment.",
 	}, s.attachFile)
 
-	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
-		Name:        "list_attachments",
-		Description: "List attachments in the current project, optionally limited to one task.",
-	}, s.listAttachments)
+	if apiVersion == "1" {
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "list_attachments", Description: "List attachments in the current project, optionally limited to one task."}, s.listAttachments)
+	} else {
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "list_attachments", Description: "List paged attachment metadata; use detail=full for complete records."}, s.listAttachmentsV2)
+	}
 
-	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
-		Name:        "get_attachment",
-		Description: "Read one attachment by ID or dyad:// URI. Markdown media returns a section table of contents by default; use read_in_ranges to fetch line ranges or a Markdown section by id/title. Text media returns UTF-8 content, binary media returns base64 data, and raster images return image content. offset/limit page bytes.",
-	}, s.getAttachment)
+	if apiVersion == "1" {
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "get_attachment", Description: "Read attachment content or ranges."}, s.getAttachment)
+	} else {
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "get_attachment", Description: "Read attachment content or ranges. Set include_sections to include the Markdown table of contents with range reads."}, s.getAttachmentV2)
+	}
 
-	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+	addTool(s.sdk, s.apiVersion, &mcpgo.Tool{
 		Name:        "download_attachment",
 		Description: "Write one attachment revision to a local file and return its path. Edit the file with your own tools, then pass that path to update_attachment. The file is removed when the server exits.",
 	}, s.downloadAttachment)
 
-	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+	addTool(s.sdk, s.apiVersion, &mcpgo.Tool{
 		Name:        "update_attachment",
 		Description: "Store a new revision of an attachment and supersede the previous one. The file keeps its attachment filename and media type. Text revisions are stored as a delta when that is smaller than a full copy.",
 	}, s.updateAttachment)
 
-	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+	addTool(s.sdk, s.apiVersion, &mcpgo.Tool{
 		Name:        "supersede_attachment",
 		Description: "Mark an attachment as replaced by a newer revision without storing new bytes.",
 	}, s.supersedeAttachment)
 
-	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+	addTool(s.sdk, s.apiVersion, &mcpgo.Tool{
 		Name:        "delete_attachment",
 		Description: "Permanently delete an attachment. A text attachment is stored as delta revisions, so deleting it removes the whole revision chain; a non-text attachment deletes only the given revision and relinks the chain. The bytes are removed and the ID stops resolving.",
 	}, s.deleteAttachment)
 
-	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+	addTool(s.sdk, s.apiVersion, &mcpgo.Tool{
 		Name:        "declare_release",
 		Description: "Declare a planned release milestone with passive Git metadata. Tasks and questions can then be assigned to it.",
 	}, s.declareRelease)
 
-	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
-		Name:        "list_releases",
-		Description: "List release milestones in the current project, optionally filtered by status.",
-	}, s.listReleases)
+	if apiVersion == "1" {
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "list_releases", Description: "List release milestones in the current project, optionally filtered by status."}, s.listReleases)
+	} else {
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "list_releases", Description: "List paged release summaries; use detail=full for complete records."}, s.listReleasesV2)
+	}
 
-	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
-		Name:        "get_release",
-		Description: "Return one release milestone with its passive Git metadata and open critical question blockers.",
-	}, s.getRelease)
+	if apiVersion == "1" {
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "get_release", Description: "Return one release milestone with its passive Git metadata and open critical question blockers."}, s.getRelease)
+	} else {
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "get_release", Description: "Return one release milestone and blockers from the selected project."}, s.getReleaseV2)
+	}
 
-	mcpgo.AddTool(s.sdk, &mcpgo.Tool{
+	addTool(s.sdk, s.apiVersion, &mcpgo.Tool{
 		Name:        "cut_release",
 		Description: "Cut a planned release. Open critical questions tagged to the release or its tasks block the cut unless force is set.",
 	}, s.cutRelease)

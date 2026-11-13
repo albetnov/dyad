@@ -166,22 +166,22 @@ func outputSuffix(output string) string {
 
 // stdioEntry is the JSON server entry for agents that name the transport.
 func stdioEntry(s *Service) map[string]any {
-	return map[string]any{"type": "stdio", "command": s.opts.ServerCommand, "args": []string{"mcp"}}
+	return map[string]any{"type": "stdio", "command": s.opts.ServerCommand, "args": []string{"mcp", "--api-version=2"}}
 }
 
 // plainEntry is the JSON server entry for agents that infer the transport.
 func plainEntry(s *Service) map[string]any {
-	return map[string]any{"command": s.opts.ServerCommand, "args": []string{"mcp"}}
+	return map[string]any{"command": s.opts.ServerCommand, "args": []string{"mcp", "--api-version=2"}}
 }
 
 // localEntry is the JSON server entry Copilot project scope uses.
 func localEntry(s *Service) map[string]any {
-	return map[string]any{"type": "local", "command": s.opts.ServerCommand, "args": []string{"mcp"}}
+	return map[string]any{"type": "local", "command": s.opts.ServerCommand, "args": []string{"mcp", "--api-version=2"}}
 }
 
 // tomlEntry is the server table Codex expects.
 func tomlEntry(s *Service) map[string]any {
-	return map[string]any{"command": s.opts.ServerCommand, "args": []string{"mcp"}}
+	return map[string]any{"command": s.opts.ServerCommand, "args": []string{"mcp", "--api-version=2"}}
 }
 
 // skillLayout identifies the Agent Skills discovery layout an agent supports.
@@ -247,7 +247,7 @@ var catalog = []agentSpec{
 			label: staticLabel("opencode global config"),
 			dir:   func(*Service) string { return "" },
 			add: func(s *Service) []string {
-				return []string{"opencode", "mcp", "add", "--global", dyadKey, "--", s.opts.ServerCommand, "mcp"}
+				return []string{"opencode", "mcp", "add", "--global", dyadKey, "--", s.opts.ServerCommand, "mcp", "--api-version=2"}
 			},
 			probe: fileProbe(opencodeGlobalPaths, "mcp"),
 		},
@@ -255,7 +255,7 @@ var catalog = []agentSpec{
 			label: func(s *Service) (string, error) { return s.projectFile("opencode.json"), nil },
 			dir:   func(s *Service) string { return s.opts.ProjectRoot },
 			add: func(s *Service) []string {
-				return []string{"opencode", "mcp", "add", dyadKey, "--", s.opts.ServerCommand, "mcp"}
+				return []string{"opencode", "mcp", "add", dyadKey, "--", s.opts.ServerCommand, "mcp", "--api-version=2"}
 			},
 			probe: fileProbe(opencodeProjectPaths, "mcp"),
 		},
@@ -269,7 +269,7 @@ var catalog = []agentSpec{
 			label: staticLabel("~/.claude.json"),
 			dir:   func(*Service) string { return "" },
 			add: func(s *Service) []string {
-				return []string{"claude", "mcp", "add", "--scope", "user", "--transport", "stdio", dyadKey, "--", s.opts.ServerCommand, "mcp"}
+				return []string{"claude", "mcp", "add", "--scope", "user", "--transport", "stdio", dyadKey, "--", s.opts.ServerCommand, "mcp", "--api-version=2"}
 			},
 			probe: cliProbe(func(*Service) []string { return []string{"claude", "mcp", "get", dyadKey} }),
 		},
@@ -277,7 +277,7 @@ var catalog = []agentSpec{
 			label: func(s *Service) (string, error) { return s.projectFile(".mcp.json"), nil },
 			dir:   func(s *Service) string { return s.opts.ProjectRoot },
 			add: func(s *Service) []string {
-				return []string{"claude", "mcp", "add", "--scope", "project", "--transport", "stdio", dyadKey, "--", s.opts.ServerCommand, "mcp"}
+				return []string{"claude", "mcp", "add", "--scope", "project", "--transport", "stdio", dyadKey, "--", s.opts.ServerCommand, "mcp", "--api-version=2"}
 			},
 			probe: fileProbe(func(s *Service) ([]string, error) {
 				return []string{s.projectFile(".mcp.json")}, nil
@@ -352,7 +352,7 @@ var catalog = []agentSpec{
 			label: staticLabel("~/.copilot/mcp-config.json"),
 			dir:   func(*Service) string { return "" },
 			add: func(s *Service) []string {
-				return []string{"copilot", "mcp", "add", dyadKey, "--", s.opts.ServerCommand, "mcp"}
+				return []string{"copilot", "mcp", "add", dyadKey, "--", s.opts.ServerCommand, "mcp", "--api-version=2"}
 			},
 			probe: cliProbe(func(*Service) []string { return []string{"copilot", "mcp", "get", dyadKey} }),
 		},

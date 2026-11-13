@@ -18,6 +18,7 @@ type RegisterFunc func(context.Context, project.RegisterInput) (project.Project,
 
 // MCPFunc runs the MCP stdio server.
 type MCPFunc func(context.Context) error
+type MCPVersionFunc func(context.Context, string) error
 
 // UninstallOptions selects what an uninstall removes.
 type UninstallOptions struct {
@@ -43,6 +44,7 @@ type Deps struct {
 	Resolve     ResolveDeps
 	Version     version.Info
 	MCP         MCPFunc
+	MCPVersion  MCPVersionFunc
 	TUI         TUIFunc
 	GlobalTUI   TUIFunc
 	Setup       SetupFunc

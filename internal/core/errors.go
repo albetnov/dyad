@@ -14,4 +14,7 @@ var (
 
 	// ErrInvalidTransition reports a status change that the domain forbids.
 	ErrInvalidTransition = errors.New("invalid status transition")
+
+	// ErrUnmetCriteria reports completion attempted before all acceptance criteria are satisfied.
+	ErrUnmetCriteria = errors.New("unmet acceptance criteria")
 )

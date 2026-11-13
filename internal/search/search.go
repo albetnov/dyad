@@ -58,6 +58,7 @@ type Query struct {
 	Kind      *Kind
 	ProjectID *core.ProjectID
 	Limit     int
+	Offset    int
 }
 
 // Service implements search use cases.
@@ -76,6 +77,7 @@ type Input struct {
 	Kind      string
 	ProjectID *core.ProjectID
 	Limit     int
+	Offset    int
 }
 
 // Search validates the request and returns ranked matches.
@@ -101,6 +103,9 @@ func (s *Service) Search(ctx context.Context, input Input) ([]Result, error) {
 	if limit < 0 || limit > 100 {
 		return nil, fmt.Errorf("%w: search limit must be between 1 and 100", core.ErrInvalidInput)
 	}
+	if input.Offset < 0 {
+		return nil, fmt.Errorf("%w: search offset cannot be negative", core.ErrInvalidInput)
+	}
 
 	if input.ProjectID != nil && !input.ProjectID.Valid() {
 		return nil, fmt.Errorf("%w: project id is invalid", core.ErrInvalidInput)
@@ -111,6 +116,7 @@ func (s *Service) Search(ctx context.Context, input Input) ([]Result, error) {
 		Kind:      kind,
 		ProjectID: input.ProjectID,
 		Limit:     limit,
+		Offset:    input.Offset,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("search records: %w", err)

@@ -10,6 +10,7 @@ import (
 
 	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/decision"
+	"github.com/albetnov/dyad/internal/workflow"
 )
 
 var decisionTestNow = time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
@@ -69,6 +70,26 @@ func TestDecisionAddCommand(t *testing.T) {
 	}
 	if len(output.OptionsConsidered) != 2 || len(output.PathScopes) != 1 {
 		t.Fatalf("output context = %+v", output)
+	}
+}
+
+func TestDecisionAddAcceptedAndSupersedingUsesWorkflow(t *testing.T) {
+	var got workflow.RecordDecisionInput
+	deps := Deps{
+		Decisions: DecisionDeps{Record: func(_ context.Context, input workflow.RecordDecisionInput) (decision.Decision, error) {
+			got = input
+			return sampleDecision(), nil
+		}},
+		Resolve: ResolveDeps{Decision: func(_ context.Context, n core.DecisionNumber) (core.DecisionID, error) {
+			return core.DecisionID(n), nil
+		}},
+	}
+	_, _, err := execute(t, deps, "decision", "add", "--title", "Replacement", "--decision", "Use v2", "--status", "accepted", "--supersedes", "DEC-7", "--request-id", "decision-7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.RequestID != "decision-7" || got.Status != decision.StatusAccepted || got.SupersedesID == nil || *got.SupersedesID != 7 || got.Create.Title != "Replacement" {
+		t.Fatalf("record decision input = %+v", got)
 	}
 }
 

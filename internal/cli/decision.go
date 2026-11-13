@@ -9,12 +9,14 @@ import (
 
 	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/decision"
+	"github.com/albetnov/dyad/internal/workflow"
 )
 
 // DecisionDeps carries decision use cases used by the CLI. The app fills in
 // the current project before create and list calls.
 type DecisionDeps struct {
 	Create    func(context.Context, decision.CreateInput) (decision.Decision, error)
+	Record    func(context.Context, workflow.RecordDecisionInput) (decision.Decision, error)
 	List      func(context.Context, decision.ListInput) ([]decision.Decision, error)
 	Get       func(context.Context, core.DecisionID) (decision.Decision, error)
 	Accept    func(context.Context, core.DecisionID) (decision.Decision, error)

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,6 +24,7 @@ import (
 	"github.com/albetnov/dyad/internal/search"
 	"github.com/albetnov/dyad/internal/store/sqlite"
 	"github.com/albetnov/dyad/internal/task"
+	"github.com/albetnov/dyad/internal/workflow"
 )
 
 var testNow = time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
@@ -32,6 +34,10 @@ func testClock() core.Clock {
 }
 
 func newTestServer(t *testing.T) (*Server, *task.Service) {
+	return newTestServerVersion(t, "1")
+}
+
+func newTestServerVersion(t *testing.T, apiVersion string) (*Server, *task.Service) {
 	t.Helper()
 
 	db, err := sqlite.Open(context.Background(), sqlite.Options{
@@ -68,7 +74,11 @@ func newTestServer(t *testing.T) (*Server, *task.Service) {
 	)
 	searchService := search.NewService(sqlite.NewSearchRepository(db.Gorm))
 	projectService := project.NewService(projectRepo)
-	return New(context.Background(), core.ProjectID(1), projectService, service, decisionService, questionService, releaseService, attachmentService, searchService, nil), service
+	server := NewVersioned(context.Background(), apiVersion, core.ProjectID(1), projectService, service, decisionService, questionService, releaseService, attachmentService, searchService, nil)
+	if apiVersion == "2" {
+		server.SetWorkflowService(workflow.New(sqlite.NewWorkflowRunner(db.Gorm, testClock())))
+	}
+	return server, service
 }
 
 func connectTestClient(t *testing.T, server *Server) *mcpgo.ClientSession {
@@ -163,6 +173,310 @@ func TestServerListsTools(t *testing.T) {
 		if !names[name] {
 			t.Fatalf("tool %q not registered; got %+v", name, names)
 		}
+	}
+}
+
+func TestV2CatalogAndCompletionContract(t *testing.T) {
+	server, service := newTestServerVersion(t, "2")
+	session := connectTestClient(t, server)
+	listing, err := session.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]bool{}
+	tools := map[string]*mcpgo.Tool{}
+	for _, tool := range listing.Tools {
+		names[tool.Name] = true
+		tools[tool.Name] = tool
+	}
+	for _, name := range []string{"start_task", "record_decision", "get_task", "get_records", "complete_task"} {
+		if !names[name] {
+			t.Fatalf("v2 tool %q not registered", name)
+		}
+	}
+	for _, name := range []string{"claim_task", "raise_decision_request"} {
+		if names[name] {
+			t.Fatalf("v1 tool %q leaked into v2 catalog", name)
+		}
+	}
+	if tools["get_task"].Annotations == nil || !tools["get_task"].Annotations.ReadOnlyHint {
+		t.Fatal("get_task missing read-only annotation")
+	}
+	if tools["start_task"].Annotations == nil || !tools["start_task"].Annotations.IdempotentHint {
+		t.Fatal("start_task missing idempotency annotation")
+	}
+	if got := inputEnum(tools["list_decisions"], "status"); len(got) != 4 || got[0] != "proposed" {
+		t.Fatalf("v2 decision status enum = %v", got)
+	}
+	invalid, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{Name: "list_decisions", Arguments: map[string]any{"status": "unknown"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !invalid.IsError {
+		t.Fatal("invalid enum value was accepted")
+	}
+	if envelope, ok := invalid.StructuredContent.(map[string]any); !ok || envelope["code"] != "invalid_input" {
+		t.Fatalf("invalid enum error = %#v", invalid.StructuredContent)
+	}
+	created, err := service.Add(context.Background(), task.AddInput{ProjectID: 1, Title: "completion", AcceptanceCriteria: []task.AcceptanceCriterion{{Text: "verified"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{Name: "complete_task", Arguments: map[string]any{"task_id": created.Number.String(), "summary": "done", "request_id": "complete-1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.IsError {
+		t.Fatal("complete_task accepted unmet criteria")
+	}
+	envelope, ok := result.StructuredContent.(map[string]any)
+	if !ok || envelope["code"] != "unmet_criteria" || envelope["retryable"] != false {
+		t.Fatalf("structured error = %#v", result.StructuredContent)
+	}
+}
+
+func TestV2CompoundCreateAndAcceptedDecision(t *testing.T) {
+	server, _ := newTestServerVersion(t, "2")
+	session := connectTestClient(t, server)
+	created := callTool[createTaskV2Output](t, session, "create_task", map[string]any{"title": "start in one call", "start": true, "request_id": "create-1"})
+	if created.Task.ID == "" || created.ExecutionContext == nil || created.Task.Status != string(task.StatusInProgress) {
+		t.Fatalf("create and start output = %+v", created)
+	}
+	retried := callTool[createTaskV2Output](t, session, "create_task", map[string]any{"title": "start in one call", "start": true, "request_id": "create-1"})
+	if retried.Task.ID != created.Task.ID {
+		t.Fatalf("retry task = %s, want %s", retried.Task.ID, created.Task.ID)
+	}
+	conflict, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{Name: "create_task", Arguments: map[string]any{"title": "different payload", "start": true, "request_id": "create-1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !conflict.IsError {
+		t.Fatal("conflicting request_id reuse was accepted")
+	}
+	decision := callTool[decisionView](t, session, "record_decision", map[string]any{"title": "Accepted ADR", "decision": "Use v2", "status": "accepted", "request_id": "decision-1"})
+	if decision.Status != "accepted" {
+		t.Fatalf("decision status = %q", decision.Status)
+	}
+	batch := callTool[createTasksV2Output](t, session, "create_tasks", map[string]any{"tasks": []any{map[string]any{"title": "plain"}, map[string]any{"title": "started", "start": true, "request_id": "batch-start-1"}, map[string]any{"title": "bad start", "start": true}}})
+	if len(batch.Results) != 3 || batch.Results[0].Error != "" || batch.Results[1].ExecutionContext == nil || batch.Results[2].Code != "invalid_input" || batch.Results[2].Retryable == nil || *batch.Results[2].Retryable {
+		t.Fatalf("batch create/start = %+v", batch)
+	}
+}
+
+func TestV1ListDecisionSchemaRemainsUntouched(t *testing.T) {
+	server, _ := newTestServerVersion(t, "1")
+	session := connectTestClient(t, server)
+	listing, err := session.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundDecisions, foundUpdate := false, false
+	for _, tool := range listing.Tools {
+		if tool.Name == "list_decisions" {
+			foundDecisions = true
+			if got := inputEnum(tool, "status"); len(got) != 0 {
+				t.Fatalf("v1 status schema changed: %v", got)
+			}
+		}
+		if tool.Name == "update_task" {
+			foundUpdate = inputHasProperty(tool, "clear_parent")
+		}
+	}
+	if !foundDecisions || !foundUpdate {
+		t.Fatalf("v1 schemas missing legacy fields: decisions=%t update=%t", foundDecisions, foundUpdate)
+	}
+}
+
+func TestV2MetadataUpdateUsesEmptyValuesForClearing(t *testing.T) {
+	server, _ := newTestServerVersion(t, "2")
+	session := connectTestClient(t, server)
+	created := callTool[createTaskV2Output](t, session, "create_task", map[string]any{"title": "clearable", "path_scopes": []string{"internal/**"}, "acceptance_criteria": []any{map[string]any{"text": "criterion"}}})
+	updated := callTool[taskView](t, session, "update_task", map[string]any{"task_id": created.Task.ID, "path_scopes": []string{}, "acceptance_criteria": []any{}})
+	if len(updated.PathScopes) != 0 || len(updated.AcceptanceCriteria) != 0 {
+		t.Fatalf("empty values did not clear metadata: %+v", updated)
+	}
+	partial := callTool[updateTasksV2Output](t, session, "update_tasks", map[string]any{"updates": []any{map[string]any{"task_id": created.Task.ID, "title": "updated"}, map[string]any{"task_id": "TSK-999", "title": "missing"}}})
+	if len(partial.Results) != 2 || partial.Results[0].Task == nil || partial.Results[1].Code != "not_found" || partial.Results[1].Retryable == nil || *partial.Results[1].Retryable {
+		t.Fatalf("v2 update_tasks partial results = %+v", partial)
+	}
+	listing, err := session.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range listing.Tools {
+		if tool.Name == "update_task" && inputHasProperty(tool, "clear_parent") {
+			t.Fatal("v2 schema exposes a second clearing representation")
+		}
+	}
+}
+
+func inputEnum(tool *mcpgo.Tool, field string) []any {
+	data, err := json.Marshal(tool.InputSchema)
+	if err != nil {
+		return nil
+	}
+	var schema struct {
+		Properties map[string]struct {
+			Enum []any `json:"enum"`
+		} `json:"properties"`
+	}
+	if json.Unmarshal(data, &schema) != nil {
+		return nil
+	}
+	return schema.Properties[field].Enum
+}
+
+func inputHasProperty(tool *mcpgo.Tool, field string) bool {
+	data, err := json.Marshal(tool.InputSchema)
+	if err != nil {
+		return false
+	}
+	var schema struct {
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+	return json.Unmarshal(data, &schema) == nil && schema.Properties[field] != nil
+}
+
+func TestV2TaskPaginationAndProjectQualifiedBatchRead(t *testing.T) {
+	server, service := newTestServerVersion(t, "2")
+	session := connectTestClient(t, server)
+	for _, title := range []string{"first", "second"} {
+		if _, err := service.Add(context.Background(), task.AddInput{ProjectID: 1, Title: title}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := service.Add(context.Background(), task.AddInput{ProjectID: 2, Title: "other project"}); err != nil {
+		t.Fatal(err)
+	}
+	first := callTool[listTasksV2Output](t, session, "list_tasks", map[string]any{"limit": 1})
+	if len(first.Tasks) != 1 || first.NextCursor == "" {
+		t.Fatalf("first page = %+v", first)
+	}
+	second := callTool[listTasksV2Output](t, session, "list_tasks", map[string]any{"limit": 1, "cursor": first.NextCursor})
+	if len(second.Tasks) != 1 || second.NextCursor != "" {
+		t.Fatalf("second page = %+v", second)
+	}
+	bad, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{Name: "list_tasks", Arguments: map[string]any{"status": "done", "limit": 1, "cursor": first.NextCursor}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bad.IsError {
+		t.Fatal("cursor reused with different filters")
+	}
+	read := callTool[getRecordsOutput](t, session, "get_records", map[string]any{"records": []any{map[string]any{"kind": "task", "id": "TSK-1", "project_id": "PROJ-2"}}})
+	if len(read.Results) != 1 {
+		t.Fatalf("cross-project read = %+v", read)
+	}
+	record, _ := read.Results[0].Record.(map[string]any)
+	if read.Results[0].Error != "" || read.Results[0].ProjectID != "PROJ-2" || record["title"] != "other project" {
+		t.Fatalf("cross-project read = %+v", read)
+	}
+	projectTwo := callTool[projectView](t, session, "get_project", map[string]any{"project_id": "PROJ-2"})
+	if projectTwo.ID != "PROJ-2" {
+		t.Fatalf("cross-project profile = %+v", projectTwo)
+	}
+	decisionTwo, err := server.decisions.Create(context.Background(), decision.CreateInput{ProjectID: 2, Title: "project two decision", Decision: "second"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	readDecision := callTool[decisionView](t, session, "get_decision", map[string]any{"decision_id": "DEC-1", "project_id": "PROJ-2"})
+	if readDecision.ID != decisionTwo.ID.String() || readDecision.ProjectID != "PROJ-2" {
+		t.Fatalf("cross-project decision = %+v", readDecision)
+	}
+}
+
+func TestV2DomainListsPaginateAndHydrate(t *testing.T) {
+	server, _ := newTestServerVersion(t, "2")
+	session := connectTestClient(t, server)
+	for i, name := range []string{"one", "two"} {
+		callTool[releaseView](t, session, "declare_release", map[string]any{"name": name, "version_tag": fmt.Sprintf("v%d.0.0", i+1)})
+	}
+	first := callTool[listDomainV2Output](t, session, "list_releases", map[string]any{"limit": 1})
+	if len(first.Records) != 1 || first.NextCursor == "" || first.Records[0].ProjectID != "PROJ-1" {
+		t.Fatalf("release first page = %+v", first)
+	}
+	full := callTool[listDomainV2Output](t, session, "list_releases", map[string]any{"limit": 1, "cursor": first.NextCursor, "detail": "full"})
+	if len(full.Records) != 1 || full.Full == nil || full.NextCursor != "" {
+		t.Fatalf("release full second page = %+v", full)
+	}
+	invalid, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{Name: "list_releases", Arguments: map[string]any{"status": "cut", "limit": 1, "cursor": first.NextCursor}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !invalid.IsError {
+		t.Fatal("cursor reused with different filter")
+	}
+}
+
+func TestV2CompactTaskAndBundlePayloads(t *testing.T) {
+	v1, tasks1 := newTestServerVersion(t, "1")
+	v2, tasks2 := newTestServerVersion(t, "2")
+	longText := strings.Repeat("Detailed implementation context and verification note. ", 40)
+	criteria := []task.AcceptanceCriterion{{Text: longText + " criterion A"}, {Text: longText + " criterion B"}}
+	item1, err := tasks1.Add(context.Background(), task.AddInput{ProjectID: 1, Title: "payload comparison", Description: longText, AcceptanceCriteria: criteria})
+	if err != nil {
+		t.Fatal(err)
+	}
+	item2, err := tasks2.Add(context.Background(), task.AddInput{ProjectID: 1, Title: "payload comparison", Description: longText, AcceptanceCriteria: criteria})
+	if err != nil {
+		t.Fatal(err)
+	}
+	session1, session2 := connectTestClient(t, v1), connectTestClient(t, v2)
+	v1List, err := session1.CallTool(context.Background(), &mcpgo.CallToolParams{Name: "list_tasks", Arguments: map[string]any{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v2List, err := session2.CallTool(context.Background(), &mcpgo.CallToolParams{Name: "list_tasks", Arguments: map[string]any{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v1Bundle, err := session1.CallTool(context.Background(), &mcpgo.CallToolParams{Name: "get_task_execution_bundle", Arguments: map[string]any{"task_id": item1.Number.String()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v2Bundle, err := session2.CallTool(context.Background(), &mcpgo.CallToolParams{Name: "get_task_execution_bundle", Arguments: map[string]any{"task_id": item2.Number.String()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	markdown, err := session2.CallTool(context.Background(), &mcpgo.CallToolParams{Name: "get_task_execution_bundle", Arguments: map[string]any{"task_id": item2.Number.String(), "format": "markdown"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(toolText(t, markdown), "payload comparison") || markdown.StructuredContent != nil {
+		t.Fatalf("explicit Markdown response = %+v", markdown)
+	}
+	for label, pair := range map[string][2]any{"list": {v1List.StructuredContent, v2List.StructuredContent}, "bundle": {v1Bundle.StructuredContent, v2Bundle.StructuredContent}} {
+		before, _ := json.Marshal(pair[0])
+		after, _ := json.Marshal(pair[1])
+		if len(after)*100 > len(before)*60 {
+			t.Errorf("v2 %s payload is %d bytes vs v1 %d bytes; want at least 40%% smaller", label, len(after), len(before))
+		}
+	}
+	if text := toolText(t, v2List); !json.Valid([]byte(text)) {
+		t.Fatalf("structured output text fallback is not JSON: %q", text)
+	}
+	if v1Bundle.StructuredContent == nil || v2Bundle.StructuredContent == nil {
+		t.Fatal("missing structured bundle content")
+	}
+}
+
+func TestV2AttachmentRangesOmitSectionsByDefault(t *testing.T) {
+	server, _ := newTestServerVersion(t, "2")
+	session := connectTestClient(t, server)
+	path := filepath.Join(t.TempDir(), "spec.md")
+	if err := os.WriteFile(path, []byte("# Overview\nintro\n## Details\nbody\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	attached := callTool[attachmentView](t, session, "attach_file", map[string]any{"path": path})
+	args := map[string]any{"attachment_id": attached.ID, "read_in_ranges": []any{map[string]any{"section": "overview"}}}
+	withoutTOC := callTool[getAttachmentOutput](t, session, "get_attachment", args)
+	if len(withoutTOC.Sections) != 0 || len(withoutTOC.Ranges) != 1 {
+		t.Fatalf("range without table of contents = %+v", withoutTOC)
+	}
+	args["include_sections"] = true
+	withTOC := callTool[getAttachmentOutput](t, session, "get_attachment", args)
+	if len(withTOC.Sections) == 0 {
+		t.Fatalf("explicit table of contents missing: %+v", withTOC)
 	}
 }
 

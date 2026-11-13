@@ -8,17 +8,17 @@ Product behavior is defined by the Dyad ledger: the authoritative technical spec
 
 This repository is tracked by Dyad itself: the project is registered in the central XDG database and every non-trivial change is a Dyad task. The ledger is the source of truth for work and context. Markdown files are not a substitute for task, decision, or question records.
 
-Use the MCP server (`dyad mcp`) when your client supports it; otherwise run `go run ./cmd/dyad ...`. The two surfaces expose the same feature services.
+Use MCP contract v2 for new clients: `dyad mcp --api-version=2`. Setup writes this selector for new agent configurations. The binary still defaults to v1 for existing configurations; use v1 with `dyad mcp --api-version=1` when preserving an older client contract.
 
 ### The agent loop
 
 Plan Dyad work in three levels: phases `E1`-`E99`, subtasks `E1.1`-`E1.99`, and steps `E1.1a`-`E1.1z`. Only the active phase carries subtasks; decompose later phases lazily. The `dyad-planning` skill installed by `dyad setup` is the full playbook. The `dyad-migration` skill ports existing Markdown specs, task lists, flow docs, and decision logs into the ledger, attaching each source and citing it as ATT-n.
 
 1. **Orient with search first.** Run `search` (MCP) or `dyad search` before designing anything. Prior accepted decisions and open questions in other tasks and projects are binding context, not suggestions.
-2. **Claim the task.** `claim_task`, or `dyad task claim TSK-n`. Claim metadata is advisory and never an authorization gate.
-3. **Load the bundle.** `get_task_execution_bundle`, or `dyad task bundle TSK-n`. It carries the task, parent, children, path scopes, acceptance criteria, matching accepted ADRs, open questions, and attachments. Do not start from the title alone.
+2. **Start the task.** Under MCP v2, call `start_task` to claim and receive execution context; CLI users can run `dyad task claim TSK-n`. Claim metadata is advisory and never an authorization gate.
+3. **Load the bundle.** `get_task_execution_bundle`, or `dyad task bundle TSK-n`. It carries the task, parent, children, path scopes, acceptance criteria, relevant open questions, and attachments. Decisions remain in the project log; search or list decisions separately when their context matters. Do not start from the title alone.
 4. **Resolve ambiguity before coding.** A missing requirement, competing design, or unclear contract becomes `raise_open_question` (or `dyad question add`). Anchor it to the task or path scopes and set priority. Move the task to `blocked` when the answer gates the work.
-5. **Record design choices as ADRs.** Any choice between real alternatives, any tradeoff with consequences, and any scope deferral becomes `raise_decision_request`, then accepted or rejected with `update_decision_status`. Prose in a spec, README, or task summary is not a decision record. Write the context, options considered, chosen decision, consequences, and path scopes so the bundle matches it to related work. Mark a deferral accepted rather than leaving it implied.
+5. **Record design choices as ADRs.** Any choice between real alternatives, any tradeoff with consequences, and any scope deferral becomes `record_decision` under MCP v2 (or `raise_decision_request` under v1), then accepted or rejected with `update_decision_status` when needed. Prose in a spec, README, or task summary is not a decision record. Write context, considered options, the chosen decision, consequences, and path scopes. Mark a deferral accepted rather than leaving it implied.
 6. **Attach the evidence.** Use `attach_file` (or `dyad attachment add`) for specs, schemas, transcripts, and mockups. Text files are indexed automatically; images are searchable only by the caption you supply, so always caption visual assets.
 7. **Work, then report.** Update status with a summary as work moves. Partial delivery requires `completion_ratio` between 0.1 and 0.9 plus an accepted `partial_reason_decision_id`; terminal statuses clear partial tracking.
 8. **Close only when complete.** Satisfy and mark every acceptance criterion. The final summary names the decisions recorded, the verification run, and any deferred scope with its ADR ID. Do not mark a task done while reachable work remains.
@@ -104,6 +104,7 @@ internal/
   search/        # feature: FTS cross-project queries
   export/        # feature: .dyadpack snapshots, import strategies, path anchoring, raw ledger directories
   ledgersync/    # feature: raw-ledger mirror settings and automatic exports
+  workflow/      # feature: transactional MCP compound writes and durable replay
   setup/         # feature: repository registration, agent MCP config, AGENTS.md section
   store/
     sqlite/      # adapter: GORM row models, AutoMigrate, repository implementations
@@ -138,13 +139,15 @@ cmd/dyad
          ├── internal/question ──> internal/task, internal/release, internal/core
          ├── internal/release ──> internal/core
          ├── internal/attachment ──> internal/task, internal/core
+         ├── internal/bundle ───> internal/task, internal/question, internal/attachment, internal/core
          ├── internal/glance ───> internal/task, internal/question, internal/release, internal/attachment, internal/core
          ├── internal/pathcomplete ───> standard library, github.com/gobwas/glob
          ├── internal/search ───> internal/core
          ├── internal/export ───> internal/project, internal/task, internal/decision, internal/question, internal/release, internal/attachment, internal/core
          ├── internal/ledgersync ───> internal/export, internal/project, internal/core
+         ├── internal/workflow ───> internal/task, internal/decision, internal/bundle, internal/core
          ├── internal/setup ───> internal/project, internal/core, skills
-         └── internal/store/sqlite ──> internal/project, internal/task, internal/decision, internal/question, internal/release, internal/attachment, internal/search, internal/export, internal/ledgersync, internal/core
+         └── internal/store/sqlite ──> internal/project, internal/task, internal/decision, internal/question, internal/release, internal/attachment, internal/search, internal/export, internal/ledgersync, internal/workflow, internal/core
 
 skills (root package) ──> standard library, go:embed
 ```

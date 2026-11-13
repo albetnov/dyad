@@ -40,7 +40,9 @@ Completion: each source file has one current ATT-n and the cover points at it wh
 
 A decision is a choice with a named alternative. Port settled-decision bullets, decision-log rows with a decision and a reason, standing rules that constrain new work, and deferrals: out of scope, dropped, known limitation, or deliberately deferred items become accepted ADRs whose decision states the boundary. A dropped task row is both a cancelled task in step 5 and a deferral ADR here; create both. When a deferral states no reason, keep the accepted boundary ADR and raise an open question in step 6 for the missing rationale.
 
-Call raise_decision_request with:
+Under MCP v2, call record_decision with status proposed or accepted. Under v1,
+call raise_decision_request and accept settled decisions with update_decision_status.
+Supply:
 
 - title: the choice in one sentence. Use the bold lead when the source has one, Defer: plus the item for a deferral, otherwise the full decision cell.
 - context: Source ATT-n, the section heading, and the stated reason.
@@ -91,9 +93,9 @@ Map the source mark:
 | Source | Dyad | Apply |
 | --- | --- | --- |
 | [ ], no mark | unassigned | leave it |
-| [~], active | in_progress | claim_task; the claim sets the status |
-| [x], done, shipped | done | claim_task, then update_task_status; every criterion satisfied |
-| [!], blocked | blocked | claim_task, then update_task_status |
+| [~], active | in_progress | start_task (v2) or claim_task (v1); the claim sets the status |
+| [x], done, shipped | done | complete_task (v2) or claim_task then update_task_status (v1); every criterion satisfied |
+| [!], blocked | blocked | start_task (v2) or claim_task (v1), then update_task_status |
 | [-], dropped | cancelled | update_task_status |
 | [>], moved | follows the destination | when the destination names a legacy ID in the source, fold the row into that task's description; otherwise create it under the destination heading when that heading exists in the same source; otherwise cancelled with the destination in the summary |
 | unknown mark | unassigned | report it |

@@ -62,8 +62,8 @@ func (r *SearchRepository) Search(ctx context.Context, query search.Query) ([]se
 		statement.WriteString(" AND search_index.project_id = ?")
 		args = append(args, int64(*query.ProjectID))
 	}
-	statement.WriteString(" ORDER BY bm25(search_index), search_index.kind, search_index.record_id LIMIT ?")
-	args = append(args, query.Limit)
+	statement.WriteString(" ORDER BY bm25(search_index), search_index.kind, search_index.record_id LIMIT ? OFFSET ?")
+	args = append(args, query.Limit, query.Offset)
 
 	var rows []searchRow
 	if err := r.db.WithContext(ctx).Raw(statement.String(), args...).Scan(&rows).Error; err != nil {

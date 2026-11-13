@@ -163,6 +163,24 @@ func TestMCPCommandErrorPropagates(t *testing.T) {
 	}
 }
 
+func TestMCPAPIVersionSelectionAndValidation(t *testing.T) {
+	selected := ""
+	deps := Deps{MCPVersion: func(_ context.Context, version string) error { selected = version; return nil }}
+	if _, _, err := execute(t, deps, "mcp", "--api-version=2"); err != nil {
+		t.Fatal(err)
+	}
+	if selected != "2" {
+		t.Fatalf("selected version = %q", selected)
+	}
+	selected = ""
+	if _, _, err := execute(t, deps, "mcp", "--api-version=3"); err == nil {
+		t.Fatal("unsupported version accepted")
+	}
+	if selected != "" {
+		t.Fatalf("unsupported version started server with %q", selected)
+	}
+}
+
 func TestUninstallCommand(t *testing.T) {
 	tests := []struct {
 		name             string

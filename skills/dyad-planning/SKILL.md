@@ -48,10 +48,10 @@ description, path scopes, and acceptance criteria.
 ## Use the ledger
 
 1. `search` for prior decisions and open questions before planning.
-2. `claim_task` the phase, then load `get_task_execution_bundle`.
+2. Under MCP v2, `start_task` the phase to receive its execution context; under v1, call `claim_task` then load `get_task_execution_bundle`.
 3. Turn an ambiguity into `raise_open_question`; move the task to `blocked`
    until it is answered.
-4. Turn each design choice or deferral into `raise_decision_request`, then
+4. Turn each design choice or deferral into `record_decision` under MCP v2 (`raise_decision_request` under v1), then
    accept or reject it.
 5. Move status with `update_task_status` and a summary that names the phase.
 

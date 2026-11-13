@@ -16,8 +16,11 @@ import (
 // current project before calling the service.
 type TaskDeps struct {
 	Add          func(context.Context, task.AddInput) (task.Task, error)
+	Get          func(context.Context, core.TaskID) (task.Task, error)
 	List         func(context.Context, task.ListInput) ([]task.Task, error)
 	Claim        func(context.Context, task.ClaimInput) (task.Task, error)
+	Start        func(context.Context, core.TaskID, string, task.AgentInfo) (bundle.Bundle, error)
+	Complete     func(context.Context, core.TaskID, string, string) (task.Task, error)
 	UpdateStatus func(context.Context, task.UpdateStatusInput) (task.Task, error)
 	UpdateInfo   func(context.Context, task.UpdateInfoInput) (task.Task, error)
 	Delete       func(context.Context, core.TaskID) error
@@ -37,6 +40,8 @@ func newTaskCommand(deps Deps) *cobra.Command {
 		newTaskAddCommand(deps),
 		newTaskListCommand(deps),
 		newTaskClaimCommand(deps),
+		newTaskStartCommand(deps),
+		newTaskCompleteCommand(deps),
 		newTaskUpdateCommand(deps),
 		newTaskEditCommand(deps),
 		newTaskDeleteCommand(deps),

@@ -40,6 +40,52 @@ func sampleTask() task.Task {
 	}
 }
 
+func TestTaskStartCommandUsesRetrySafeWorkflow(t *testing.T) {
+	var gotID core.TaskID
+	var gotRequest string
+	var gotAgent task.AgentInfo
+	deps := Deps{
+		Resolve: ResolveDeps{Task: func(_ context.Context, n core.TaskNumber) (core.TaskID, error) { return core.TaskID(n), nil }},
+		Tasks: TaskDeps{Start: func(_ context.Context, id core.TaskID, requestID string, agent task.AgentInfo) (bundle.Bundle, error) {
+			gotID, gotRequest, gotAgent = id, requestID, agent
+			return bundle.Bundle{Task: sampleTask()}, nil
+		}},
+	}
+	out, _, err := execute(t, deps, "task", "start", "TSK-1", "--request-id", "start-1", "--agent", "agent-x", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotID != 1 || gotRequest != "start-1" || gotAgent.Label != "agent-x" {
+		t.Fatalf("start call = %d %q %+v", gotID, gotRequest, gotAgent)
+	}
+	if !json.Valid([]byte(out)) {
+		t.Fatalf("start output is not JSON: %q", out)
+	}
+}
+
+func TestTaskCompleteCommandRequiresReplayKey(t *testing.T) {
+	var gotID core.TaskID
+	var gotRequest, gotSummary string
+	deps := Deps{
+		Resolve: ResolveDeps{Task: func(_ context.Context, n core.TaskNumber) (core.TaskID, error) { return core.TaskID(n), nil }},
+		Tasks: TaskDeps{Complete: func(_ context.Context, id core.TaskID, requestID, summary string) (task.Task, error) {
+			gotID, gotRequest, gotSummary = id, requestID, summary
+			return sampleTask(), nil
+		}},
+	}
+	_, _, err := execute(t, deps, "task", "complete", "TSK-1", "--summary", "complete")
+	if err == nil {
+		t.Fatal("completion accepted without request_id")
+	}
+	_, _, err = execute(t, deps, "task", "complete", "TSK-1", "--summary", "complete", "--request-id", "complete-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotID != 1 || gotRequest != "complete-1" || gotSummary != "complete" {
+		t.Fatalf("completion call = %d %q %q", gotID, gotRequest, gotSummary)
+	}
+}
+
 func TestTaskAddCommand(t *testing.T) {
 	var got task.AddInput
 	deps := Deps{

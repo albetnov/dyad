@@ -31,6 +31,7 @@ func Migrate(ctx context.Context, db *gorm.DB) error {
 		&releaseRow{},
 		&attachmentRow{},
 		&syncSettingsRow{},
+		&mcpReplayRow{},
 	); err != nil {
 		return fmt.Errorf("auto migrate: %w", err)
 	}
