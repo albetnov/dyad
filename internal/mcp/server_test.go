@@ -2142,6 +2142,110 @@ func TestAttachmentRevisionTools(t *testing.T) {
 	}
 }
 
+func TestAttachmentMutationsAreScopedToCurrentProject(t *testing.T) {
+	server, _ := newTestServerVersion(t, "2")
+	session := connectTestClient(t, server)
+	ctx := context.Background()
+	write := func(name, content string) string {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), name)
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+		return path
+	}
+	add := func(projectID core.ProjectID, name, content string) attachment.Attachment {
+		t.Helper()
+		item, err := server.attachments.Add(ctx, attachment.AddInput{
+			ProjectID: projectID, SourcePath: write(name, content), Caption: "project-owned test file",
+		})
+		if err != nil {
+			t.Fatalf("add attachment to %s: %v", projectID, err)
+		}
+		return item
+	}
+	assertToolError := func(name string, arguments map[string]any) {
+		t.Helper()
+		result, err := session.CallTool(ctx, &mcpgo.CallToolParams{Name: name, Arguments: arguments})
+		if err != nil {
+			t.Fatalf("CallTool(%s) error = %v", name, err)
+		}
+		if !result.IsError {
+			t.Fatalf("CallTool(%s) unexpectedly succeeded: %+v", name, result.StructuredContent)
+		}
+		if got := toolText(t, result); !strings.Contains(got, "not found") {
+			t.Fatalf("CallTool(%s) error = %q, want not found", name, got)
+		}
+	}
+
+	foreign := add(2, "foreign.txt", "foreign original")
+	assertToolError("update_attachment", map[string]any{
+		"attachment_id": foreign.ID.String(),
+		"path":          write("foreign-new.txt", "should not be applied"),
+	})
+	assertToolError("delete_attachment", map[string]any{"attachment_id": foreign.ID.String()})
+
+	foreignOlder := add(2, "foreign-old.txt", strings.Repeat("old content line\n", 30))
+	foreignNewer, err := server.attachments.Update(ctx, attachment.UpdateInput{
+		ID: foreignOlder.ID, SourcePath: write("foreign-new.txt", strings.Repeat("new content line\n", 30)),
+	})
+	if err != nil {
+		t.Fatalf("create foreign successor: %v", err)
+	}
+	assertToolError("supersede_attachment", map[string]any{
+		"attachment_id": foreignOlder.ID.String(),
+		"superseded_by": foreignNewer.ID.String(),
+	})
+
+	local := add(1, "local.txt", "local current file")
+	assertToolError("supersede_attachment", map[string]any{
+		"attachment_id": local.ID.String(),
+		"superseded_by": foreignNewer.ID.String(),
+	})
+
+	foreignCurrent, err := server.attachments.Get(ctx, foreign.ID)
+	if err != nil || foreignCurrent.SupersededByID != nil {
+		t.Fatalf("foreign attachment after rejected writes = %+v, err = %v", foreignCurrent, err)
+	}
+	if _, err := server.attachments.Get(ctx, foreignOlder.ID); err != nil {
+		t.Fatalf("foreign attachment after rejected supersede: %v", err)
+	}
+	if _, err := server.attachments.Get(ctx, local.ID); err != nil {
+		t.Fatalf("local attachment after rejected supersede: %v", err)
+	}
+}
+
+func TestListAttachmentsV2SummaryIncludesDiscoveryMetadata(t *testing.T) {
+	server, _ := newTestServerVersion(t, "2")
+	session := connectTestClient(t, server)
+	path := filepath.Join(t.TempDir(), "diagram.svg")
+	content := "<svg>diagram</svg>"
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatalf("write attachment: %v", err)
+	}
+	created := callTool[attachmentView](t, session, "attach_file", map[string]any{
+		"path": path, "caption": "System diagram",
+	})
+
+	summary := callTool[listAttachmentsV2Output](t, session, "list_attachments", map[string]any{})
+	if len(summary.Records) != 1 {
+		t.Fatalf("summary records = %+v", summary.Records)
+	}
+	record := summary.Records[0]
+	if record.ID != created.ID || record.Title != "diagram.svg" || record.Caption != "System diagram" || record.MediaType != "image/svg+xml" || record.Size != int64(len(content)) {
+		t.Fatalf("attachment summary = %+v", record)
+	}
+	if summary.Full != nil {
+		t.Fatalf("summary unexpectedly returned full records: %+v", summary.Full)
+	}
+
+	full := callTool[listAttachmentsV2Output](t, session, "list_attachments", map[string]any{"detail": "full"})
+	fullRecords, ok := full.Full.([]any)
+	if !ok || len(fullRecords) != 1 {
+		t.Fatalf("full records = %#v", full.Full)
+	}
+}
+
 func TestAttachmentDownloadTool(t *testing.T) {
 	server, service := newTestServer(t)
 	t.Cleanup(server.cleanupDownloads)

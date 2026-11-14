@@ -3487,34 +3487,45 @@
           "items": {
             "additionalProperties": false,
             "properties": {
+              "caption": {
+                "description": "text summary indexed for visual assets",
+                "type": "string"
+              },
               "id": {
+                "description": "attachment identifier",
+                "type": "string"
+              },
+              "media_type": {
+                "description": "detected media type",
                 "type": "string"
               },
               "project_id": {
+                "description": "project identifier",
                 "type": "string"
               },
-              "release_id": {
-                "type": "string"
-              },
-              "status": {
-                "type": "string"
+              "size": {
+                "description": "logical file size in bytes",
+                "type": "integer"
               },
               "superseded_by": {
-                "type": "string"
-              },
-              "supersedes_id": {
+                "description": "newer revision that replaced this one",
                 "type": "string"
               },
               "task_id": {
+                "description": "owning task, or absent for a project-owned file",
                 "type": "string"
               },
               "title": {
+                "description": "original file name",
                 "type": "string"
               }
             },
             "required": [
               "id",
-              "project_id"
+              "project_id",
+              "title",
+              "media_type",
+              "size"
             ],
             "type": "object"
           },

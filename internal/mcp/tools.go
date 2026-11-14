@@ -136,6 +136,23 @@ type listDomainV2Output struct {
 	NextCursor string                `json:"next_cursor,omitempty"`
 }
 
+type attachmentSummaryRecord struct {
+	ID           string `json:"id" jsonschema:"attachment identifier"`
+	ProjectID    string `json:"project_id" jsonschema:"project identifier"`
+	Title        string `json:"title" jsonschema:"original file name"`
+	Caption      string `json:"caption,omitempty" jsonschema:"text summary indexed for visual assets"`
+	MediaType    string `json:"media_type" jsonschema:"detected media type"`
+	Size         int64  `json:"size" jsonschema:"logical file size in bytes"`
+	TaskID       string `json:"task_id,omitempty" jsonschema:"owning task, or absent for a project-owned file"`
+	SupersededBy string `json:"superseded_by,omitempty" jsonschema:"newer revision that replaced this one"`
+}
+
+type listAttachmentsV2Output struct {
+	Records    []attachmentSummaryRecord `json:"records"`
+	Full       any                       `json:"full_records,omitempty"`
+	NextCursor string                    `json:"next_cursor,omitempty"`
+}
+
 type taskSummaryView struct {
 	ID                string `json:"id"`
 	ProjectID         string `json:"project_id"`
@@ -2194,23 +2211,26 @@ func (s *Server) listAttachments(ctx context.Context, _ *mcpgo.CallToolRequest, 
 	return nil, listAttachmentsOutput{Attachments: views}, nil
 }
 
-func (s *Server) listAttachmentsV2(ctx context.Context, _ *mcpgo.CallToolRequest, in listAttachmentV2Input) (*mcpgo.CallToolResult, listDomainV2Output, error) {
+func (s *Server) listAttachmentsV2(ctx context.Context, _ *mcpgo.CallToolRequest, in listAttachmentV2Input) (*mcpgo.CallToolResult, listAttachmentsV2Output, error) {
 	input := listDomainV2Input{ProjectID: in.ProjectID, TaskID: in.TaskID, IncludeSuperseded: in.IncludeSuperseded, Limit: in.Limit, Cursor: in.Cursor, Detail: in.Detail}
 	projectID, err := s.readProjectID(ctx, input.ProjectID)
 	if err != nil {
-		return nil, listDomainV2Output{}, toolError(err)
+		return nil, listAttachmentsV2Output{}, toolError(err)
 	}
 	_, listed, err := s.listAttachments(ctx, nil, listAttachmentsInput{ProjectID: projectID.String(), TaskID: input.TaskID, IncludeSuperseded: input.IncludeSuperseded})
 	if err != nil {
-		return nil, listDomainV2Output{}, err
+		return nil, listAttachmentsV2Output{}, err
 	}
 	views, next, err := paginateDomain(listed.Attachments, input, []any{int64(projectID), input.TaskID, input.IncludeSuperseded})
 	if err != nil {
-		return nil, listDomainV2Output{}, toolError(err)
+		return nil, listAttachmentsV2Output{}, toolError(err)
 	}
-	out := listDomainV2Output{Records: make([]domainRecordSummary, 0, len(views))}
+	out := listAttachmentsV2Output{Records: make([]attachmentSummaryRecord, 0, len(views))}
 	for _, v := range views {
-		out.Records = append(out.Records, domainRecordSummary{ID: v.ID, ProjectID: v.ProjectID, Title: v.Filename, TaskID: v.TaskID, SupersededBy: v.SupersededBy})
+		out.Records = append(out.Records, attachmentSummaryRecord{
+			ID: v.ID, ProjectID: v.ProjectID, Title: v.Filename, Caption: v.Caption,
+			MediaType: v.MediaType, Size: v.Size, TaskID: v.TaskID, SupersededBy: v.SupersededBy,
+		})
 	}
 	if input.Detail == "full" {
 		out.Full = views
@@ -2248,6 +2268,9 @@ func (s *Server) updateAttachment(ctx context.Context, _ *mcpgo.CallToolRequest,
 	if err != nil {
 		return nil, attachmentView{}, toolError(err)
 	}
+	if _, err := s.currentProjectAttachment(ctx, id); err != nil {
+		return nil, attachmentView{}, toolError(err)
+	}
 
 	updated, err := s.attachments.Update(ctx, attachment.UpdateInput{
 		ID:         id,
@@ -2265,6 +2288,9 @@ func (s *Server) updateAttachment(ctx context.Context, _ *mcpgo.CallToolRequest,
 func (s *Server) deleteAttachment(ctx context.Context, _ *mcpgo.CallToolRequest, input deleteAttachmentInput) (*mcpgo.CallToolResult, deleteAttachmentOutput, error) {
 	id, err := attachment.ParseReference(input.AttachmentID)
 	if err != nil {
+		return nil, deleteAttachmentOutput{}, toolError(err)
+	}
+	if _, err := s.currentProjectAttachment(ctx, id); err != nil {
 		return nil, deleteAttachmentOutput{}, toolError(err)
 	}
 
@@ -2290,8 +2316,14 @@ func (s *Server) supersedeAttachment(ctx context.Context, _ *mcpgo.CallToolReque
 	if err != nil {
 		return nil, attachmentView{}, toolError(err)
 	}
+	if _, err := s.currentProjectAttachment(ctx, id); err != nil {
+		return nil, attachmentView{}, toolError(err)
+	}
 	successor, err := attachment.ParseReference(input.SupersededBy)
 	if err != nil {
+		return nil, attachmentView{}, toolError(err)
+	}
+	if _, err := s.currentProjectAttachment(ctx, successor); err != nil {
 		return nil, attachmentView{}, toolError(err)
 	}
 
@@ -2301,6 +2333,20 @@ func (s *Server) supersedeAttachment(ctx context.Context, _ *mcpgo.CallToolReque
 	}
 	s.unregisterAttachmentResource(id)
 	return nil, newAttachmentView(updated), nil
+}
+
+// currentProjectAttachment resolves an attachment only when it belongs to the
+// project served by this MCP session. Returning not found also avoids leaking
+// whether an attachment ID exists in another registered project.
+func (s *Server) currentProjectAttachment(ctx context.Context, id core.AttachmentID) (attachment.Attachment, error) {
+	item, err := s.attachments.Get(ctx, id)
+	if err != nil {
+		return attachment.Attachment{}, err
+	}
+	if item.ProjectID != s.projectID {
+		return attachment.Attachment{}, fmt.Errorf("%w: attachment %s", core.ErrNotFound, id)
+	}
+	return item, nil
 }
 
 func (s *Server) getAttachment(ctx context.Context, _ *mcpgo.CallToolRequest, input getAttachmentInput) (*mcpgo.CallToolResult, getAttachmentOutput, error) {
