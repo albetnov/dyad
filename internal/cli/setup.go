@@ -20,6 +20,8 @@ import (
 
 // SetupOptions selects what the setup wizard does without prompting.
 type SetupOptions struct {
+	// Action selects one additive setup action. Empty runs the full wizard.
+	Action string
 	// Yes accepts the defaults without prompting.
 	Yes bool
 	// JSON prints a machine-readable report.
@@ -57,8 +59,9 @@ func newSetupCommand(deps Deps) *cobra.Command {
 		Long: "Register this repository and wire Dyad into agent CLIs.\n\n" +
 			"The wizard registers the repository, configures each detected agent CLI to " +
 			"launch Dyad's MCP server, installs the dyad-planning and dyad-migration skills, and appends a " +
-			"Dyad section to AGENTS.md. Every step is idempotent and existing " +
-			"configuration is merged, never replaced.",
+			"Dyad section to AGENTS.md. Use `dyad setup mcp`, `dyad setup skills`, or " +
+			"`dyad setup agents-md` to run one step without restarting the wizard. " +
+			"Every step is idempotent and existing configuration is merged, never replaced.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if options.Scope != "" {
@@ -88,7 +91,52 @@ func newSetupCommand(deps Deps) *cobra.Command {
 	cmd.Flags().StringSliceVar(&options.Skills, "skills", nil, "skills to install: dyad-planning, dyad-migration (default all)")
 	cmd.Flags().StringVar(&options.Scope, "scope", "", "MCP config scope: user or project")
 	cmd.MarkFlagsMutuallyExclusive("no-skills", "skills")
+	cmd.AddCommand(newSetupActionCommand(deps, "mcp"))
+	cmd.AddCommand(newSetupActionCommand(deps, "skills"))
+	cmd.AddCommand(newSetupActionCommand(deps, "agents-md"))
 
+	return cmd
+}
+
+func newSetupActionCommand(deps Deps, action string) *cobra.Command {
+	options := SetupOptions{Action: action}
+	short := map[string]string{
+		"mcp":       "Configure Dyad's MCP server in agent CLIs",
+		"skills":    "Install Dyad skills for agent CLIs",
+		"agents-md": "Append the Dyad section to AGENTS.md",
+	}[action]
+
+	cmd := &cobra.Command{
+		Use:   action,
+		Short: short,
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if options.Scope != "" {
+				if _, err := setup.ParseScope(options.Scope); err != nil {
+					return err
+				}
+			}
+			if cmd.Flags().Changed("skills") {
+				names, err := setup.ParseSkillNames(options.Skills)
+				if err != nil {
+					return err
+				}
+				options.Skills = names
+			}
+			if deps.Setup == nil {
+				return errors.New("setup command is not configured")
+			}
+			return deps.Setup(cmd.Context(), options)
+		},
+	}
+	cmd.Flags().BoolVarP(&options.Yes, "yes", "y", false, "accept defaults without prompting")
+	cmd.Flags().BoolVar(&options.JSON, "json", false, "print machine-readable JSON")
+	if action == "mcp" || action == "skills" {
+		cmd.Flags().StringVar(&options.Scope, "scope", "", "configuration scope: user or project")
+	}
+	if action == "skills" {
+		cmd.Flags().StringSliceVar(&options.Skills, "skills", nil, "skills to install: dyad-planning, dyad-migration (default all)")
+	}
 	return cmd
 }
 
@@ -108,6 +156,13 @@ func RunSetup(ctx context.Context, deps SetupDeps, options SetupOptions) error {
 		return fmt.Errorf("%w: setup service is not configured", core.ErrInvalidInput)
 	}
 	service := deps.Service
+	fullWizard := options.Action == ""
+	runMCP := fullWizard || options.Action == "mcp"
+	runSkills := fullWizard || options.Action == "skills"
+	runAgentsMD := fullWizard || options.Action == "agents-md"
+	if !fullWizard && !runMCP && !runSkills && !runAgentsMD {
+		return fmt.Errorf("%w: unknown setup action %q", core.ErrInvalidInput, options.Action)
+	}
 
 	scope := service.Config().MCPScope
 	if options.Scope != "" {
@@ -137,41 +192,48 @@ func RunSetup(ctx context.Context, deps SetupDeps, options SetupOptions) error {
 		Notes:    []string{},
 	}
 
-	status, err := service.Status(ctx)
-	if err != nil {
-		return err
-	}
-	if status.Registered {
-		report.Project = newSetupProjectOutput(status.Project)
-		fmt.Fprintf(human, "• project %s already registered\n", status.Project.Name)
-	} else {
-		accept := true
-		if interactive {
-			accept, err = confirmForm(ctx, deps, "Register this repository with Dyad?", "Register", "Skip", true)
-			if stop, cancelErr := finishOnAbort(deps, err); stop || cancelErr != nil {
-				return cancelErr
-			}
+	if fullWizard {
+		status, err := service.Status(ctx)
+		if err != nil {
+			return err
 		}
-		if accept {
-			record, registerErr := service.Register(ctx)
-			if registerErr != nil {
-				return registerErr
-			}
-			report.Project = newSetupProjectOutput(record)
-			fmt.Fprintf(human, "✔ project %s registered: %s\n", record.Name, textTarget(record.RootPath))
+		if status.Registered {
+			report.Project = newSetupProjectOutput(status.Project)
+			fmt.Fprintf(human, "• project %s already registered\n", status.Project.Name)
 		} else {
-			fmt.Fprintln(human, "• project registration skipped")
+			accept := true
+			if interactive {
+				accept, err = confirmForm(ctx, deps, "Register this repository with Dyad?", "Register", "Skip", true)
+				if stop, cancelErr := finishOnAbort(deps, err); stop || cancelErr != nil {
+					return cancelErr
+				}
+			}
+			if accept {
+				record, registerErr := service.Register(ctx)
+				if registerErr != nil {
+					return registerErr
+				}
+				report.Project = newSetupProjectOutput(record)
+				fmt.Fprintf(human, "✔ project %s registered: %s\n", record.Name, textTarget(record.RootPath))
+			} else {
+				fmt.Fprintln(human, "• project registration skipped")
+			}
 		}
 	}
 
-	if !options.NoMCP {
+	needsAgentScope := runMCP || runSkills
+	if needsAgentScope && !options.NoMCP {
 		if interactive && options.Scope == "" {
 			selected := string(scope)
 			choices := []huh.Option[string]{
 				huh.NewOption("User (all projects)", string(setup.ScopeUser)),
 				huh.NewOption("Project (this repository only)", string(setup.ScopeProject)),
 			}
-			if err := selectForm(ctx, deps, "Write MCP configuration for:", choices, &selected); err != nil {
+			title := "Write MCP configuration for:"
+			if options.Action == "skills" {
+				title = "Install agent skills for:"
+			}
+			if err := selectForm(ctx, deps, title, choices, &selected); err != nil {
 				if stop, cancelErr := finishOnAbort(deps, err); stop || cancelErr != nil {
 					return cancelErr
 				}
@@ -184,20 +246,24 @@ func RunSetup(ctx context.Context, deps SetupDeps, options SetupOptions) error {
 		}
 		fmt.Fprintf(human, "scope: %s\n", scope)
 		report.Scope = string(scope)
+	} else if needsAgentScope {
+		report.Scope = string(scope)
 	}
 
 	var ids []setup.AgentID
 	var results []setup.Result
-	if options.NoMCP {
-		report.Notes = append(report.Notes, "agent MCP configuration disabled")
-	} else {
+	if needsAgentScope && !options.NoMCP {
 		candidates := service.Candidates(scope)
 		offered := supportedCandidates(candidates)
 		ids = service.DefaultSelection(scope)
 
 		if interactive && len(offered) > 0 {
+			title := "Agents to configure"
+			if options.Action == "skills" {
+				title = "Agents to install skills for"
+			}
 			var chosen []string
-			if err := multiSelectForm(ctx, deps, "Agents to configure", agentDescription, agentOptions(offered), &chosen); err != nil {
+			if err := multiSelectForm(ctx, deps, title, agentDescription, agentOptions(offered), &chosen); err != nil {
 				if stop, cancelErr := finishOnAbort(deps, err); stop || cancelErr != nil {
 					return cancelErr
 				}
@@ -205,28 +271,37 @@ func RunSetup(ctx context.Context, deps SetupDeps, options SetupOptions) error {
 			ids = agentIDs(chosen)
 		}
 
-		switch {
-		case len(offered) == 0:
+		if len(offered) == 0 {
 			report.Notes = append(report.Notes, "no supported agent CLIs detected")
-		case len(ids) == 0:
-			report.Notes = append(report.Notes, "no agents selected for MCP configuration")
+		} else if len(ids) == 0 {
+			if options.Action == "skills" {
+				report.Notes = append(report.Notes, "no agents selected for Dyad skills")
+			} else {
+				report.Notes = append(report.Notes, "no agents selected for MCP configuration")
+			}
 		}
-		if names := unsupportedNames(candidates); len(names) > 0 {
-			report.Notes = append(report.Notes, fmt.Sprintf("project scope: %s only support user-level MCP configuration", strings.Join(names, ", ")))
+		if runMCP {
+			if names := unsupportedNames(candidates); len(names) > 0 {
+				report.Notes = append(report.Notes, fmt.Sprintf("project scope: %s only support user-level MCP configuration", strings.Join(names, ", ")))
+			}
+			if len(ids) > 0 {
+				results = service.ConfigureMCP(ctx, scope, ids)
+			}
+			for _, result := range results {
+				fmt.Fprintln(human, resultLine(result))
+			}
 		}
-		if len(ids) > 0 {
-			results = service.ConfigureMCP(ctx, scope, ids)
-		}
-		for _, result := range results {
-			fmt.Fprintln(human, resultLine(result))
-		}
+	} else if options.NoMCP && fullWizard {
+		report.Notes = append(report.Notes, "agent MCP configuration disabled")
 	}
 
 	var skillResults []setup.Result
 	switch {
+	case !runSkills:
+		// This focused invocation intentionally leaves skills untouched.
 	case options.NoSkills || !service.Config().Skills:
 		report.Notes = append(report.Notes, "agent skill installation disabled")
-	case options.NoMCP:
+	case options.NoMCP && fullWizard:
 		report.Notes = append(report.Notes, "agent skill installation skipped with --no-mcp")
 	case len(ids) == 0:
 		report.Notes = append(report.Notes, "no agents selected for Dyad skills")
@@ -252,36 +327,39 @@ func RunSetup(ctx context.Context, deps SetupDeps, options SetupOptions) error {
 		fmt.Fprintln(human, resultLine(result))
 	}
 
-	instructionsStatus, err := service.InstructionsStatus(ctx)
-	if err != nil {
-		return err
-	}
-	instructions := setup.Result{Kind: setup.KindInstructions, Name: "AGENTS.md", Target: instructionsStatus.Path}
-	switch {
-	case options.NoAgentsMD || !service.Config().AgentsMD:
-		instructions.Action = setup.ActionSkipped
-		instructions.Note = "disabled"
-	case instructionsStatus.Present:
-		instructions.Action = setup.ActionAlready
-	default:
-		appendSection := true
-		if interactive {
-			appendSection, err = confirmForm(ctx, deps, "Append a Dyad section to AGENTS.md?", "Append", "Skip", true)
-			if stop, cancelErr := finishOnAbort(deps, err); stop || cancelErr != nil {
-				return cancelErr
-			}
+	instructions := setup.Result{Kind: setup.KindInstructions, Name: "AGENTS.md"}
+	if runAgentsMD {
+		instructionsStatus, err := service.InstructionsStatus(ctx)
+		if err != nil {
+			return err
 		}
-		if appendSection {
-			instructions, err = service.AddInstructions(ctx)
-			if err != nil {
-				return err
-			}
-		} else {
+		instructions.Target = instructionsStatus.Path
+		switch {
+		case options.NoAgentsMD || !service.Config().AgentsMD:
 			instructions.Action = setup.ActionSkipped
-			instructions.Note = "skipped"
+			instructions.Note = "disabled"
+		case instructionsStatus.Present:
+			instructions.Action = setup.ActionAlready
+		default:
+			appendSection := true
+			if interactive {
+				appendSection, err = confirmForm(ctx, deps, "Append a Dyad section to AGENTS.md?", "Append", "Skip", true)
+				if stop, cancelErr := finishOnAbort(deps, err); stop || cancelErr != nil {
+					return cancelErr
+				}
+			}
+			if appendSection {
+				instructions, err = service.AddInstructions(ctx)
+				if err != nil {
+					return err
+				}
+			} else {
+				instructions.Action = setup.ActionSkipped
+				instructions.Note = "skipped"
+			}
 		}
+		fmt.Fprintln(human, resultLine(instructions))
 	}
-	fmt.Fprintln(human, resultLine(instructions))
 
 	for _, result := range results {
 		report.Agents = append(report.Agents, setupAgentOutput{
@@ -303,10 +381,12 @@ func RunSetup(ctx context.Context, deps SetupDeps, options SetupOptions) error {
 			Error:  errText(result.Err),
 		})
 	}
-	report.AgentsMD = setupInstructionsOutput{
-		Action: string(instructions.Action),
-		Path:   instructions.Target,
-		Error:  errText(instructions.Err),
+	if runAgentsMD {
+		report.AgentsMD = setupInstructionsOutput{
+			Action: string(instructions.Action),
+			Path:   instructions.Target,
+			Error:  errText(instructions.Err),
+		}
 	}
 
 	for _, note := range report.Notes {
@@ -328,7 +408,7 @@ func RunSetup(ctx context.Context, deps SetupDeps, options SetupOptions) error {
 			failures = append(failures, result.Err)
 		}
 	}
-	if instructions.Err != nil {
+	if runAgentsMD && instructions.Err != nil {
 		failures = append(failures, instructions.Err)
 	}
 	if len(failures) == 0 {
