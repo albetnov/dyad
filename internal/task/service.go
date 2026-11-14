@@ -52,10 +52,12 @@ type AddInput struct {
 	ReleaseID          *core.ReleaseID
 }
 
-// ListInput filters tasks in a project. A nil facet is unconstrained.
+// ListInput filters tasks in a project. A nil facet is unconstrained. Status
+// and Statuses are mutually exclusive; Statuses matches any listed status.
 type ListInput struct {
 	ProjectID core.ProjectID
 	Status    *Status
+	Statuses  []Status
 	ReleaseID *core.ReleaseID
 	// UnassignedRelease keeps only tasks without a release milestone. It is
 	// mutually exclusive with ReleaseID.
@@ -146,15 +148,25 @@ func (s *Service) Add(ctx context.Context, input AddInput) (Task, error) {
 	return created, nil
 }
 
-// List returns tasks for a project, optionally filtered by lifecycle status,
-// release milestone or the absence of one, claim owner, and acceptance-criteria
-// state.
+// List returns tasks for a project, optionally filtered by lifecycle status or
+// statuses, release milestone or the absence of one, claim owner, and
+// acceptance-criteria state.
 func (s *Service) List(ctx context.Context, input ListInput) ([]Task, error) {
 	if !input.ProjectID.Valid() {
 		return nil, fmt.Errorf("%w: project id is required", core.ErrInvalidInput)
 	}
+	if input.Status != nil && len(input.Statuses) > 0 {
+		return nil, fmt.Errorf("%w: status and statuses are mutually exclusive", core.ErrInvalidInput)
+	}
 	if input.Status != nil && !input.Status.Valid() {
 		return nil, fmt.Errorf("%w: invalid status %q", core.ErrInvalidInput, *input.Status)
+	}
+	statusSet := make(map[Status]struct{}, len(input.Statuses))
+	for _, status := range input.Statuses {
+		if !status.Valid() {
+			return nil, fmt.Errorf("%w: invalid status %q", core.ErrInvalidInput, status)
+		}
+		statusSet[status] = struct{}{}
 	}
 	if input.ReleaseID != nil && !input.ReleaseID.Valid() {
 		return nil, fmt.Errorf("%w: release id is invalid", core.ErrInvalidInput)
@@ -169,9 +181,22 @@ func (s *Service) List(ctx context.Context, input ListInput) ([]Task, error) {
 		return nil, fmt.Errorf("%w: invalid criteria filter %q", core.ErrInvalidInput, *input.Criteria)
 	}
 
-	tasks, err := s.repo.List(ctx, input.ProjectID, input.Status)
+	repositoryStatus := input.Status
+	if len(input.Statuses) == 1 {
+		repositoryStatus = &input.Statuses[0]
+	}
+	tasks, err := s.repo.List(ctx, input.ProjectID, repositoryStatus)
 	if err != nil {
 		return nil, fmt.Errorf("list tasks: %w", err)
+	}
+	if len(statusSet) > 0 {
+		filtered := make([]Task, 0, len(tasks))
+		for _, candidate := range tasks {
+			if _, ok := statusSet[candidate.Status]; ok {
+				filtered = append(filtered, candidate)
+			}
+		}
+		tasks = filtered
 	}
 	if input.ReleaseID == nil && !input.UnassignedRelease && input.Owner == nil && input.Criteria == nil {
 		return tasks, nil

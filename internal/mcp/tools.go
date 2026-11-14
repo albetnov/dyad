@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -30,12 +31,13 @@ var (
 )
 
 type listTasksInput struct {
-	ProjectID string `json:"-"`
-	Status    string `json:"status,omitempty" jsonschema:"optional status filter: unassigned, in_progress, awaiting_review, blocked, done, cancelled"`
-	ReleaseID string `json:"release_id,omitempty" jsonschema:"optional release filter: a release identifier such as REL-1, or unreleased for tasks without a milestone"`
-	Owner     string `json:"owner,omitempty" jsonschema:"optional claim filter: unclaimed, claimed, mine, stale"`
-	AgentID   string `json:"agent_id,omitempty" jsonschema:"optional claim label used by owner=mine; defaults to the MCP client name, matching claim_task"`
-	Criteria  string `json:"criteria,omitempty" jsonschema:"optional acceptance-criteria filter: unmet, met, partial"`
+	ProjectID string   `json:"-"`
+	Status    string   `json:"status,omitempty" jsonschema:"optional status filter: unassigned, in_progress, awaiting_review, blocked, done, cancelled"`
+	Statuses  []string `json:"-"`
+	ReleaseID string   `json:"release_id,omitempty" jsonschema:"optional release filter: a release identifier such as REL-1, or unreleased for tasks without a milestone"`
+	Owner     string   `json:"owner,omitempty" jsonschema:"optional claim filter: unclaimed, claimed, mine, stale"`
+	AgentID   string   `json:"agent_id,omitempty" jsonschema:"optional claim label used by owner=mine; defaults to the MCP client name, matching claim_task"`
+	Criteria  string   `json:"criteria,omitempty" jsonschema:"optional acceptance-criteria filter: unmet, met, partial"`
 }
 
 type getProjectInput struct{}
@@ -57,15 +59,16 @@ type listTasksOutput struct {
 }
 
 type listTasksV2Input struct {
-	ProjectID string `json:"project_id,omitempty" jsonschema:"project identifier; defaults to current project"`
-	Status    string `json:"status,omitempty" jsonschema:"status filter"`
-	ReleaseID string `json:"release_id,omitempty" jsonschema:"release identifier or unreleased"`
-	Owner     string `json:"owner,omitempty" jsonschema:"claim filter: unclaimed, claimed, mine, stale"`
-	AgentID   string `json:"agent_id,omitempty" jsonschema:"claim label for owner=mine"`
-	Criteria  string `json:"criteria,omitempty" jsonschema:"criteria filter: unmet, met, partial"`
-	Limit     int    `json:"limit,omitempty" jsonschema:"page size from 1 to 100; defaults to 20"`
-	Cursor    string `json:"cursor,omitempty" jsonschema:"opaque continuation cursor"`
-	Detail    string `json:"detail,omitempty" jsonschema:"summary or full; defaults to summary"`
+	ProjectID string   `json:"project_id,omitempty" jsonschema:"project identifier; defaults to current project"`
+	Status    string   `json:"status,omitempty" jsonschema:"status filter"`
+	Statuses  []string `json:"statuses,omitempty" jsonschema:"filter by any of these task statuses; cannot be combined with status"`
+	ReleaseID string   `json:"release_id,omitempty" jsonschema:"release identifier or unreleased"`
+	Owner     string   `json:"owner,omitempty" jsonschema:"claim filter: unclaimed, claimed, mine, stale"`
+	AgentID   string   `json:"agent_id,omitempty" jsonschema:"claim label for owner=mine"`
+	Criteria  string   `json:"criteria,omitempty" jsonschema:"criteria filter: unmet, met, partial"`
+	Limit     int      `json:"limit,omitempty" jsonschema:"page size from 1 to 100; defaults to 20"`
+	Cursor    string   `json:"cursor,omitempty" jsonschema:"opaque continuation cursor"`
+	Detail    string   `json:"detail,omitempty" jsonschema:"summary or full; defaults to summary"`
 }
 
 type listTasksV2Output struct {
@@ -222,6 +225,23 @@ type completeTaskInput struct {
 	RequestID          string                      `json:"request_id" jsonschema:"required stable identifier for retry-safe completion"`
 	Summary            string                      `json:"summary" jsonschema:"required completion summary"`
 	AcceptanceCriteria *[]acceptanceCriterionInput `json:"acceptance_criteria,omitempty" jsonschema:"optional explicit replacement; every criterion must be marked satisfied"`
+}
+
+type completeTasksV2Input struct {
+	Completions []completeTaskInput `json:"completions" jsonschema:"independent task completion requests with per-item request_id values"`
+}
+
+type completeTasksV2Output struct {
+	Results []completeTaskV2Result `json:"results" jsonschema:"one result per completion request"`
+}
+
+type completeTaskV2Result struct {
+	Index     int       `json:"index" jsonschema:"zero-based position in the input list"`
+	ID        string    `json:"id,omitempty" jsonschema:"task identifier"`
+	Task      *taskView `json:"task,omitempty" jsonschema:"completed task on success"`
+	Error     string    `json:"error,omitempty" jsonschema:"per-item error; absent on success"`
+	Code      string    `json:"code,omitempty" jsonschema:"structured error code"`
+	Retryable *bool     `json:"retryable,omitempty" jsonschema:"whether this item may succeed if retried"`
 }
 
 type executionBundleView struct {
@@ -1081,6 +1101,9 @@ func (s *Server) deleteTasks(ctx context.Context, _ *mcpgo.CallToolRequest, inpu
 }
 
 func (s *Server) listTasks(ctx context.Context, req *mcpgo.CallToolRequest, input listTasksInput) (*mcpgo.CallToolResult, listTasksOutput, error) {
+	if strings.TrimSpace(input.Status) != "" && len(input.Statuses) > 0 {
+		return nil, listTasksOutput{}, toolError(fmt.Errorf("%w: status and statuses are mutually exclusive", core.ErrInvalidInput))
+	}
 	projectID, err := s.readProjectID(ctx, input.ProjectID)
 	if err != nil {
 		return nil, listTasksOutput{}, toolError(err)
@@ -1092,6 +1115,14 @@ func (s *Server) listTasks(ctx context.Context, req *mcpgo.CallToolRequest, inpu
 			return nil, listTasksOutput{}, toolError(err)
 		}
 		status = &parsed
+	}
+	statuses := make([]task.Status, 0, len(input.Statuses))
+	for _, value := range input.Statuses {
+		parsed, err := task.ParseStatus(value)
+		if err != nil {
+			return nil, listTasksOutput{}, toolError(err)
+		}
+		statuses = append(statuses, parsed)
 	}
 	var releaseID *core.ReleaseID
 	unassignedRelease := strings.EqualFold(strings.TrimSpace(input.ReleaseID), task.UnreleasedRelease)
@@ -1131,6 +1162,7 @@ func (s *Server) listTasks(ctx context.Context, req *mcpgo.CallToolRequest, inpu
 	tasks, err := s.tasks.List(ctx, task.ListInput{
 		ProjectID:         projectID,
 		Status:            status,
+		Statuses:          statuses,
 		ReleaseID:         releaseID,
 		UnassignedRelease: unassignedRelease,
 		Owner:             owner,
@@ -1162,7 +1194,16 @@ func (s *Server) listTasksV2(ctx context.Context, req *mcpgo.CallToolRequest, in
 	if err != nil {
 		return nil, listTasksV2Output{}, toolError(err)
 	}
-	filterData, _ := json.Marshal([]any{int64(projectID), input.Status, input.ReleaseID, input.Owner, input.AgentID, input.Criteria})
+	if input.Status != "" && len(input.Statuses) > 0 {
+		return nil, listTasksV2Output{}, toolError(fmt.Errorf("%w: status and statuses are mutually exclusive", core.ErrInvalidInput))
+	}
+	filterStatuses := append([]string(nil), input.Statuses...)
+	slices.Sort(filterStatuses)
+	filterFields := []any{int64(projectID), input.Status, input.ReleaseID, input.Owner, input.AgentID, input.Criteria}
+	if len(filterStatuses) > 0 {
+		filterFields = []any{int64(projectID), input.Status, filterStatuses, input.ReleaseID, input.Owner, input.AgentID, input.Criteria}
+	}
+	filterData, _ := json.Marshal(filterFields)
 	filterHash := fmt.Sprintf("%x", sha256.Sum256(filterData))
 	offset := 0
 	if input.Cursor != "" {
@@ -1176,7 +1217,7 @@ func (s *Server) listTasksV2(ctx context.Context, req *mcpgo.CallToolRequest, in
 		}
 		offset = cursor.Offset
 	}
-	legacy := listTasksInput{ProjectID: projectID.String(), Status: input.Status, ReleaseID: input.ReleaseID, Owner: input.Owner, AgentID: input.AgentID, Criteria: input.Criteria}
+	legacy := listTasksInput{ProjectID: projectID.String(), Status: input.Status, Statuses: input.Statuses, ReleaseID: input.ReleaseID, Owner: input.Owner, AgentID: input.AgentID, Criteria: input.Criteria}
 	_, listed, err := s.listTasks(ctx, req, legacy)
 	if err != nil {
 		return nil, listTasksV2Output{}, err
@@ -1495,6 +1536,28 @@ func acceptanceCriteriaToDomain(values *[]acceptanceCriterionInput) *[]task.Acce
 		criteria = append(criteria, task.AcceptanceCriterion{Text: value.Text, Satisfied: value.Satisfied})
 	}
 	return &criteria
+}
+
+func (s *Server) completeTasksV2(ctx context.Context, req *mcpgo.CallToolRequest, input completeTasksV2Input) (*mcpgo.CallToolResult, completeTasksV2Output, error) {
+	if len(input.Completions) == 0 || len(input.Completions) > 100 {
+		return nil, completeTasksV2Output{}, toolError(fmt.Errorf("%w: completions must contain between 1 and 100 items", core.ErrInvalidInput))
+	}
+	results := make([]completeTaskV2Result, len(input.Completions))
+	for index, completion := range input.Completions {
+		results[index].Index = index
+		results[index].ID = strings.TrimSpace(completion.TaskID)
+		_, updated, err := s.completeTask(ctx, req, completion)
+		if err != nil {
+			results[index].Error = err.Error()
+			results[index].Code, _ = errorCode(err)
+			_, retryable := errorCode(err)
+			results[index].Retryable = boolPointer(retryable)
+			continue
+		}
+		results[index].ID = updated.ID
+		results[index].Task = &updated
+	}
+	return nil, completeTasksV2Output{Results: results}, nil
 }
 
 func (s *Server) claimTask(ctx context.Context, req *mcpgo.CallToolRequest, input claimTaskInput) (*mcpgo.CallToolResult, taskView, error) {

@@ -251,6 +251,248 @@
     }
   },
   {
+    "name": "complete_tasks",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "completions": {
+          "description": "independent task completion requests with per-item request_id values",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "acceptance_criteria": {
+                "description": "optional explicit replacement; every criterion must be marked satisfied",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "satisfied": {
+                      "description": "whether the criterion is satisfied",
+                      "type": "boolean"
+                    },
+                    "text": {
+                      "description": "acceptance criterion text",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "text"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "request_id": {
+                "description": "required stable identifier for retry-safe completion",
+                "type": "string"
+              },
+              "summary": {
+                "description": "required completion summary",
+                "type": "string"
+              },
+              "task_id": {
+                "description": "task identifier such as TSK-1",
+                "type": "string"
+              }
+            },
+            "required": [
+              "task_id",
+              "request_id",
+              "summary"
+            ],
+            "type": "object"
+          },
+          "maxItems": 100,
+          "minItems": 1,
+          "type": [
+            "null",
+            "array"
+          ]
+        }
+      },
+      "required": [
+        "completions"
+      ],
+      "type": "object"
+    },
+    "output_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "results": {
+          "description": "one result per completion request",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "description": "structured error code",
+                "type": "string"
+              },
+              "error": {
+                "description": "per-item error; absent on success",
+                "type": "string"
+              },
+              "id": {
+                "description": "task identifier",
+                "type": "string"
+              },
+              "index": {
+                "description": "zero-based position in the input list",
+                "type": "integer"
+              },
+              "retryable": {
+                "description": "whether this item may succeed if retried",
+                "type": [
+                  "null",
+                  "boolean"
+                ]
+              },
+              "task": {
+                "additionalProperties": false,
+                "description": "completed task on success",
+                "properties": {
+                  "acceptance_criteria": {
+                    "description": "structured acceptance criteria",
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "satisfied": {
+                          "description": "whether the criterion is satisfied",
+                          "type": "boolean"
+                        },
+                        "text": {
+                          "description": "acceptance criterion text",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "text",
+                        "satisfied"
+                      ],
+                      "type": "object"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
+                  },
+                  "claimed_at": {
+                    "description": "claim timestamp",
+                    "type": "string"
+                  },
+                  "claimed_by": {
+                    "description": "self-reported claimant label",
+                    "type": "string"
+                  },
+                  "claimed_by_harness": {
+                    "description": "self-reported harness",
+                    "type": "string"
+                  },
+                  "claimed_by_model": {
+                    "description": "self-reported model",
+                    "type": "string"
+                  },
+                  "claimed_by_session": {
+                    "description": "session identifier for audit metadata",
+                    "type": "string"
+                  },
+                  "completion_ratio": {
+                    "description": "partial completion ratio between 0.1 and 0.9",
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "created_at": {
+                    "description": "creation timestamp",
+                    "type": "string"
+                  },
+                  "description": {
+                    "description": "task description",
+                    "type": "string"
+                  },
+                  "id": {
+                    "description": "task identifier",
+                    "type": "string"
+                  },
+                  "last_summary": {
+                    "description": "last status update summary",
+                    "type": "string"
+                  },
+                  "parent_id": {
+                    "description": "parent task identifier",
+                    "type": "string"
+                  },
+                  "partial_reason_decision_id": {
+                    "description": "accepted decision documenting why remaining scope was deferred",
+                    "type": "string"
+                  },
+                  "path_scopes": {
+                    "description": "relative path scopes or globs",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
+                  },
+                  "project_id": {
+                    "description": "project identifier",
+                    "type": "string"
+                  },
+                  "release_id": {
+                    "description": "release milestone identifier",
+                    "type": "string"
+                  },
+                  "status": {
+                    "description": "task status",
+                    "type": "string"
+                  },
+                  "title": {
+                    "description": "task title",
+                    "type": "string"
+                  },
+                  "updated_at": {
+                    "description": "last update timestamp",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "project_id",
+                  "title",
+                  "path_scopes",
+                  "acceptance_criteria",
+                  "status",
+                  "created_at",
+                  "updated_at"
+                ],
+                "type": [
+                  "null",
+                  "object"
+                ]
+              }
+            },
+            "required": [
+              "index"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        }
+      },
+      "required": [
+        "results"
+      ],
+      "type": "object"
+    }
+  },
+  {
     "name": "create_task",
     "input_schema": {
       "additionalProperties": false,
@@ -3627,6 +3869,24 @@
             "cancelled"
           ],
           "type": "string"
+        },
+        "statuses": {
+          "description": "filter by any of these task statuses; cannot be combined with status",
+          "items": {
+            "enum": [
+              "unassigned",
+              "in_progress",
+              "awaiting_review",
+              "blocked",
+              "done",
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
         }
       },
       "type": "object"

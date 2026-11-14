@@ -49,6 +49,17 @@ func addTool[In, Out any](sdk *mcpgo.Server, version string, tool *mcpgo.Tool, h
 				property.Enum = values
 			}
 		}
+		if tool.Name == "list_tasks" {
+			if statuses := schema.Properties["statuses"]; statuses != nil && statuses.Items != nil {
+				statuses.Items.Enum = []any{"unassigned", "in_progress", "awaiting_review", "blocked", "done", "cancelled"}
+			}
+		}
+		if tool.Name == "complete_tasks" {
+			if completions := schema.Properties["completions"]; completions != nil {
+				completions.MinItems = jsonschema.Ptr(1)
+				completions.MaxItems = jsonschema.Ptr(100)
+			}
+		}
 		if tool.Name == "get_records" {
 			if records := schema.Properties["records"]; records != nil && records.Items != nil {
 				if kind := records.Items.Properties["kind"]; kind != nil {
@@ -186,7 +197,7 @@ func isDestructiveTool(name string) bool {
 }
 func isReplayableWrite(name string) bool {
 	switch name {
-	case "start_task", "complete_task", "record_decision":
+	case "start_task", "complete_task", "complete_tasks", "record_decision":
 		return true
 	}
 	return false
@@ -225,8 +236,8 @@ and questions to releases with task/question release fields.`
 
 const serverInstructionsV2 = `Dyad is a local project task ledger using MCP contract v2.
 Use get_task_execution_bundle for task context; use get_task for one task read.
-Use start_task to claim work and receive its execution context. Claims are advisory.
-Use complete_task to record a summary after satisfying every acceptance criterion.
+Use start_task to claim work and receive task execution context in the response. Claims are advisory.
+Use complete_task or complete_tasks to record summaries after satisfying every acceptance criterion. complete_tasks returns per-item results.
 Use record_decision to add a proposed or accepted architectural decision. Decisions remain in the project log; retrieve them with list_decisions or get_decision.
 Use search with project_id to read another registered project; omitted project_id
 uses the current project. Mutations affect the current project only.
@@ -326,6 +337,7 @@ func NewVersioned(ctx context.Context, apiVersion string, projectID core.Project
 	if apiVersion == "2" {
 		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "get_task", Description: "Return one task by project-local task ID."}, s.getTask)
 		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "complete_task", Description: "Complete a task after all acceptance criteria are satisfied. Requires a summary."}, s.completeTask)
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "complete_tasks", Description: "Complete up to 100 tasks independently. Each completion needs its own request_id; results include per-item errors and retryability."}, s.completeTasksV2)
 		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "get_records", Description: "Read up to 100 ordered task, decision, question, or attachment references."}, s.getRecords)
 	}
 
@@ -338,7 +350,7 @@ func NewVersioned(ctx context.Context, apiVersion string, projectID core.Project
 	if apiVersion == "1" {
 		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "claim_task", Description: "Record self-reported claim metadata for a task."}, s.claimTask)
 	} else {
-		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "start_task", Description: "Claim an existing task and return its execution context. Requires a request_id."}, s.startTask)
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "start_task", Description: "Claim an existing task and return its execution context, including the task bundle. Use the returned context directly. Requires a request_id."}, s.startTask)
 	}
 
 	if apiVersion == "1" {

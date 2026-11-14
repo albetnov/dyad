@@ -462,11 +462,22 @@ func TestList(t *testing.T) {
 	if len(filtered) != 1 || filtered[0].ID != first.ID {
 		t.Fatalf("filtered tasks = %+v, want only %v", filtered, first.ID)
 	}
+	statuses, err := service.List(context.Background(), ListInput{ProjectID: 1, Statuses: []Status{StatusUnassigned, StatusInProgress}})
+	if err != nil {
+		t.Fatalf("List(statuses) error = %v", err)
+	}
+	if len(statuses) != 2 || statuses[0].ID != first.ID {
+		t.Fatalf("List(statuses) = %+v, want the in-progress and unassigned tasks", statuses)
+	}
 
 	invalid := Status("finished")
 	_, err = service.List(context.Background(), ListInput{ProjectID: 1, Status: &invalid})
 	if !errors.Is(err, core.ErrInvalidInput) {
 		t.Fatalf("invalid status error = %v, want ErrInvalidInput", err)
+	}
+	_, err = service.List(context.Background(), ListInput{ProjectID: 1, Status: &inProgress, Statuses: []Status{StatusUnassigned}})
+	if !errors.Is(err, core.ErrInvalidInput) {
+		t.Fatalf("conflicting status filters error = %v, want ErrInvalidInput", err)
 	}
 }
 

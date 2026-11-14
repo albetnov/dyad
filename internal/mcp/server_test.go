@@ -190,7 +190,7 @@ func TestV2CatalogAndCompletionContract(t *testing.T) {
 		names[tool.Name] = true
 		tools[tool.Name] = tool
 	}
-	for _, name := range []string{"start_task", "record_decision", "get_task", "get_records", "complete_task"} {
+	for _, name := range []string{"start_task", "record_decision", "get_task", "get_records", "complete_task", "complete_tasks"} {
 		if !names[name] {
 			t.Fatalf("v2 tool %q not registered", name)
 		}
@@ -206,8 +206,17 @@ func TestV2CatalogAndCompletionContract(t *testing.T) {
 	if tools["start_task"].Annotations == nil || !tools["start_task"].Annotations.IdempotentHint {
 		t.Fatal("start_task missing idempotency annotation")
 	}
+	if !strings.Contains(tools["start_task"].Description, "including the task bundle") {
+		t.Fatalf("start_task description does not explain its execution context: %q", tools["start_task"].Description)
+	}
 	if got := inputEnum(tools["list_decisions"], "status"); len(got) != 4 || got[0] != "proposed" {
 		t.Fatalf("v2 decision status enum = %v", got)
+	}
+	if got := inputArrayItemEnum(tools["list_tasks"], "statuses"); len(got) != 6 || got[0] != "unassigned" {
+		t.Fatalf("v2 task statuses enum = %v", got)
+	}
+	if minimum, maximum := inputArrayBounds(tools["complete_tasks"], "completions"); minimum != 1 || maximum != 100 {
+		t.Fatalf("complete_tasks completion bounds = %d..%d, want 1..100", minimum, maximum)
 	}
 	invalid, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{Name: "list_decisions", Arguments: map[string]any{"status": "unknown"}})
 	if err != nil {
@@ -284,6 +293,83 @@ func TestV2CompoundCreateAndAcceptedDecision(t *testing.T) {
 	batch := callTool[createTasksV2Output](t, session, "create_tasks", map[string]any{"tasks": []any{map[string]any{"title": "plain"}, map[string]any{"title": "started", "start": true, "request_id": "batch-start-1"}, map[string]any{"title": "bad start", "start": true}}})
 	if len(batch.Results) != 3 || batch.Results[0].Error != "" || batch.Results[1].ExecutionContext == nil || batch.Results[2].Code != "invalid_input" || batch.Results[2].Retryable == nil || *batch.Results[2].Retryable {
 		t.Fatalf("batch create/start = %+v", batch)
+	}
+}
+
+func TestV2ListTasksMultipleStatusesAndCursor(t *testing.T) {
+	server, service := newTestServerVersion(t, "2")
+	session := connectTestClient(t, server)
+	unassigned, err := service.Add(context.Background(), task.AddInput{ProjectID: 1, Title: "unassigned"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inProgress, err := service.Add(context.Background(), task.AddInput{ProjectID: 1, Title: "in progress"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Claim(context.Background(), task.ClaimInput{TaskID: inProgress.ID}); err != nil {
+		t.Fatal(err)
+	}
+	first := callTool[listTasksV2Output](t, session, "list_tasks", map[string]any{
+		"statuses": []string{"unassigned", "in_progress"}, "limit": 1,
+	})
+	if len(first.Tasks) != 1 || first.Tasks[0].ID != unassigned.Number.String() || first.NextCursor == "" {
+		t.Fatalf("first multi-status page = %+v", first)
+	}
+	second := callTool[listTasksV2Output](t, session, "list_tasks", map[string]any{
+		"statuses": []string{"in_progress", "unassigned"}, "limit": 1, "cursor": first.NextCursor,
+	})
+	if len(second.Tasks) != 1 || second.Tasks[0].ID != inProgress.Number.String() || second.Tasks[0].Status != string(task.StatusInProgress) {
+		t.Fatalf("second multi-status page = %+v", second)
+	}
+	conflict, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{Name: "list_tasks", Arguments: map[string]any{
+		"status": "unassigned", "statuses": []string{"in_progress"},
+	}})
+	if err != nil || !conflict.IsError {
+		t.Fatalf("list_tasks accepted both status filters: err=%v result=%+v", err, conflict)
+	}
+	if envelope, ok := conflict.StructuredContent.(map[string]any); !ok || envelope["code"] != "invalid_input" {
+		t.Fatalf("conflicting status error = %#v", conflict.StructuredContent)
+	}
+}
+
+func TestV2CompleteTasksPartialSuccessAndReplay(t *testing.T) {
+	server, service := newTestServerVersion(t, "2")
+	session := connectTestClient(t, server)
+	ready, err := service.Add(context.Background(), task.AddInput{ProjectID: 1, Title: "ready"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unmet, err := service.Add(context.Background(), task.AddInput{ProjectID: 1, Title: "unmet", AcceptanceCriteria: []task.AcceptanceCriterion{{Text: "verify"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range []task.Task{ready, unmet} {
+		if _, err := service.Claim(context.Background(), task.ClaimInput{TaskID: item.ID}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	arguments := map[string]any{"completions": []any{
+		map[string]any{"task_id": ready.Number.String(), "request_id": "batch-complete-ready", "summary": "finished"},
+		map[string]any{"task_id": unmet.Number.String(), "request_id": "batch-complete-unmet", "summary": "finished"},
+		map[string]any{"task_id": "TSK-999", "request_id": "batch-complete-missing", "summary": "finished"},
+	}}
+	completed := callTool[completeTasksV2Output](t, session, "complete_tasks", arguments)
+	if len(completed.Results) != 3 {
+		t.Fatalf("complete_tasks result count = %d", len(completed.Results))
+	}
+	if completed.Results[0].Index != 0 || completed.Results[0].Task == nil || completed.Results[0].Task.Status != string(task.StatusDone) || completed.Results[0].Retryable != nil {
+		t.Fatalf("successful completion result = %+v", completed.Results[0])
+	}
+	if completed.Results[1].Code != "unmet_criteria" || completed.Results[1].Retryable == nil || *completed.Results[1].Retryable {
+		t.Fatalf("unmet completion result = %+v", completed.Results[1])
+	}
+	if completed.Results[2].Code != "not_found" || completed.Results[2].Retryable == nil || *completed.Results[2].Retryable {
+		t.Fatalf("missing-task result = %+v", completed.Results[2])
+	}
+	replayed := callTool[completeTasksV2Output](t, session, "complete_tasks", arguments)
+	if len(replayed.Results) != 3 || replayed.Results[0].Task == nil || replayed.Results[0].Task.UpdatedAt != completed.Results[0].Task.UpdatedAt {
+		t.Fatalf("completion replay changed its result: %+v / %+v", completed, replayed)
 	}
 }
 
@@ -405,6 +491,41 @@ func inputEnum(tool *mcpgo.Tool, field string) []any {
 		return nil
 	}
 	return schema.Properties[field].Enum
+}
+
+func inputArrayItemEnum(tool *mcpgo.Tool, field string) []any {
+	data, err := json.Marshal(tool.InputSchema)
+	if err != nil {
+		return nil
+	}
+	var schema struct {
+		Properties map[string]struct {
+			Items struct {
+				Enum []any `json:"enum"`
+			} `json:"items"`
+		} `json:"properties"`
+	}
+	if json.Unmarshal(data, &schema) != nil {
+		return nil
+	}
+	return schema.Properties[field].Items.Enum
+}
+
+func inputArrayBounds(tool *mcpgo.Tool, field string) (minimum, maximum int) {
+	data, err := json.Marshal(tool.InputSchema)
+	if err != nil {
+		return 0, 0
+	}
+	var schema struct {
+		Properties map[string]struct {
+			MinItems int `json:"minItems"`
+			MaxItems int `json:"maxItems"`
+		} `json:"properties"`
+	}
+	if json.Unmarshal(data, &schema) != nil {
+		return 0, 0
+	}
+	return schema.Properties[field].MinItems, schema.Properties[field].MaxItems
 }
 
 func inputHasProperty(tool *mcpgo.Tool, field string) bool {
