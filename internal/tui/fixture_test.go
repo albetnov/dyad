@@ -681,9 +681,15 @@ func fixtureDetail() map[core.TaskID]bundle.Bundle {
 }
 
 func newFakeLoader() *fakeLoader {
+	tasks := fixtureTasks()
+	// Most TUI tests focus on actions for a particular task and rely on the
+	// fixture's ID order. Dedicated tree tests cover creation-time ordering.
+	for i := range tasks {
+		tasks[i].CreatedAt = baseTime
+	}
 	return &fakeLoader{
 		project:       fixtureProject(),
-		tasks:         fixtureTasks(),
+		tasks:         tasks,
 		details:       fixtureDetail(),
 		decisions:     fixtureDecisions(),
 		questions:     fixtureQuestions(),

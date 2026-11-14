@@ -201,6 +201,25 @@ func TestFilterStripAndCard(t *testing.T) {
 	}
 }
 
+func TestEmptyFilteredTaskHintsUseCurrentBindings(t *testing.T) {
+	f := newFilterFixture()
+	for _, query := range []string{"", "missing"} {
+		m := f.model()
+		m.SetGeometry(56, 8, 0)
+		m.filter.toggle(facetStatus, string(task.StatusCancelled))
+		m.query = query
+		m.rebuild()
+
+		frame := strings.Join(m.Content(), "\n")
+		if !strings.Contains(frame, "space v f adjusts · esc clears") {
+			t.Fatalf("empty filtered view for query %q has stale or missing key hints:\n%s", query, frame)
+		}
+		if strings.Contains(frame, "F adjusts") {
+			t.Fatalf("empty filtered view for query %q still shows the old F hint:\n%s", query, frame)
+		}
+	}
+}
+
 func TestFilterCardKeysToggleAndClear(t *testing.T) {
 	f := newFilterFixture()
 	m := f.model()

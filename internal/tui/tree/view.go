@@ -52,7 +52,7 @@ func (m *Model) lines(width, rows int) []string {
 			lines = append(lines,
 				m.styles.Muted.Render("No tasks match /"+m.query+" and the filters."),
 				"",
-				m.styles.Muted.Render("F adjusts the filters · esc clears"),
+				m.styles.Muted.Render("space v f adjusts · esc clears"),
 			)
 		case m.query != "":
 			lines = append(lines,
@@ -64,7 +64,7 @@ func (m *Model) lines(width, rows int) []string {
 			lines = append(lines,
 				m.styles.Muted.Render("No tasks match."),
 				"",
-				m.styles.Muted.Render("F adjusts · esc clears"),
+				m.styles.Muted.Render("space v f adjusts · esc clears"),
 			)
 		default:
 			lines = append(lines,
@@ -363,7 +363,7 @@ func (m *Model) tileTitle(index, width, indentWidth int, base, edge, title lipgl
 	inner := max(1, width-4)
 	indent := strings.Repeat(" ", indentWidth)
 	disclosure := " "
-	if r.HasChildren {
+	if r.HasChildren && !m.editing && m.query == "" && !m.filter.active() {
 		disclosure = "\u25be"
 		if m.collapsedNow(r.Task) {
 			disclosure = "\u25b8"

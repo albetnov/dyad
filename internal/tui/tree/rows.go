@@ -28,10 +28,15 @@ func flatten(tasks []task.Task, collapsed func(task.Task) bool) []Row {
 		roots = append(roots, t)
 	}
 
-	byID := func(a, b task.Task) int { return cmp.Compare(a.ID, b.ID) }
-	slices.SortFunc(roots, byID)
+	newestFirst := func(a, b task.Task) int {
+		if byCreated := b.CreatedAt.Compare(a.CreatedAt); byCreated != 0 {
+			return byCreated
+		}
+		return cmp.Compare(a.ID, b.ID)
+	}
+	slices.SortFunc(roots, newestFirst)
 	for id := range children {
-		slices.SortFunc(children[id], byID)
+		slices.SortFunc(children[id], newestFirst)
 	}
 
 	rows := make([]Row, 0, len(tasks))
