@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-10-31T14:05:05Z",
+  "generatedAt": "2026-11-14T05:07:09.292532Z",
   "title": "Design System: Dyad",
   "extensions": {
     "colorMeta": {
@@ -9,10 +9,14 @@
         "displayName": "Docket Amber",
         "canonical": "#ffaf00",
         "tonalRamp": [
-          "#875f00",
-          "#af5f00",
+          "color-mix(in oklch, #ffaf00 25%, black)",
+          "color-mix(in oklch, #ffaf00 50%, black)",
+          "color-mix(in oklch, #ffaf00 75%, black)",
           "#ffaf00",
-          "#ffd75f"
+          "color-mix(in oklch, #ffaf00 80%, white)",
+          "color-mix(in oklch, #ffaf00 60%, white)",
+          "color-mix(in oklch, #ffaf00 40%, white)",
+          "color-mix(in oklch, #ffaf00 20%, white)"
         ]
       },
       "motion-teal": {
@@ -20,10 +24,14 @@
         "displayName": "Motion Teal",
         "canonical": "#00d7af",
         "tonalRamp": [
-          "#005f5f",
-          "#008787",
+          "color-mix(in oklch, #00d7af 25%, black)",
+          "color-mix(in oklch, #00d7af 50%, black)",
+          "color-mix(in oklch, #00d7af 75%, black)",
           "#00d7af",
-          "#5fffd7"
+          "color-mix(in oklch, #00d7af 80%, white)",
+          "color-mix(in oklch, #00d7af 60%, white)",
+          "color-mix(in oklch, #00d7af 40%, white)",
+          "color-mix(in oklch, #00d7af 20%, white)"
         ]
       },
       "held-coral": {
@@ -31,10 +39,14 @@
         "displayName": "Held Coral",
         "canonical": "#ff5f5f",
         "tonalRamp": [
-          "#870000",
-          "#af0000",
+          "color-mix(in oklch, #ff5f5f 25%, black)",
+          "color-mix(in oklch, #ff5f5f 50%, black)",
+          "color-mix(in oklch, #ff5f5f 75%, black)",
           "#ff5f5f",
-          "#ff8787"
+          "color-mix(in oklch, #ff5f5f 80%, white)",
+          "color-mix(in oklch, #ff5f5f 60%, white)",
+          "color-mix(in oklch, #ff5f5f 40%, white)",
+          "color-mix(in oklch, #ff5f5f 20%, white)"
         ]
       },
       "header-slate": {
@@ -42,10 +54,14 @@
         "displayName": "Header Slate",
         "canonical": "#262626",
         "tonalRamp": [
-          "#1c1c1c",
+          "color-mix(in oklch, #262626 25%, black)",
+          "color-mix(in oklch, #262626 50%, black)",
+          "color-mix(in oklch, #262626 75%, black)",
           "#262626",
-          "#303030",
-          "#dadada"
+          "color-mix(in oklch, #262626 80%, white)",
+          "color-mix(in oklch, #262626 60%, white)",
+          "color-mix(in oklch, #262626 40%, white)",
+          "color-mix(in oklch, #262626 20%, white)"
         ]
       },
       "inset-grey": {
@@ -53,10 +69,14 @@
         "displayName": "Inset Grey",
         "canonical": "#303030",
         "tonalRamp": [
-          "#262626",
+          "color-mix(in oklch, #303030 25%, black)",
+          "color-mix(in oklch, #303030 50%, black)",
+          "color-mix(in oklch, #303030 75%, black)",
           "#303030",
-          "#3a3a3a",
-          "#e4e4e4"
+          "color-mix(in oklch, #303030 80%, white)",
+          "color-mix(in oklch, #303030 60%, white)",
+          "color-mix(in oklch, #303030 40%, white)",
+          "color-mix(in oklch, #303030 20%, white)"
         ]
       },
       "selection-grey": {
@@ -64,10 +84,14 @@
         "displayName": "Selection Grey",
         "canonical": "#3a3a3a",
         "tonalRamp": [
-          "#303030",
+          "color-mix(in oklch, #3a3a3a 25%, black)",
+          "color-mix(in oklch, #3a3a3a 50%, black)",
+          "color-mix(in oklch, #3a3a3a 75%, black)",
           "#3a3a3a",
-          "#444444",
-          "#d0d0d0"
+          "color-mix(in oklch, #3a3a3a 80%, white)",
+          "color-mix(in oklch, #3a3a3a 60%, white)",
+          "color-mix(in oklch, #3a3a3a 40%, white)",
+          "color-mix(in oklch, #3a3a3a 20%, white)"
         ]
       },
       "border-grey": {
@@ -75,10 +99,14 @@
         "displayName": "Border Grey",
         "canonical": "#444444",
         "tonalRamp": [
-          "#3a3a3a",
+          "color-mix(in oklch, #444444 25%, black)",
+          "color-mix(in oklch, #444444 50%, black)",
+          "color-mix(in oklch, #444444 75%, black)",
           "#444444",
-          "#585858",
-          "#bcbcbc"
+          "color-mix(in oklch, #444444 80%, white)",
+          "color-mix(in oklch, #444444 60%, white)",
+          "color-mix(in oklch, #444444 40%, white)",
+          "color-mix(in oklch, #444444 20%, white)"
         ]
       },
       "muted-grey": {
@@ -86,10 +114,29 @@
         "displayName": "Muted Grey",
         "canonical": "#8a8a8a",
         "tonalRamp": [
-          "#585858",
+          "color-mix(in oklch, #8a8a8a 25%, black)",
+          "color-mix(in oklch, #8a8a8a 50%, black)",
+          "color-mix(in oklch, #8a8a8a 75%, black)",
           "#8a8a8a",
+          "color-mix(in oklch, #8a8a8a 80%, white)",
+          "color-mix(in oklch, #8a8a8a 60%, white)",
+          "color-mix(in oklch, #8a8a8a 40%, white)",
+          "color-mix(in oklch, #8a8a8a 20%, white)"
+        ]
+      },
+      "tile-muted": {
+        "role": "neutral",
+        "displayName": "Tile Muted",
+        "canonical": "#bcbcbc",
+        "tonalRamp": [
+          "color-mix(in oklch, #bcbcbc 25%, black)",
+          "color-mix(in oklch, #bcbcbc 50%, black)",
+          "color-mix(in oklch, #bcbcbc 75%, black)",
           "#bcbcbc",
-          "#e4e4e4"
+          "color-mix(in oklch, #bcbcbc 80%, white)",
+          "color-mix(in oklch, #bcbcbc 60%, white)",
+          "color-mix(in oklch, #bcbcbc 40%, white)",
+          "color-mix(in oklch, #bcbcbc 20%, white)"
         ]
       },
       "chip-ink": {
@@ -97,11 +144,195 @@
         "displayName": "Chip Ink",
         "canonical": "#262626",
         "tonalRamp": [
-          "#000000",
+          "color-mix(in oklch, #262626 25%, black)",
+          "color-mix(in oklch, #262626 50%, black)",
+          "color-mix(in oklch, #262626 75%, black)",
           "#262626",
-          "#eeeeee",
-          "#ffffff"
+          "color-mix(in oklch, #262626 80%, white)",
+          "color-mix(in oklch, #262626 60%, white)",
+          "color-mix(in oklch, #262626 40%, white)",
+          "color-mix(in oklch, #262626 20%, white)"
         ]
+      },
+      "light-amber": {
+        "role": "primary",
+        "displayName": "Light Amber",
+        "canonical": "#af5f00",
+        "tonalRamp": [
+          "color-mix(in oklch, #af5f00 25%, black)",
+          "color-mix(in oklch, #af5f00 50%, black)",
+          "color-mix(in oklch, #af5f00 75%, black)",
+          "#af5f00",
+          "color-mix(in oklch, #af5f00 80%, white)",
+          "color-mix(in oklch, #af5f00 60%, white)",
+          "color-mix(in oklch, #af5f00 40%, white)",
+          "color-mix(in oklch, #af5f00 20%, white)"
+        ]
+      },
+      "light-teal": {
+        "role": "primary",
+        "displayName": "Light Teal",
+        "canonical": "#008787",
+        "tonalRamp": [
+          "color-mix(in oklch, #008787 25%, black)",
+          "color-mix(in oklch, #008787 50%, black)",
+          "color-mix(in oklch, #008787 75%, black)",
+          "#008787",
+          "color-mix(in oklch, #008787 80%, white)",
+          "color-mix(in oklch, #008787 60%, white)",
+          "color-mix(in oklch, #008787 40%, white)",
+          "color-mix(in oklch, #008787 20%, white)"
+        ]
+      },
+      "light-coral": {
+        "role": "primary",
+        "displayName": "Light Coral",
+        "canonical": "#af0000",
+        "tonalRamp": [
+          "color-mix(in oklch, #af0000 25%, black)",
+          "color-mix(in oklch, #af0000 50%, black)",
+          "color-mix(in oklch, #af0000 75%, black)",
+          "#af0000",
+          "color-mix(in oklch, #af0000 80%, white)",
+          "color-mix(in oklch, #af0000 60%, white)",
+          "color-mix(in oklch, #af0000 40%, white)",
+          "color-mix(in oklch, #af0000 20%, white)"
+        ]
+      },
+      "light-header-slate": {
+        "role": "neutral",
+        "displayName": "Light Header Slate",
+        "canonical": "#dadada",
+        "tonalRamp": [
+          "color-mix(in oklch, #dadada 25%, black)",
+          "color-mix(in oklch, #dadada 50%, black)",
+          "color-mix(in oklch, #dadada 75%, black)",
+          "#dadada",
+          "color-mix(in oklch, #dadada 80%, white)",
+          "color-mix(in oklch, #dadada 60%, white)",
+          "color-mix(in oklch, #dadada 40%, white)",
+          "color-mix(in oklch, #dadada 20%, white)"
+        ]
+      },
+      "light-inset-grey": {
+        "role": "neutral",
+        "displayName": "Light Inset Grey",
+        "canonical": "#e4e4e4",
+        "tonalRamp": [
+          "color-mix(in oklch, #e4e4e4 25%, black)",
+          "color-mix(in oklch, #e4e4e4 50%, black)",
+          "color-mix(in oklch, #e4e4e4 75%, black)",
+          "#e4e4e4",
+          "color-mix(in oklch, #e4e4e4 80%, white)",
+          "color-mix(in oklch, #e4e4e4 60%, white)",
+          "color-mix(in oklch, #e4e4e4 40%, white)",
+          "color-mix(in oklch, #e4e4e4 20%, white)"
+        ]
+      },
+      "light-selection-grey": {
+        "role": "neutral",
+        "displayName": "Light Selection Grey",
+        "canonical": "#d0d0d0",
+        "tonalRamp": [
+          "color-mix(in oklch, #d0d0d0 25%, black)",
+          "color-mix(in oklch, #d0d0d0 50%, black)",
+          "color-mix(in oklch, #d0d0d0 75%, black)",
+          "#d0d0d0",
+          "color-mix(in oklch, #d0d0d0 80%, white)",
+          "color-mix(in oklch, #d0d0d0 60%, white)",
+          "color-mix(in oklch, #d0d0d0 40%, white)",
+          "color-mix(in oklch, #d0d0d0 20%, white)"
+        ]
+      },
+      "light-border-grey": {
+        "role": "neutral",
+        "displayName": "Light Border Grey",
+        "canonical": "#bcbcbc",
+        "tonalRamp": [
+          "color-mix(in oklch, #bcbcbc 25%, black)",
+          "color-mix(in oklch, #bcbcbc 50%, black)",
+          "color-mix(in oklch, #bcbcbc 75%, black)",
+          "#bcbcbc",
+          "color-mix(in oklch, #bcbcbc 80%, white)",
+          "color-mix(in oklch, #bcbcbc 60%, white)",
+          "color-mix(in oklch, #bcbcbc 40%, white)",
+          "color-mix(in oklch, #bcbcbc 20%, white)"
+        ]
+      },
+      "light-muted-grey": {
+        "role": "neutral",
+        "displayName": "Light Muted Grey",
+        "canonical": "#585858",
+        "tonalRamp": [
+          "color-mix(in oklch, #585858 25%, black)",
+          "color-mix(in oklch, #585858 50%, black)",
+          "color-mix(in oklch, #585858 75%, black)",
+          "#585858",
+          "color-mix(in oklch, #585858 80%, white)",
+          "color-mix(in oklch, #585858 60%, white)",
+          "color-mix(in oklch, #585858 40%, white)",
+          "color-mix(in oklch, #585858 20%, white)"
+        ]
+      },
+      "light-tile-muted": {
+        "role": "neutral",
+        "displayName": "Light Tile Muted",
+        "canonical": "#585858",
+        "tonalRamp": [
+          "color-mix(in oklch, #585858 25%, black)",
+          "color-mix(in oklch, #585858 50%, black)",
+          "color-mix(in oklch, #585858 75%, black)",
+          "#585858",
+          "color-mix(in oklch, #585858 80%, white)",
+          "color-mix(in oklch, #585858 60%, white)",
+          "color-mix(in oklch, #585858 40%, white)",
+          "color-mix(in oklch, #585858 20%, white)"
+        ]
+      },
+      "light-chip-ink": {
+        "role": "neutral",
+        "displayName": "Light Chip Ink",
+        "canonical": "#eeeeee",
+        "tonalRamp": [
+          "color-mix(in oklch, #eeeeee 25%, black)",
+          "color-mix(in oklch, #eeeeee 50%, black)",
+          "color-mix(in oklch, #eeeeee 75%, black)",
+          "#eeeeee",
+          "color-mix(in oklch, #eeeeee 80%, white)",
+          "color-mix(in oklch, #eeeeee 60%, white)",
+          "color-mix(in oklch, #eeeeee 40%, white)",
+          "color-mix(in oklch, #eeeeee 20%, white)"
+        ]
+      },
+      "web-charcoal": {
+        "role": "neutral",
+        "displayName": "Web Charcoal",
+        "canonical": "#20211f"
+      },
+      "web-ink": {
+        "role": "neutral",
+        "displayName": "Web Ink",
+        "canonical": "#f4f0e8"
+      },
+      "web-muted": {
+        "role": "neutral",
+        "displayName": "Web Muted",
+        "canonical": "#c3c1b9"
+      },
+      "web-quiet": {
+        "role": "neutral",
+        "displayName": "Web Quiet",
+        "canonical": "#aaa89e"
+      },
+      "web-line": {
+        "role": "neutral",
+        "displayName": "Web Line",
+        "canonical": "#62635a"
+      },
+      "web-paper": {
+        "role": "neutral",
+        "displayName": "Web Paper",
+        "canonical": "#e8e4d9"
       }
     },
     "typographyMeta": {
@@ -120,6 +351,14 @@
       "label": {
         "displayName": "Label",
         "purpose": "Uppercase masthead labels and section names in muted grey."
+      },
+      "web-display": {
+        "displayName": "Web Display",
+        "purpose": "Fira Sans headings and body on the browser landing page."
+      },
+      "web-record": {
+        "displayName": "Web Record",
+        "purpose": "Monospaced navigation, record metadata, stamps, and terminal examples."
       }
     },
     "shadows": [],
@@ -142,6 +381,14 @@
       {
         "name": "floor",
         "value": "60x12"
+      },
+      {
+        "name": "web-stack",
+        "value": "850px"
+      },
+      {
+        "name": "web-compact",
+        "value": "520px"
       }
     ]
   },
@@ -149,106 +396,142 @@
     {
       "name": "Header bar",
       "kind": "nav",
-      "refersTo": "header-slate",
-      "description": "The one painted band: wordmark and project on the left, freshness and count stamps on the right; segments drop from the end until they fit.",
-      "html": "<div class=\"ds-header\"><span class=\"who\">Dyad</span><span class=\"project\">maneku</span><span class=\"state\"><span class=\"muted\">updated 2m ago</span><span class=\"ds-chip motion\">1 in flight</span><span class=\"ds-chip held\">2 held</span><span class=\"ds-chip muted\">5 records</span></span></div>",
-      "css": ".ds-header { display:flex; justify-content:space-between; background:ansi235; color:ansi250; padding:0 1ch; } .ds-header .who { color:ansi214; font-weight:700; } .ds-header .project { color:ansi255; margin-left:2ch; } .ds-header .state { display:flex; gap:2ch; } .ds-header .muted { color:ansi245; }"
+      "refersTo": "header-bar",
+      "description": "The single painted band with project and ledger status.",
+      "html": "<div class=\"ds-header\"><strong>Dyad</strong> &nbsp; project <span>updated 2m ago &nbsp; 1 in flight</span></div>",
+      "css": ".ds-header{background:#262626;color:#fafafa;padding:0 1ch;font-family:monospace}.ds-header strong{color:#ffaf00}.ds-header span{float:right;color:#8a8a8a}"
     },
     {
       "name": "Card frame",
-      "kind": "container",
-      "refersTo": "border-grey",
-      "description": "One cell of border and one of padding; the card's name sits in the top edge. Rounded when idle, double-ruled with an amber name when the card owns the keyboard.",
-      "html": "<div class=\"ds-card\"><div class=\"name\">TASKS</div><div class=\"ds-card focused\"><div class=\"name\">TSK-2  OAuth middleware</div><div class=\"body\">\u2026</div></div></div>",
-      "css": ".ds-card { border:1px solid ansi238; border-radius:1ch; padding:0 1ch; color:inherit; } .ds-card.focused { border:3px double ansi214; } .ds-card .name { margin:-1ch 0 0 1ch; padding:0 1ch; color:ansi245; font-weight:700; background:inherit; } .ds-card.focused .name { color:ansi214; }"
+      "kind": "card",
+      "refersTo": "card-frame",
+      "description": "A named frame; a double rule and amber title indicate keyboard focus.",
+      "html": "<fieldset class=\"ds-card\"><legend>TASKS</legend>Ledger records</fieldset>",
+      "css": ".ds-card{border:3px double #ffaf00;padding:0 1ch;color:inherit;font-family:monospace}.ds-card legend{color:#ffaf00;font-weight:bold;padding:0 1ch}"
     },
     {
-      "name": "Task row",
-      "kind": "list-item",
-      "refersTo": "selection-grey",
-      "description": "Indent, state mark, ID, title, then the meter or a right-aligned state word. The selected row is a filled bar starting at the tab in the left padding; unfocused cards underline it instead.",
-      "html": "<div class=\"ds-row\"><span class=\"tab\">\u258c</span><span class=\"mark\">\u00b7</span><span class=\"id\">TSK-2</span><span class=\"title\">OAuth middleware</span><span class=\"ds-meter\"><span class=\"bar\"></span></span></div><div class=\"ds-row unfocused\"><span class=\"tab\"> </span><span class=\"mark\">!</span><span class=\"id\">TSK-4</span><span class=\"title\">FTS search</span></div>",
-      "css": ".ds-row { display:flex; white-space:pre; background:ansi237; font-weight:700; } .ds-row .tab { color:ansi214; } .ds-row .mark { width:1ch; color:ansi43; } .ds-row .id { color:ansi245; padding-right:2ch; } .ds-row.unfocused { background:none; font-weight:400; text-decoration:underline; }"
+      "name": "Status stamp",
+      "kind": "chip",
+      "refersTo": "status-chip",
+      "description": "A filled word stamp communicates state without relying on color alone.",
+      "html": "<span class=\"ds-stamp\">IN PROGRESS</span>",
+      "css": ".ds-stamp{background:#00d7af;color:#262626;padding:0 1ch;font:bold 1em monospace}"
     },
     {
-      "name": "Idle meter",
+      "name": "Focused field",
+      "kind": "input",
+      "refersTo": "field-box",
+      "description": "A named double frame with an inset value well.",
+      "html": "<fieldset class=\"ds-field\"><legend>TITLE</legend><input aria-label=\"Title\" value=\"Draft task\"></fieldset>",
+      "css": ".ds-field{border:3px double #ffaf00;padding:0 1ch;font-family:monospace}.ds-field legend{color:#ffaf00;font-weight:bold}.ds-field input{background:#303030;color:#fafafa;border:0;width:100%;font:inherit}.ds-field input:focus-visible{outline:1px solid #ffaf00}"
+    },
+    {
+      "name": "Selected task tile",
       "kind": "custom",
-      "refersTo": "inset-grey",
-      "description": "Ten cells at 100+ columns, eight at 88-99: an inset track with a bar per open claim whose length is time since that claim last moved. Its scale lives in the card's top edge as IDLE 0 \u00b7 longest.",
-      "html": "<span class=\"ds-meter\"><span class=\"bar\"></span><span class=\"bar held\"></span><span class=\"track\"></span></span>",
-      "css": ".ds-meter { display:inline-grid; grid-auto-flow:column; width:10ch; background:ansi236; } .ds-meter .bar { color:ansi43; } .ds-meter .bar.held { color:ansi203; } .ds-meter .track { background:ansi236; }"
+      "refersTo": "task-tile-selected",
+      "description": "A filled, amber-framed task tile with a status stamp and claim details.",
+      "html": "<fieldset class=\"ds-tile\"><legend>TSK-2</legend><div>▌ OAuth middleware <span>IN PROGRESS</span></div><div>agent-a · moved 6m ago</div></fieldset>",
+      "css": ".ds-tile{border:1px solid #ffaf00;background:#3a3a3a;color:#fafafa;font:1em monospace}.ds-tile legend{color:#ffaf00;font-weight:bold}.ds-tile span{background:#00d7af;color:#262626;font-weight:bold;padding:0 1ch}"
     },
     {
-      "name": "Case-file card",
-      "kind": "custom",
-      "refersTo": "muted-grey",
-      "description": "The inspector: a stamp row, the claim and window masthead with its self-reported marker, one hairline, then numbered-less sections in a fixed label column.",
-      "html": "<div class=\"ds-card\"><div class=\"stamps\"><span class=\"ds-chip motion\">IN PROGRESS</span><span class=\"ds-chip accent\">PARTIAL 60%</span></div><div class=\"row\"><span class=\"label\">CLAIM</span><span>agent-a \u00b7 omp \u00b7 deepseek-v4.1-flash</span></div><div class=\"row\"><span class=\"note\">[SELF-REPORTED]</span></div><div class=\"row\"><span class=\"label\">WINDOW</span><span>claimed 42m ago \u00b7 moved 6m ago</span></div><hr><div class=\"section\">PATH SCOPES</div><div class=\"item\">src/auth/**</div></div>",
-      "css": ".ds-card .label { display:inline-block; width:8ch; color:ansi245; text-transform:uppercase; } .ds-card .note, .ds-card .section { color:ansi245; } .ds-card .item { padding-left:2ch; } .ds-card hr { border:0; border-top:1px solid ansi238; }"
-    },
-    {
-      "name": "Task editor",
-      "kind": "custom",
-      "refersTo": "inset-grey",
-      "description": "The form inside the inspector card: eight-cell labels, the focused value in an inset well with an amber caret, errors first in coral. The tree card stays visible.",
-      "html": "<div class=\"ds-card focused\"><div class=\"name\">NEW TASK</div><div class=\"row\"><span class=\"label\">TITLE</span><span class=\"well\">Draft task<span class=\"caret\"> </span></span></div><div class=\"row\"><span class=\"label\">SCOPES</span><span>src/auth/**</span></div></div>",
-      "css": ".ds-card .label { display:inline-block; width:8ch; color:ansi245; text-transform:uppercase; } .ds-card .well { display:inline-block; width:calc(100% - 10ch); background:ansi236; } .ds-card .caret { background:ansi214; color:ansi235; }"
-    },
-    {
-      "name": "Scope sheet",
-      "kind": "custom",
-      "refersTo": "inset-grey",
-      "description": "A nested card named SCOPES under the field: an inset filter row, at most five checked option rows, a typed-scope add row, and position/total in its edge. Below sixteen content rows it flattens to an inset so every field and the status report stay visible at the 60x12 floor.",
-      "html": "<div class=\"ds-card focused ds-sheet\"><div class=\"name\">SCOPES</div><div class=\"filter\">FILTER  auth<span class=\"caret\"> </span></div><div class=\"row\">[x] src/auth/**</div><div class=\"row\">[ ] tests/auth_test.go</div><div class=\"row\">add \"auth\"</div></div>",
-      "css": ".ds-sheet { border:3px double ansi214; } .ds-sheet .filter { background:ansi236; } .ds-sheet .row.selected { background:ansi237; } .ds-sheet .caret { background:ansi214; color:ansi235; }"
-    },
-    {
-      "name": "Status picker",
-      "kind": "custom",
-      "refersTo": "selection-grey",
-      "description": "The allowed transitions for the selected task, then a summary field. The chosen transition is a filled row carrying the tab; the terminal warning stays in coral, and below ten content rows the spacer rows drop so warning and summary still fit at 60x12.",
-      "html": "<div class=\"ds-card focused\"><div class=\"name\">STATUS TSK-2</div><div class=\"row\"><span class=\"label\">CURRENT</span><span class=\"ds-chip motion\">IN PROGRESS</span></div><div class=\"section\">MOVE TO</div><div class=\"row selected\"><span class=\"tab\">\u258c</span>  awaiting_review</div><div class=\"row\">  blocked</div></div>",
-      "css": ".ds-card .row.selected { background:ansi237; font-weight:700; } .ds-card .row.selected .tab { color:ansi214; } .ds-card .label { display:inline-block; width:8ch; color:ansi245; }"
-    },
-    {
-      "name": "Record drawer",
-      "kind": "custom",
-      "refersTo": "selection-grey",
-      "description": "Decisions or questions in the inspector card: stamped record rows, one hairline, then the selected record's detail; both halves scroll independently.",
-      "html": "<div class=\"ds-card focused\"><div class=\"name\">DECISIONS</div><div class=\"row selected\"><span class=\"tab\">\u258c</span>DEC-1   <span class=\"ds-chip muted\">ACCEPTED</span>   Use WAL mode</div><div class=\"row\">DEC-2   <span class=\"ds-chip accent\">PROPOSED</span>   Adopt relative path scopes</div><hr><div class=\"title\">DEC-1  Use WAL mode</div><div class=\"row\"><span class=\"label\">STATUS</span><span>accepted</span></div></div>",
-      "css": ".ds-card .row.selected { background:ansi237; font-weight:700; } .ds-card .title { font-weight:700; } .ds-card hr { border:0; border-top:1px solid ansi238; } .ds-chip { padding:0 1ch; font-weight:700; } .ds-chip.muted { background:ansi236; color:ansi245; } .ds-chip.accent { background:ansi214; color:ansi235; }"
-    },
-    {
-      "name": "Find card",
-      "kind": "custom",
-      "refersTo": "selection-grey",
-      "description": "Ctrl+F opens FIND in the inspector: an inset query strip with > in amber, ranked results as kind chip, project, ID, and title, then a hairline and the selected result's PROJECT, MATCH, TITLE, and KIND. The edge reports the live result count, searching, or !. Enter opens a current-project task; other results stay read-only.",
-      "html": "<div class=\"ds-card focused\"><div class=\"name\">FIND</div><div class=\"filter\">&gt; oauth<span class=\"caret\"> </span></div><div class=\"row selected\"><span class=\"tab\">\u258c</span><span class=\"ds-chip muted\">TASK</span> maneku TSK-2 OAuth middleware</div><div class=\"row\"><span class=\"ds-chip muted\">FILE</span> maneku ATT-1 oauth.md</div><hr><div class=\"row\"><span class=\"label\">PROJECT</span>maneku PROJ-1</div><div class=\"row\"><span class=\"label\">MATCH</span>[OAuth] middleware rotates refresh tokens.</div></div>",
-      "css": ".ds-card .filter{background:ansi236}.ds-card .filter .caret{background:ansi214;color:ansi235}.ds-card .row.selected{background:ansi237;font-weight:700}.ds-card .row.selected .tab{color:ansi214}.ds-card .label{display:inline-block;width:8ch;color:ansi245}.ds-card hr{border:0;border-top:1px solid ansi238}"
-    },
-    {
-      "name": "Attachment drawer",
-      "kind": "custom",
-      "refersTo": "selection-grey",
-      "description": "f opens ATTACHMENTS for the selected task: muted TEXT, DATA, IMAGE, or FILE chips with the ID and filename above a hairline; the detail names TYPE, SIZE, CAPTION, URI, and PATH. The empty state names the task and prints dyad attachment add TSK-n PATH.",
-      "html": "<div class=\"ds-card focused\"><div class=\"name\">ATTACHMENTS</div><div class=\"row selected\"><span class=\"tab\">\u258c</span><span class=\"ds-chip muted\">TEXT</span> ATT-1 oauth.md</div><div class=\"row\"><span class=\"ds-chip muted\">IMAGE</span> ATT-2 dashboard.png</div><hr><div class=\"title\">ATT-1 oauth.md</div><div class=\"row\"><span class=\"label\">TYPE</span>text/markdown</div><div class=\"row\"><span class=\"label\">SIZE</span>2 KiB</div></div>",
-      "css": ".ds-card .row.selected{background:ansi237;font-weight:700}.ds-card .row.selected .tab{color:ansi214}.ds-card .label{display:inline-block;width:8ch;color:ansi245}.ds-card .title{font-weight:700}.ds-card hr{border:0;border-top:1px solid ansi238}"
-    },
-    {
-      "name": "Search line",
+      "name": "Ledger tabs",
       "kind": "nav",
-      "refersTo": "inset-grey",
-      "description": "The tree card's first content row on the inset ground: / in amber, the query, and an amber caret; it filters the current project and keeps matching IDs and titles with their ancestors. Ctrl+F is the separate cross-project FIND card.",
-      "html": "<div class=\"ds-search\"><span class=\"slash\">/</span>route<span class=\"caret\"> </span></div>",
-      "css": ".ds-search { background:ansi236; display:block; } .ds-search .slash { color:ansi214; font-weight:700; } .ds-search .caret { background:ansi214; color:ansi235; }"
+      "refersTo": "selected-row",
+      "description": "At constrained sizes the ledger queues share a tab strip.",
+      "html": "<div class=\"ds-tabs\"><span>tasks 4</span> &nbsp; questions 2 &nbsp; releases 3 &nbsp; files 2</div>",
+      "css": ".ds-tabs{font:1em monospace;color:#8a8a8a}.ds-tabs span{color:#ffaf00;font-weight:bold;text-decoration:underline}"
     },
     {
-      "name": "Footer",
-      "kind": "nav",
-      "refersTo": "muted-grey",
-      "description": "Plain ground, no band: keycaps in amber bold, descriptions muted, joined by two spaces, dropped from the end to fit, and clickable at the same cells.",
-      "html": "<div class=\"ds-footer\"><span class=\"key\">q</span><span class=\"desc\">quit</span><span class=\"key\">tab</span><span class=\"desc\">pane</span><span class=\"key\">a</span><span class=\"desc\">new</span></div>",
-      "css": ".ds-footer { display:flex; gap:2ch; padding-left:1ch; } .ds-footer .key { color:ansi214; font-weight:700; } .ds-footer .desc { color:ansi245; margin-left:1ch; }"
+      "name": "Search strip",
+      "kind": "input",
+      "refersTo": "field-well",
+      "description": "An inset query row for the current project.",
+      "html": "<label class=\"ds-search\"><span>/</span> <input aria-label=\"Search\" value=\"route\"></label>",
+      "css": ".ds-search{display:block;background:#303030;color:#fafafa;font:1em monospace}.ds-search span{color:#ffaf00;font-weight:bold}.ds-search input{background:transparent;color:inherit;border:0;font:inherit}.ds-search input:focus-visible{outline:1px solid #ffaf00}"
     }
-  ]
+  ],
+  "narrative": {
+    "northStar": "The Docket Desk",
+    "overview": "Dyad's terminal shell is a clerk's desk of case files. Every panel is a card with its name set into the top edge; the file in hand is double-ruled and the rest are single-ruled. State is a stamp — a filled chip that always reads as words — never a mood. One meter measures how long each open claim has gone quiet. The ground stays the terminal's own: the desk is built from cards, insets, chips, and the meter, not from a painted canvas.\n\nThe shell is routed. **Glance** is the home cover sheet: a project card with its Markdown description and state band, one activity tally, and the ranked ledger queues. **The Docket** is the work desk: the task tree and case file, with creating and editing in a centred modal of framed fields, transitions and claims acting in place, and decisions, questions, and attachments opening as drawers. **Releases** is the project register: a milestone list and its case file with the guarded cut. `1`, `2`, and `3` switch pages, and `Esc` returns to the page a register was opened from.\n\nEvery write is explicit. The task modal and the project profile share the same interrupted surface: the deck steps back, the card scrolls under keyboard focus, and it closes on save or cancel. The description preview renders Markdown in place. The project file picker offers path completions in a sheet under the field. `/` filters the current tree; `Ctrl+F` opens a cross-project FIND card in the inspector.",
+    "keyCharacteristics": [
+      "Cards, not panes: a 1-cell frame, a 1-cell padding column, and a name in the top edge. The task list repeats that grammar at row scale.",
+      "Every task is an outlined tile: its ID sits in the top edge, the title and state stamp share a row, the claimant and idle meter share the next, and a folio row carries the record's real fields — partial delivery, acceptance progress, release, scopes — with last movement right-aligned. Separators absorb the rows the card has left when the list runs past the window, so the last tile meets the bottom edge. At the 60x12 floor the folio row yields so two tiles still fit.",
+      "Focus is a shape: the current card is double-ruled and its name is amber; inside the task modal the focused field box does the same, and the others stay rounded and muted. The selected tile is filled and amber-framed while the tree owns the keyboard.",
+      "One painted band: the header bar is the only full-width ground. Card bodies and unselected tiles stay transparent; only the selected tile is filled.",
+      "State is a stamp: status, decision state, priority, and counts are filled chips with words in them.",
+      "One meter, real time: only open claims draw a bar, the bar is time since that claim last moved, and its exact delay sits beside it on the claim row.",
+      "Two search scales: `/` filters the current tree; `Ctrl+F` finds tasks, decisions, questions, and files across every registered project. Both use an inset query row, a filled selection, and the same tab.",
+      "Filters are a card, not a query language: `space v f` opens `FILTER` over the tree with one row per facet — `STATUS`, `OWNER`, `RELEASE`, `CRITERIA` — each leading to a checkbox sheet. Active filters leave one plain state row above the tiles; `esc` clears them.",
+      "Density is ruled and exact: fixed label column, tabular IDs and durations, one blank row between sections and tiles.",
+      "Pages are routed, not layered: Glance is the cover sheet, the Docket is the work desk, Releases is the register. The focused queue is the only cursor on Glance; the focused card is the only cursor on Releases.",
+      "One tally, real time: fourteen local days of records created, one series from `CreatedAt`, a block ramp, no gridlines. It shows shape, never a score.",
+      "The queues collapse, they do not scroll sideways: at constrained sizes the four cards become one LEDGER card with a tab strip, and at the floor only the strip and its rows remain.",
+      "The browser landing page extends the Docket Desk with charcoal and paper grounds, sans-serif headings, ruled case files, and monospaced records; examples are labeled."
+    ],
+    "rules": [
+      {
+        "name": "The Signal-Only Rule",
+        "body": "Every saturated cell encodes a named state or the focused file. If a cell is amber, teal, or coral, a reader can name what it means.",
+        "section": "colors"
+      },
+      {
+        "name": "The One Band Rule",
+        "body": "The header bar is the only full-width painted field. Card bodies and unselected tiles are transparent; insets, chips, the selected tile, field wells, and meter tracks paint only their own cells.",
+        "section": "colors"
+      },
+      {
+        "name": "The Words-Before-Colour Rule",
+        "body": "Every stamp and state also reads as text. `NO_COLOR` keeps every distinction through glyphs, spacing, weight, reverse video, underline, and the double frame.",
+        "section": "colors"
+      },
+      {
+        "name": "The Four Steps Rule",
+        "body": "A screen uses card title, record title, body, and label and nothing between. Emphasis comes from weight, case, and colour, never from size tricks.",
+        "section": "typography"
+      },
+      {
+        "name": "The Tabular Rule",
+        "body": "IDs, counts, and durations are padded to fixed widths so columns compare down the screen.",
+        "section": "typography"
+      }
+    ],
+    "dos": [
+      "Do give every panel a frame and a name in its top edge; the edge is the heading, not a separate row. Task tiles follow the same rule at row scale.",
+      "Do keep the cover and tally in one content-sized header card, and let the queues take the reclaimed rows.",
+      "Do keep the tally to one series from real `CreatedAt` values, label the metric in words, and let the bars carry comparison by height.",
+      "Do collapse the four queues into the `LEDGER` tab strip at constrained sizes; never scroll a card sideways or hide a queue behind a menu.",
+      "Do keep the release register as the only release surface; the task page keeps the `REL-n` reference without a drawer.",
+      "Do keep the project profile and file picker in the same centred modal grammar as the task form, with one field box per value and the sheet nested under its field.",
+      "Do make focus structural: double frame and amber name for the card in hand. Exactly one thing owns the keyboard: while the task modal is open, no deck card behind it keeps the focused frame.",
+      "Do render every state as words first, then as a filled stamp; colour is reinforcement.",
+      "Do keep the header bar the one painted band, and keep every card body and unselected tile transparent; only the selected tile is filled.",
+      "Do use the inset ground for wells and chips; border grey for the meter track; and the selection fill for the selected tile.",
+      "Do derive durations from the injected clock and claim timestamps, so goldens and screenshots stay truthful.",
+      "Do keep the meter to open claims; done records never draw a bar.",
+      "Do fill the folio row only with fields the record actually carries, and right-align `MOVED` so recency survives truncation; drop the row at the floor instead of losing a tile.",
+      "Do keep every tile separator at one height, and let the next record peek below the stack when its top edge and title fit, so the rhythm never alternates and the card's bottom edge is met.",
+      "Do make filters legible as data: one facet per row, chosen values in words, live counts in the sheet, and a state row that names what is active.",
+      "Do keep the desk visible while a drawer browses; the task modal floats over it, fades the deck behind, and opens and closes as one deliberate act.",
+      "Do cap option lists at five rows, show the position when they scroll, and keep them searchable; scope options are unique path scopes, while parent options are task rows that exclude the edited task and its descendants.",
+      "Do keep every write explicit: a form with `Enter` (or `Ctrl+S` from a textarea) to save, `Esc` to cancel, and the error left in place.",
+      "Do keep deletion behind its own card and a second `Enter`; show the child blocker before the user commits, and never delete from a bare key.",
+      "Do keep release cuts explicit: `Enter` cuts a clean planned release, a blocked one arms a forced cut on the first `Enter` and records it on the second, and moving the selection disarms it.",
+      "Do keep the FIND card read-only except for opening a current-project task; name the owning project when a result belongs elsewhere.",
+      "Do teach the recovery in an empty state: name the task and print the exact attachment command.",
+      "Do let the attachment reader own the inspector card: name the file in the edge, keep the ToC rail only when it earns 60 content cells, preview raster images only where the terminal carries Kitty graphics, and send everything else to the system file manager instead of faking a preview.",
+      "Do keep browser examples labeled, expose tab selection and keyboard navigation, and retain readable panels without JavaScript."
+    ],
+    "donts": [
+      "Don't paint the terminal background or assume a dark one; the bar and the insets are the only grounds.",
+      "Don't add series colours, gridlines, tooltips, or a second chart; the tally is context, not a dashboard score.",
+      "Don't show more than one selection on Glance or Releases; only the focused queue or card carries a filled row.",
+      "Don't put a heading row inside the cover or a tab strip inside a card that already has a name in its edge.",
+      "Don't add a second frame weight, an icon set, or a decorative glyph family; rounded, double, `▌`, `━`, `·`, `?`, `!`, `▸`, `▾`, `▴` are the whole vocabulary.",
+      "Don't put a heading row inside a card that already has a name in its edge.",
+      "Don't encode state in colour alone; `NO_COLOR` must keep every distinction through text, weight, reverse video, underline, and the double frame.",
+      "Don't number sections or add eyebrows; uppercase labels carry the structure.",
+      "Don't draw an image on a terminal that cannot carry it, or imitate one with ASCII or block glyphs; fall back to the system file manager.",
+      "Don't switch projects implicitly from a find result or treat a cross-project record as editable here."
+    ]
+  }
 }

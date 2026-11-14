@@ -22,7 +22,19 @@ colors:
   light-muted-grey: "#585858"
   light-tile-muted: "#585858"
   light-chip-ink: "#eeeeee"
+  web-charcoal: "#20211f"
+  web-ink: "#f4f0e8"
+  web-muted: "#c3c1b9"
+  web-quiet: "#aaa89e"
+  web-line: "#62635a"
+  web-paper: "#e8e4d9"
 typography:
+  web-display:
+    fontFamily: "Fira Sans, sans-serif"
+    fontWeight: 700
+  web-record:
+    fontFamily: "monospace"
+    fontWeight: 400
   card-title:
     fontFamily: "terminal monospace"
     fontSize: "1em"
@@ -113,6 +125,8 @@ Every write is explicit. The task modal and the project profile share the same i
 - One tally, real time: fourteen local days of records created, one series from `CreatedAt`, a block ramp, no gridlines. It shows shape, never a score.
 - The queues collapse, they do not scroll sideways: at constrained sizes the four cards become one LEDGER card with a tab strip, and at the floor only the strip and its rows remain.
 
+The documentation landing page extends the Docket Desk into the browser. A charcoal ground, ruled case file, amber focus, and worded status stamps keep the ledger recognizable; sans-serif headings and generous spacing give the explanatory page its own reading rhythm. Illustrative records are labeled as examples, not presented as a live dashboard.
+
 ## Colors
 
 The palette carries three signals on the terminal's own ground, plus the greys the cards are built from.
@@ -131,6 +145,10 @@ The palette carries three signals on the terminal's own ground, plus the greys t
 - **Tile Muted** (#bcbcbc, ANSI 250): claimant identity, `[SELF-REPORTED]`, and meter delays on a task tile; one tone that survives both the terminal ground and the selected tile's fill. Light stays at ANSI 240.
 - **Chip Ink** (#262626 on vivid dark; #eeeeee on vivid light): the text inside a saturated stamp.
 - Content ink is the terminal's default foreground; the app never overrides it, and never paints a page background.
+
+### Web surface
+
+The landing page uses Web Charcoal (#20211f) and Web Ink (#f4f0e8), with Web Muted (#c3c1b9), Web Quiet (#aaa89e), and Web Line (#62635a) for secondary content and rules. Docket Amber and Motion Teal carry focus and in-progress status. A Web Paper (#e8e4d9) section provides contrast. These painted grounds are browser-specific; the terminal still uses its own background.
 
 ### Named Rules
 **The Signal-Only Rule.** Every saturated cell encodes a named state or the focused file. If a cell is amber, teal, or coral, a reader can name what it means.
@@ -158,6 +176,8 @@ The palette carries three signals on the terminal's own ground, plus the greys t
 
 **The Tabular Rule.** IDs, counts, and durations are padded to fixed widths so columns compare down the screen.
 
+On the web landing page, Fira Sans carries headings and body copy; monospace carries navigation, record metadata, status stamps, and terminal examples.
+
 ## Layout
 
 A fixed frame: one header bar, the card deck, one footer hint line. The deck is `height-2` rows tall; each card's content is `height-4` rows.
@@ -183,6 +203,8 @@ A fixed frame: one header bar, the card deck, one footer hint line. The deck is 
 - **FIND card:** the inspector's query strip, a ranked result list, one hairline, and the selected result's match detail. The list takes half the remaining content rows; the detail takes the rest and scrolls independently. The card edge reports the live result count, `searching`, or `!`.
 - **Search strip:** the tree card's first content row, on the inset ground: `/` in amber, the query, and the caret. It filters the current project; `Ctrl+F` is the cross-project FIND card.
 - **Rhythm:** no rules at frame edges; the card edge is the only full-width geometry. Hairlines appear once inside the case file and once inside a drawer.
+
+The web landing page uses a centered container up to 1320px wide, with a two-column hero and paired sections. At 850px the major columns stack; at 520px margins and type scale tighten. The case-file example follows the headline on narrow screens.
 
 ## Elevation & Depth
 
@@ -303,6 +325,10 @@ Plain ground, no band. The footer is short help, or the pending key index while 
 
 ### Too-small frame
 Below 60x12 the deck is replaced by three centred lines: `terminal too small: need 60x12`, the current size, and `resize the window, or press q to quit`. No card fragments survive.
+
+### Web case file and demonstration
+
+The browser case file uses a double amber rule, edge labels, a filled selected record, and status stamps that name their state. The perspective demonstration uses labeled tabs with visible selection and keyboard navigation; without JavaScript both illustrative panels remain readable. Terminal examples use a dark inset and monospaced text. Links and buttons expose an amber focus outline, and reduced-motion preference disables smooth scrolling.
 
 ## Do's and Don'ts
 

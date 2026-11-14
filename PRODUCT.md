@@ -12,6 +12,8 @@ Primary: a solo developer running several AI coding agents in parallel terminals
 
 Secondary: the coding agents themselves (`Claude Code`, `Cursor`, `omp`, custom MCP clients). Agents never see the TUI; they read and write the same ledger through MCP.
 
+Documentation site: developers learning to install, configure, and use Dyad, including with coding agents. The site gives them a browser-accessible place to find guidance alongside the CLI help and dashboard reference.
+
 ## Product Purpose
 
 Dyad is a local-first ledger shared by a human and AI coding agents: hierarchical tasks, architectural decision records, and open questions, stored once in XDG paths. It exists because agent work drifts when context lives in chat logs; a durable ledger plus prompt-ready bundles keeps decisions and constraints attached to the work.
@@ -42,7 +44,7 @@ One local ledger addressed two ways: a structured MCP/CLI tool surface for agent
 - Entry point decided: bare `dyad` opens the TUI; `dyad --help`, `dyad -h`, and `dyad help` print the command list without launching it, and every CLI subcommand keeps working. A non-terminal stdout exits with the dashboard's terminal error (DEC-18).
 - Design scope decided: the docket-desk world — case-file cards, stamp chips, one idle meter, one painted header bar, and one data-only tally ramp — covers the routed shell: the Glance cover and LEDGER tabs, the release register, the centred task and profile modals, the path sheet, and the editing grammar (boxed fields, parent and scope sheets, status picker, record drawers, search strip) that future screens inherit.
 - Deferred deliberately: project descriptions are not indexed in cross-project FTS (DEC-28); task attachment upload remains on CLI/MCP while project-owned files can be added from Glance (DEC-29); project files are read-only after upload, with delete, rename, and caption edits left out (DEC-30), while project-owned files now share the attachment drawer's text, Markdown, and image reader plus system open (DEC-67). The remaining open decision is decision lifecycle changes in the shell; cross-project FTS has an in-shell FIND card, tasks keep their attachment drawer, and releases now have a guarded page.
-- Platform decided: terminal only. No web or mobile surface is planned.
+- The Dyad application runs in the terminal. The documentation site in `docs/` is a separate web surface that shares this product context; its Astro scaffold is not yet substantive documentation.
 
 ## Brand Commitments
 

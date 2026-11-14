@@ -1,0 +1,477 @@
+---
+const repo = "https://github.com/albetnov/dyad";
+const sections = [
+  ["first-setup", "First setup"],
+  ["skills", "Skills"],
+  ["concepts", "Concepts"],
+  ["cli", "CLI reference"],
+  ["tui", "Terminal dashboard"],
+];
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Set up Dyad and learn its ledger, CLI, and terminal dashboard."
+    />
+    <link rel="icon" href="/favicon.svg" />
+    <title>Dyad documentation</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --ground: #20211f;
+        --ink: #f4f0e8;
+        --muted: #c3c1b9;
+        --quiet: #aaa89e;
+        --line: #62635a;
+        --amber: #ffaf00;
+        --teal: #00d7af;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        scroll-behavior: smooth;
+      }
+      body {
+        margin: 0;
+        background: var(--ground);
+        color: var(--ink);
+        font:
+          16px/1.65 "Fira Sans",
+          system-ui,
+          sans-serif;
+      }
+      a {
+        color: var(--amber);
+        text-underline-offset: 0.2em;
+      }
+      a:focus-visible {
+        outline: 2px solid var(--amber);
+        outline-offset: 4px;
+      }
+      .wrap {
+        width: min(1120px, calc(100% - 40px));
+        margin-inline: auto;
+      }
+      header {
+        height: 76px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        border-bottom: 1px solid var(--line);
+      }
+      .brand {
+        color: var(--ink);
+        font-weight: 700;
+        text-decoration: none;
+      }
+      .brand b {
+        color: var(--amber);
+      }
+      nav {
+        display: flex;
+        gap: 24px;
+        font-size: 14px;
+      }
+      nav a {
+        color: var(--muted);
+      }
+      main {
+        padding: 72px 0 100px;
+      }
+      .intro {
+        max-width: 760px;
+        margin-bottom: 52px;
+      }
+      h1,
+      h2,
+      h3 {
+        line-height: 1.2;
+      }
+      h1 {
+        font-size: clamp(2.5rem, 6vw, 4.5rem);
+        letter-spacing: -0.035em;
+        margin: 0 0 18px;
+      }
+      h2 {
+        font-size: 1.8rem;
+        margin: 0 0 18px;
+      }
+      h3 {
+        font-size: 1.2rem;
+        margin: 30px 0 10px;
+      }
+      p {
+        max-width: 72ch;
+        color: var(--muted);
+        margin: 0 0 16px;
+      }
+      .layout {
+        display: grid;
+        grid-template-columns: 210px minmax(0, 760px);
+        gap: 72px;
+        align-items: start;
+      }
+      aside {
+        position: sticky;
+        top: 24px;
+        border-top: 1px solid var(--line);
+        padding-top: 12px;
+      }
+      aside a {
+        display: block;
+        padding: 7px 0;
+        color: var(--muted);
+        text-decoration: none;
+      }
+      aside a:hover {
+        color: var(--amber);
+      }
+      article section {
+        border-top: 1px solid var(--line);
+        padding: 32px 0 44px;
+        scroll-margin-top: 24px;
+      }
+      article section:first-child {
+        padding-top: 0;
+        border-top: 0;
+      }
+      ul,
+      ol {
+        color: var(--muted);
+        padding-left: 22px;
+      }
+      li {
+        margin: 7px 0;
+      }
+      code,
+      pre {
+        font:
+          0.92em/1.6 ui-monospace,
+          SFMono-Regular,
+          Menlo,
+          monospace;
+      }
+      code {
+        color: var(--ink);
+        background: #30312e;
+        padding: 2px 5px;
+      }
+      pre {
+        overflow-x: auto;
+        padding: 18px;
+        border: 1px solid var(--line);
+        background: #171816;
+        color: var(--ink);
+      }
+      pre code {
+        padding: 0;
+        background: none;
+      }
+      .note {
+        border: 1px solid var(--line);
+        padding: 16px 18px;
+        margin: 22px 0;
+        color: var(--muted);
+      }
+      .note strong {
+        color: var(--amber);
+      }
+      .keys {
+        display: grid;
+        grid-template-columns: 150px 1fr;
+        gap: 0;
+        border-top: 1px solid var(--line);
+      }
+      .keys dt,
+      .keys dd {
+        margin: 0;
+        padding: 9px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .keys dt {
+        font-family: ui-monospace, monospace;
+        color: var(--amber);
+      }
+      footer {
+        border-top: 1px solid var(--line);
+        padding: 24px 0;
+        color: var(--quiet);
+        font-size: 14px;
+      }
+      @media (max-width: 720px) {
+        .layout {
+          grid-template-columns: 1fr;
+          gap: 28px;
+        }
+        aside {
+          position: static;
+          display: flex;
+          flex-wrap: wrap;
+          gap: 0 18px;
+        }
+        main {
+          padding-top: 48px;
+        }
+        nav {
+          gap: 12px;
+        }
+        .keys {
+          grid-template-columns: 105px 1fr;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        html {
+          scroll-behavior: auto;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="wrap">
+      <a class="brand" href="/">
+        <b>D</b> Dyad
+      </a>
+      <nav aria-label="Main navigation">
+        <a href="/">Home</a>
+        <a href="/guide" aria-current="page">
+          Documentation
+        </a>
+        <a href={`${repo}/blob/main/README.md`}>README ↗</a>
+      </nav>
+    </header>
+    <main class="wrap">
+      <div class="intro">
+        <h1>Dyad documentation</h1>
+        <p>
+          Set up a project, understand the ledger, and find the commands and keys for daily work.
+        </p>
+      </div>
+      <div class="layout">
+        <aside aria-label="On this page">
+          {sections.map(([id, label]) => (
+            <a href={`#${id}`}>{label}</a>
+          ))}
+        </aside>
+        <article>
+          <section id="first-setup">
+            <h2>First setup</h2>
+            <p>
+              Dyad keeps its database and attachments in your XDG configuration directory. Starting
+              it in an unregistered repository opens the setup wizard; you can also start setup
+              directly.
+            </p>
+            <pre><code># From the repository you want to track
+dyad
+
+# Or run setup explicitly
+dyad setup</code></pre>
+            <p>
+              The wizard registers the repository, configures detected agent CLIs to use Dyad’s MCP
+              server, installs the planning and migration skills, and adds the Dyad instructions to{" "}
+              <code>AGENTS.md</code>. Existing configuration is merged. You can rerun setup safely.
+            </p>
+            <p>
+              For a non-interactive setup, accept defaults with <code>dyad setup --yes</code>. Use{" "}
+              <code>--no-mcp</code>, <code>--no-skills</code>, or <code>--no-agents-md</code> to
+              skip an integration. <code>--scope user</code> and <code>--scope project</code> choose
+              where agent MCP configuration is written.
+            </p>
+            <h3>Configure another MCP client manually</h3>
+            <p>
+              First install Dyad and register the repository with <code>dyad setup</code> or{" "}
+              <code>dyad register</code>. In the agent’s MCP configuration, add a local stdio server
+              named <code>dyad</code>. Use the absolute path to the Dyad executable if the agent
+              does not inherit your shell’s <code>PATH</code>:
+            </p>
+            <pre><code>{
+              JSON.stringify(
+                {
+                  mcpServers: {
+                    dyad: {
+                      type: "stdio",
+                      command: "/absolute/path/to/dyad",
+                      args: ["mcp", "--api-version=2"],
+                    },
+                  },
+                },
+                null,
+                2,
+              )
+            }</code></pre>
+            <p>
+              Keep the <code>mcpServers</code> wrapper only when the client’s format uses it; some
+              clients use TOML or a different server-list key. The server must use stdio, and the
+              arguments must include <code>mcp --api-version=2</code>. Configure the client to
+              launch it with the tracked repository as its working directory so Dyad resolves the
+              right project. Restart or reload the agent after saving its configuration.
+            </p>
+            <div class="note">
+              <strong>Already registered?</strong> Run <code>dyad</code> to open the current project
+              dashboard. Run <code>dyad global</code> from any directory for the cross-project view.
+            </div>
+          </section>
+          <section id="skills">
+            <h2>Using Dyad skills</h2>
+            <p>
+              <code>dyad setup</code> installs two reusable Agent Skills for supported coding
+              agents. Skills give an agent a focused playbook for a type of work; they do not replace
+              Dyad’s MCP connection, which provides access to the project ledger.
+            </p>
+            <h3>Planning work</h3>
+            <p>
+              Use <code>dyad-planning</code> when creating or reorganizing a project plan, breaking
+              work into phases, subtasks, and steps, or deciding how much detail to plan now. Ask
+              your agent to “use the dyad-planning skill” or invoke it by name if the agent supports
+              direct skill selection. The skill guides the agent to search existing ledger context,
+              keep only the active phase decomposed, and record decisions and questions in Dyad.
+            </p>
+            <h3>Migrating existing plans</h3>
+            <p>
+              Use <code>dyad-migration</code> when moving an existing task list, roadmap, decision
+              log, product specification, or project documentation into Dyad. Ask the agent to “use
+              the dyad-migration skill to migrate these files.” It inventories the sources, proposes
+              how each maps to tasks, decisions, questions, releases, or attachments, then guides
+              the migration while preserving source references.
+            </p>
+            <p>
+              To install only one skill, run <code>dyad setup --skills dyad-planning</code> or{" "}
+              <code>dyad setup --skills dyad-migration</code>. To skip skill installation, use{" "}
+              <code>dyad setup --no-skills</code>. If a skill is not available in an agent’s skill
+              menu, confirm setup installed it in that agent’s skill location and restart or reload
+              the agent.
+            </p>
+          </section>
+          <section id="concepts">
+            <h2>Concepts</h2>
+            <h3>Decision log</h3>
+            <p>
+              Decisions are architectural records with context, considered options, a chosen option,
+              and consequences. New decisions can be proposed or accepted. Accepted decisions are
+              stable; record a new decision and supersede the old one when the choice changes.
+            </p>
+            <h3>Open questions</h3>
+            <p>
+              Questions capture an unknown that needs an answer. Give them a priority and path
+              scopes so the relevant work receives them. Resolve a question into a decision to
+              preserve the answer and its reasoning.
+            </p>
+            <h3>Releases</h3>
+            <p>
+              A release is a project milestone that groups work. Declare planned releases, attach
+              tasks to them, and cut a release when it is ready. Critical open questions can block a
+              cut; the CLI and Releases page show those blockers before the guarded cut.
+            </p>
+            <h3>Attachments</h3>
+            <p>
+              Attachments keep source files in Dyad’s central store and link them to a task or to
+              the project itself. Text files are indexed for search; visual attachments should
+              include a caption that describes what they show. Add a new revision when a text
+              attachment changes, preserving its revision history. The TUI can preview supported
+              text and images, while the CLI can inspect or check out stored content.
+            </p>
+            <h3>Workflow and execution context</h3>
+            <p>
+              Use <code>dyad task start TSK-n</code> to claim a task and receive its execution
+              context. The bundle includes the task, its acceptance criteria and scopes, relevant
+              decisions and questions, and attachments. Claims are self-reported coordination hints,
+              not locks. Record progress with task status and completion commands.
+            </p>
+          </section>
+          <section id="cli">
+            <h2>CLI reference</h2>
+            <p>
+              Run <code>dyad --help</code> for the complete command tree and{" "}
+              <code>dyad &lt;command&gt; --help</code> for flags and arguments. Project commands
+              resolve the project from the current directory.
+            </p>
+            <h3>Start and configure</h3>
+            <pre><code>dyad                         # Open project dashboard
+dyad setup [--yes]           # Register and configure integrations
+dyad register                # Register this repository
+dyad global                  # Open Global Glance
+dyad mcp --api-version=2     # Run MCP server (stdio)</code></pre>
+            <h3>Work with records</h3>
+            <pre><code>dyad task list
+dyad task add "Title"
+dyad task start TSK-1
+dyad task update TSK-1 --status in_progress
+dyad task complete TSK-1
+dyad decision list
+dyad question list
+dyad release list
+dyad attachment list
+dyad search "query"</code></pre>
+            <p>
+              Add a file to a task with <code>dyad attachment add TSK-1 ./notes.md</code>, or add a
+              project-level file with <code>dyad project attach ./overview.md</code>. Use{" "}
+              <code>dyad attachment --help</code> for show, checkout, update, supersede, and delete
+              operations.
+            </p>
+            <p>
+              Use <code>dyad decision</code>, <code>dyad question</code>, <code>dyad release</code>,
+              and <code>dyad attachment</code> with <code>--help</code> to see each record’s create,
+              inspect, and lifecycle commands. Most list and show commands support{" "}
+              <code>--json</code> for scripts.
+            </p>
+          </section>
+          <section id="tui">
+            <h2>Terminal dashboard</h2>
+            <p>
+              The project dashboard opens on Glance. The Docket is the task tree and case file;
+              Releases is the milestone register. Press <code>?</code> in the dashboard for the full
+              contextual key reference.
+            </p>
+            <h3>Project dashboard</h3>
+            <dl class="keys">
+              <dt>1</dt>
+              <dd>Open Glance</dd>
+              <dt>2</dt>
+              <dd>Open the Docket</dd>
+              <dt>R</dt>
+              <dd>Open Releases</dd>
+              <dt>Esc</dt>
+              <dd>Return to the originating page or close the current overlay</dd>
+              <dt>Tab</dt>
+              <dd>Move focus between cards or queues</dd>
+              <dt>/</dt>
+              <dd>Filter the current task tree</dd>
+              <dt>Ctrl+F</dt>
+              <dd>Search across projects</dd>
+              <dt>?</dt>
+              <dd>Show all keys</dd>
+            </dl>
+            <p>
+              On Glance, select a queue and press <code>Enter</code> to open its record. In the
+              Docket, use <code>j</code>/<code>k</code> to move and <code>Enter</code> to inspect.
+              Use the contextual key index for create, edit, and drawer actions.
+            </p>
+            <h3>Global dashboard</h3>
+            <p>
+              Run <code>dyad global</code> to see a cross-project Glance. It summarizes registered
+              projects and their work so you can choose where to focus. Use <code>j</code>/
+              <code>k</code> or the arrow keys to select a project and <code>Enter</code> to open
+              its project dashboard. Press <code>c</code> to register the current directory,{" "}
+              <code>p</code> to register another path, <code>r</code> to refresh, or <code>q</code>{" "}
+              to quit.
+            </p>
+            <div class="note">
+              <strong>Need the exact current bindings?</strong> Press <code>?</code>; the dashboard
+              key reference follows the active page and focus.
+            </div>
+          </section>
+        </article>
+      </div>
+    </main>
+    <footer>
+      <div class="wrap">
+        Dyad · <a href={repo}>Source on GitHub ↗</a>
+      </div>
+    </footer>
+  </body>
+</html>
