@@ -95,6 +95,10 @@
           "description": "self-reported model name",
           "type": "string"
         },
+        "takeover": {
+          "description": "explicitly replace another recorded claimant",
+          "type": "boolean"
+        },
         "task_id": {
           "description": "task identifier such as TSK-1",
           "type": "string"

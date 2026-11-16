@@ -294,7 +294,11 @@ func TestTaskRepositoryClaim(t *testing.T) {
 	}
 
 	secondAt := claimedAt.Add(time.Minute)
-	second, err := repo.Claim(ctx, created.ID, task.AgentInfo{Label: "agent-b"}, secondAt)
+	_, err = repo.Claim(ctx, created.ID, task.AgentInfo{Label: "agent-b"}, secondAt)
+	if !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("competing claim: %v", err)
+	}
+	second, err := repo.Claim(ctx, created.ID, task.AgentInfo{Label: "agent-b", Takeover: true}, secondAt)
 	if err != nil {
 		t.Fatalf("second Claim() error = %v, want success", err)
 	}
@@ -403,13 +407,14 @@ func TestTaskRepositoryClaimConcurrent(t *testing.T) {
 	successes := 0
 	for i := 0; i < 2; i++ {
 		result := <-results
-		if result.err != nil {
+		if result.err == nil {
+			successes++
+		} else if !errors.Is(result.err, core.ErrConflict) {
 			t.Fatalf("Claim(%s) error = %v", result.agent, result.err)
 		}
-		successes++
 	}
-	if successes != 2 {
-		t.Fatalf("successes = %d, want 2", successes)
+	if successes != 1 {
+		t.Fatalf("successes = %d, want 1", successes)
 	}
 
 	saved, err := repo.Get(context.Background(), created.ID)
@@ -649,5 +654,30 @@ func TestTaskRepositoryReleaseAssociation(t *testing.T) {
 	}
 	if cleared.ReleaseID != nil {
 		t.Fatalf("cleared ReleaseID = %v, want nil", cleared.ReleaseID)
+	}
+}
+
+func TestClaimIdentityAndExplicitTakeover(t *testing.T) {
+	db := openTestDB(t)
+	repo := NewTaskRepository(db.Gorm)
+	ctx := context.Background()
+	item := createTestTask(t, repo, task.Task{ProjectID: 1, Title: "Identity"})
+	agent := task.AgentInfo{Label: "agent", SessionID: "one"}
+	if _, err := repo.Claim(ctx, item.ID, agent, testNow); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.Claim(ctx, item.ID, agent, testNow); err != nil {
+		t.Fatalf("refresh: %v", err)
+	}
+	for _, other := range []task.AgentInfo{{Label: "agent", SessionID: "two"}, {Label: "other", SessionID: "one"}, {Label: "agent"}, {}} {
+		if _, err := repo.Claim(ctx, item.ID, other, testNow); !errors.Is(err, core.ErrConflict) {
+			t.Fatalf("claim %+v: %v", other, err)
+		}
+	}
+	if _, err := repo.Claim(ctx, item.ID, task.AgentInfo{Label: "new", Takeover: true}, testNow); err != nil {
+		t.Fatalf("takeover: %v", err)
+	}
+	if _, err := repo.Claim(ctx, item.ID, task.AgentInfo{Label: "new"}, testNow); err != nil {
+		t.Fatalf("label refresh: %v", err)
 	}
 }

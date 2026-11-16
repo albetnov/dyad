@@ -733,6 +733,7 @@ func TestTaskToolsLifecycle(t *testing.T) {
 	reclaimed := callTool[taskView](t, session, "claim_task", map[string]any{
 		"task_id":  created.ID.String(),
 		"agent_id": "agent-b",
+		"takeover": true,
 	})
 	if reclaimed.ClaimedBy != "agent-b" {
 		t.Fatalf("re-claim claimed_by = %q, want agent-b", reclaimed.ClaimedBy)
@@ -2437,5 +2438,38 @@ func TestAttachmentDeleteTool(t *testing.T) {
 	}
 	if !result.IsError {
 		t.Fatalf("delete_attachment(missing) = %+v", result)
+	}
+}
+
+func TestStartTaskRequiresExplicitTakeover(t *testing.T) {
+	server, service := newTestServerVersion(t, "2")
+	ctx := context.Background()
+	created, err := service.Add(ctx, task.AddInput{ProjectID: 1, Title: "shared"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := connectTestClient(t, server)
+	callTool[executionBundleV2View](t, session, "start_task", map[string]any{"task_id": created.Number.String(), "agent_id": "agent-a", "request_id": "start-a"})
+	args := map[string]any{"task_id": created.Number.String(), "agent_id": "agent-b", "request_id": "start-b"}
+	result, err := session.CallTool(ctx, &mcpgo.CallToolParams{Name: "start_task", Arguments: args})
+	if err != nil || !result.IsError {
+		t.Fatalf("competing start = %+v, %v", result, err)
+	}
+	envelope, ok := result.StructuredContent.(map[string]any)
+	if !ok || envelope["code"] != "conflict" {
+		t.Fatalf("conflict = %#v", result.StructuredContent)
+	}
+	current, err := service.Get(ctx, created.ID)
+	if err != nil || current.ClaimedBy == nil || *current.ClaimedBy != "agent-a" {
+		t.Fatalf("claim = %+v, %v", current, err)
+	}
+	args["takeover"] = true
+	taken := callTool[executionBundleV2View](t, session, "start_task", args)
+	if taken.Task.ClaimedBy != "agent-b" {
+		t.Fatalf("takeover = %+v", taken.Task)
+	}
+	replay := callTool[executionBundleV2View](t, session, "start_task", args)
+	if replay.Task.ClaimedBy != "agent-b" {
+		t.Fatalf("replay = %+v", replay.Task)
 	}
 }

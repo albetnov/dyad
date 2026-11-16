@@ -88,6 +88,13 @@ func (r *fakeRepository) Claim(_ context.Context, id core.TaskID, agent AgentInf
 		return Task{}, core.ErrConflict
 	}
 
+	if task.HasClaim() && !agent.Takeover {
+		matches := task.ClaimedBySession != nil && agent.SessionID != "" && *task.ClaimedBySession == agent.SessionID && ((task.ClaimedBy == nil && agent.Label == "") || (task.ClaimedBy != nil && *task.ClaimedBy == agent.Label))
+		matches = matches || (task.ClaimedBySession == nil && agent.SessionID == "" && agent.Label != "" && task.ClaimedBy != nil && *task.ClaimedBy == agent.Label)
+		if !matches {
+			return Task{}, core.ErrConflict
+		}
+	}
 	if task.Status == StatusUnassigned {
 		task.Status = StatusInProgress
 	}
@@ -511,7 +518,11 @@ func TestClaim(t *testing.T) {
 		t.Fatalf("UpdatedAt = %v, want %v", claimed.UpdatedAt, testNow)
 	}
 
-	second, err := service.Claim(context.Background(), ClaimInput{TaskID: created.ID, Agent: agentInfo("agent-b")})
+	_, err = service.Claim(context.Background(), ClaimInput{TaskID: created.ID, Agent: agentInfo("agent-b")})
+	if !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("competing claim: %v", err)
+	}
+	second, err := service.Claim(context.Background(), ClaimInput{TaskID: created.ID, Agent: AgentInfo{Label: "agent-b", Takeover: true}})
 	if err != nil {
 		t.Fatalf("second Claim() error = %v, want success", err)
 	}
@@ -583,7 +594,7 @@ func TestClaimBlockedTaskDoesNotBlock(t *testing.T) {
 		t.Fatalf("UpdateStatus() error = %v", err)
 	}
 
-	claimed, err := service.Claim(context.Background(), ClaimInput{TaskID: created.ID, Agent: agentInfo("agent-b")})
+	claimed, err := service.Claim(context.Background(), ClaimInput{TaskID: created.ID, Agent: AgentInfo{Label: "agent-b", Takeover: true}})
 	if err != nil {
 		t.Fatalf("Claim(blocked) error = %v, want success", err)
 	}

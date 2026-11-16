@@ -15,7 +15,7 @@ Use MCP contract v2 for new clients: `dyad mcp --api-version=2`. Setup writes th
 Plan Dyad work in three levels: phases `E1`-`E99`, subtasks `E1.1`-`E1.99`, and steps `E1.1a`-`E1.1z`. Only the active phase carries subtasks; decompose later phases lazily. The `dyad-planning` skill installed by `dyad setup` is the full playbook. The `dyad-migration` skill ports existing Markdown specs, task lists, flow docs, and decision logs into the ledger, attaching each source and citing it as ATT-n.
 
 1. **Orient with search first.** Run `search` (MCP) or `dyad search` before designing anything. Prior accepted decisions and open questions in other tasks and projects are binding context, not suggestions.
-2. **Start the task.** Under MCP v2, call `start_task` to claim and receive execution context; CLI users can run `dyad task claim TSK-n`. Claim metadata is advisory and never an authorization gate.
+2. **Start the task.** Under MCP v2, call `start_task` to claim and receive execution context; CLI users can run `dyad task claim TSK-n`. Claims are advisory and never authorize other operations; replacing another claimant requires explicit takeover.
 3. **Load the bundle.** `get_task_execution_bundle`, or `dyad task bundle TSK-n`. It carries the task, parent, children, path scopes, acceptance criteria, relevant open questions, and attachments. Decisions remain in the project log; search or list decisions separately when their context matters. Do not start from the title alone.
 4. **Resolve ambiguity before coding.** A missing requirement, competing design, or unclear contract becomes `raise_open_question` (or `dyad question add`). Anchor it to the task or path scopes and set priority. Move the task to `blocked` when the answer gates the work.
 5. **Record design choices as ADRs.** Any choice between real alternatives, any tradeoff with consequences, and any scope deferral becomes `record_decision` under MCP v2 (or `raise_decision_request` under v1), then accepted or rejected with `update_decision_status` when needed. Prose in a spec, README, or task summary is not a decision record. Write context, considered options, the chosen decision, consequences, and path scopes. Mark a deferral accepted rather than leaving it implied.
@@ -280,10 +280,10 @@ TUI testing:
 - Enable `journal_mode=WAL`, a busy timeout, `foreign_keys=ON`, and `synchronous=NORMAL` through the DSN. Limit the process connection pool to one connection.
 - Configure GORM's logger to stderr or a file. Never let it write to stdout, especially under `dyad mcp`.
 - Set GORM's `NowFunc` from `core.Clock` and enable `TranslateError`.
-- Treat claim fields (`claimed_by`, harness/model/session, claim time) as self-reported audit metadata. They must never authorize or block an update.
+- Treat claim fields (`claimed_by`, harness/model/session, claim time) as self-reported audit metadata. They must never authorize or block other task updates.
 - Attachments may be project-owned: `task_id` is nullable and nil means the project. SQLite cannot relax `NOT NULL` in place, so the boot migration rebuilds the attachments table; keep it tested against a legacy database.
 - `sync_settings` stores one absolute mirror path per project. It configures the derived `dyad sync` mirror and never becomes a second source of truth.
-- Claims are advisory. A duplicate claim updates the metadata instead of failing. A claim may move `unassigned` to `in_progress`; finished tasks remain unclaimable.
+- Claims are advisory. Replacing another claimant requires explicit takeover; matching claimants can refresh their metadata. A claim may move `unassigned` to `in_progress`; finished tasks remain unclaimable.
 - Status updates never check the claimant. Only the status transition rules protect task state.
 
 - Store timestamps as UTC.

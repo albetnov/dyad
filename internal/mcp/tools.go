@@ -230,6 +230,7 @@ type executionBundleV2View struct {
 }
 
 type startTaskInput struct {
+	Takeover  bool   `json:"takeover,omitempty" jsonschema:"explicitly replace another recorded claimant"`
 	TaskID    string `json:"task_id" jsonschema:"task identifier such as TSK-1"`
 	RequestID string `json:"request_id" jsonschema:"required stable identifier for retry-safe start requests"`
 	AgentID   string `json:"agent_id,omitempty" jsonschema:"self-reported agent label"`
@@ -596,10 +597,11 @@ type questionView struct {
 }
 
 type claimTaskInput struct {
-	TaskID  string `json:"task_id" jsonschema:"task identifier such as TSK-1"`
-	AgentID string `json:"agent_id,omitempty" jsonschema:"self-reported agent label"`
-	Harness string `json:"harness,omitempty" jsonschema:"self-reported harness name; MCP client info is used when omitted"`
-	Model   string `json:"model,omitempty" jsonschema:"self-reported model name"`
+	Takeover bool   `json:"takeover,omitempty" jsonschema:"explicitly replace another recorded claimant"`
+	TaskID   string `json:"task_id" jsonschema:"task identifier such as TSK-1"`
+	AgentID  string `json:"agent_id,omitempty" jsonschema:"self-reported agent label"`
+	Harness  string `json:"harness,omitempty" jsonschema:"self-reported harness name; MCP client info is used when omitted"`
+	Model    string `json:"model,omitempty" jsonschema:"self-reported model name"`
 }
 
 type acceptanceCriterionInput struct {
@@ -1462,13 +1464,13 @@ func (s *Server) startTask(ctx context.Context, req *mcpgo.CallToolRequest, inpu
 		if err != nil {
 			return nil, executionBundleV2View{}, toolError(err)
 		}
-		_, contextBundle, err := s.workflows.Start(ctx, workflow.StartInput{ProjectID: s.projectID, TaskID: id, RequestID: input.RequestID, Agent: task.AgentInfo{Label: input.AgentID, Harness: firstNonEmpty(input.Harness, requestClientName(req)), Model: input.Model, SessionID: s.sessionID}})
+		_, contextBundle, err := s.workflows.Start(ctx, workflow.StartInput{ProjectID: s.projectID, TaskID: id, RequestID: input.RequestID, Agent: task.AgentInfo{Label: input.AgentID, Harness: firstNonEmpty(input.Harness, requestClientName(req)), Model: input.Model, SessionID: s.sessionIDFor(req), Takeover: input.Takeover}})
 		if err != nil {
 			return nil, executionBundleV2View{}, toolError(err)
 		}
 		return nil, newExecutionBundleV2View(contextBundle), nil
 	} else {
-		_, _, err := s.claimTask(ctx, req, claimTaskInput{TaskID: input.TaskID, AgentID: input.AgentID, Harness: input.Harness, Model: input.Model})
+		_, _, err := s.claimTask(ctx, req, claimTaskInput{TaskID: input.TaskID, AgentID: input.AgentID, Harness: input.Harness, Model: input.Model, Takeover: input.Takeover})
 		if err != nil {
 			return nil, executionBundleV2View{}, err
 		}
@@ -1588,6 +1590,7 @@ func (s *Server) claimTask(ctx context.Context, req *mcpgo.CallToolRequest, inpu
 		Harness:   input.Harness,
 		Model:     input.Model,
 		SessionID: s.sessionIDFor(req),
+		Takeover:  input.Takeover,
 	}
 	if strings.TrimSpace(agent.Label) == "" {
 		agent.Label = requestClientName(req)

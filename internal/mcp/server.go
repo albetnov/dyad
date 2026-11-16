@@ -342,9 +342,9 @@ func NewVersioned(ctx context.Context, apiVersion string, projectID core.Project
 	}
 
 	if apiVersion == "1" {
-		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "claim_task", Description: "Record self-reported claim metadata for a task."}, s.claimTask)
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "claim_task", Description: "Record advisory claim metadata. A competing claimant requires takeover=true."}, s.claimTask)
 	} else {
-		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "start_task", Description: "Claim an existing task and return its execution context, including the task bundle. Use the returned context directly. Requires a request_id."}, s.startTask)
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "start_task", Description: "Claim an existing task and return its execution context, including the task bundle. Use the returned context directly. Requires a request_id; a competing claimant requires takeover=true."}, s.startTask)
 	}
 
 	if apiVersion == "1" {

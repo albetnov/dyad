@@ -14,6 +14,8 @@ type AgentInfo struct {
 	Harness   string
 	Model     string
 	SessionID string
+	// Takeover explicitly replaces another recorded claimant.
+	Takeover bool `json:"Takeover,omitempty"`
 }
 
 // InfoUpdate describes editable task metadata. Nil fields are unchanged.
@@ -47,7 +49,7 @@ type Repository interface {
 	List(ctx context.Context, projectID core.ProjectID, status *Status) ([]Task, error)
 
 	// Claim records self-reported ownership metadata. It may move an
-	// unassigned task to in_progress. It must not reject a duplicate claim.
+	// unassigned task to in_progress. It rejects another claimant unless takeover is explicit.
 	Claim(ctx context.Context, id core.TaskID, agent AgentInfo, at time.Time) (Task, error)
 
 	// Unclaim clears self-reported ownership metadata and returns a

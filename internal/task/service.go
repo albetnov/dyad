@@ -250,8 +250,7 @@ func (s *Service) GetByNumber(ctx context.Context, projectID core.ProjectID, num
 	return found, nil
 }
 
-// Claim records self-reported ownership metadata. Duplicate claims are allowed;
-// the latest claim wins as display metadata.
+// Claim records advisory ownership metadata, requiring explicit takeover for another claimant.
 func (s *Service) Claim(ctx context.Context, input ClaimInput) (Task, error) {
 	if !input.TaskID.Valid() {
 		return Task{}, fmt.Errorf("%w: task id is required", core.ErrInvalidInput)
@@ -583,6 +582,7 @@ func normalizeAgent(agent AgentInfo) AgentInfo {
 		Harness:   strings.TrimSpace(agent.Harness),
 		Model:     strings.TrimSpace(agent.Model),
 		SessionID: strings.TrimSpace(agent.SessionID),
+		Takeover:  agent.Takeover,
 	}
 }
 

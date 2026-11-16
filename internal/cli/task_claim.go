@@ -13,6 +13,7 @@ func newTaskClaimCommand(deps Deps) *cobra.Command {
 		model      string
 		sessionID  string
 		asJSON     bool
+		takeover   bool
 	)
 
 	cmd := &cobra.Command{
@@ -32,6 +33,7 @@ func newTaskClaimCommand(deps Deps) *cobra.Command {
 					Harness:   harness,
 					Model:     model,
 					SessionID: sessionID,
+					Takeover:  takeover,
 				},
 			})
 			if err != nil {
@@ -45,6 +47,7 @@ func newTaskClaimCommand(deps Deps) *cobra.Command {
 	cmd.Flags().StringVar(&harness, "harness", "", "self-reported harness or client name")
 	cmd.Flags().StringVar(&model, "model", "", "self-reported model name")
 	cmd.Flags().StringVar(&sessionID, "session", "", "session identifier for audit metadata")
+	cmd.Flags().BoolVar(&takeover, "takeover", false, "explicitly replace an existing claimant")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print machine-readable JSON")
 
 	return cmd

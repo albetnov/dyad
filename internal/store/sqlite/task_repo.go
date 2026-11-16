@@ -113,33 +113,38 @@ func (r *TaskRepository) List(ctx context.Context, projectID core.ProjectID, sta
 }
 
 // Claim records self-reported ownership metadata. It moves an unassigned task
-// to in_progress, leaves other active statuses unchanged, and allows duplicate
-// claims: the latest claim wins as display metadata.
+// to in_progress and rejects a different claimant unless takeover is explicit.
 func (r *TaskRepository) Claim(ctx context.Context, id core.TaskID, agent task.AgentInfo, at time.Time) (task.Task, error) {
-	result := r.db.WithContext(ctx).
-		Model(&taskRow{}).
-		Where("id = ? AND status NOT IN (?, ?)", int64(id), string(task.StatusDone), string(task.StatusCancelled)).
-		UpdateColumns(map[string]any{
-			"status": gorm.Expr(
-				"CASE WHEN status = ? THEN ? ELSE status END",
-				string(task.StatusUnassigned),
-				string(task.StatusInProgress),
-			),
-			"claimed_by":         nullableString(agent.Label),
-			"claimed_by_harness": nullableString(agent.Harness),
-			"claimed_by_model":   nullableString(agent.Model),
-			"claimed_by_session": nullableString(agent.SessionID),
-			"claimed_at":         at,
-			"updated_at":         at,
-		})
+	query := r.db.WithContext(ctx).Model(&taskRow{}).
+		Where("id = ? AND status NOT IN (?, ?)", int64(id), string(task.StatusDone), string(task.StatusCancelled))
+	if !agent.Takeover {
+		query = query.Where(`(claimed_by IS NULL AND claimed_by_harness IS NULL AND claimed_by_model IS NULL AND claimed_by_session IS NULL AND claimed_at IS NULL) OR (claimed_by_session IS NOT NULL AND claimed_by_session = ? AND ? <> '' AND COALESCE(claimed_by, '') = ?) OR (claimed_by_session IS NULL AND ? = '' AND claimed_by = ? AND ? <> '')`, agent.SessionID, agent.SessionID, agent.Label, agent.SessionID, agent.Label, agent.Label)
+	}
+	result := query.UpdateColumns(map[string]any{
+		"status": gorm.Expr(
+			"CASE WHEN status = ? THEN ? ELSE status END",
+			string(task.StatusUnassigned),
+			string(task.StatusInProgress),
+		),
+		"claimed_by":         nullableString(agent.Label),
+		"claimed_by_harness": nullableString(agent.Harness),
+		"claimed_by_model":   nullableString(agent.Model),
+		"claimed_by_session": nullableString(agent.SessionID),
+		"claimed_at":         at,
+		"updated_at":         at,
+	})
 	if result.Error != nil {
 		return task.Task{}, translateError(result.Error)
 	}
 	if result.RowsAffected == 0 {
-		if _, err := r.Get(ctx, id); err != nil {
+		current, err := r.Get(ctx, id)
+		if err != nil {
 			return task.Task{}, err
 		}
-		return task.Task{}, fmt.Errorf("%w: task %s is finished", core.ErrConflict, id)
+		if task.IsTerminal(current.Status) {
+			return task.Task{}, fmt.Errorf("%w: task %s is finished", core.ErrConflict, id)
+		}
+		return task.Task{}, fmt.Errorf("%w: task %s already has a claimant; explicit takeover required", core.ErrConflict, id)
 	}
 	return r.Get(ctx, id)
 }
