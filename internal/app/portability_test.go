@@ -102,6 +102,7 @@ func TestRunPortabilityRoundTrip(t *testing.T) {
 	runApp(t, first, &out, &errOut, "task", "add", "Parent task", "--description", "Top level",
 		"--path-scope", "internal/**", "--acceptance", "Tests pass", "--release", "REL-1")
 	runApp(t, first, &out, &errOut, "task", "add", "Child task", "--parent", "TSK-1")
+	runApp(t, first, &out, &errOut, "task", "edit", "TSK-1", "--decision", "DEC-1")
 	runApp(t, first, &out, &errOut, "task", "claim", "TSK-1", "--agent", "agent-a", "--harness", "h",
 		"--model", "m", "--session", "s")
 	runApp(t, first, &out, &errOut, "task", "update", "TSK-1", "--status", "awaiting_review",

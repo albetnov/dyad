@@ -318,6 +318,9 @@ func upsertDecision(ctx context.Context, tx *gorm.DB, record export.Record[decis
 func upsertTask(ctx context.Context, tx *gorm.DB, record export.Record[task.Task]) error {
 	row := taskRowFromTask(record.Value)
 	if record.Action == export.ActionUpdate {
+		if err := tx.Exec("DELETE FROM task_decision_refs WHERE task_id = ?", row.ID).Error; err != nil {
+			return err
+		}
 		if _, err := gorm.G[taskPathScopeRow](tx).
 			Where("task_id = ?", row.ID).
 			Delete(ctx); err != nil {
@@ -336,6 +339,9 @@ func upsertTask(ctx context.Context, tx *gorm.DB, record export.Record[task.Task
 		return fmt.Errorf("insert task %s: %w", record.Value.ID, err)
 	}
 	if err := replaceTaskContext(ctx, tx, row.ID, record.Value.PathScopes, record.Value.AcceptanceCriteria); err != nil {
+		return err
+	}
+	if err := replaceTaskDecisionRefs(ctx, tx, row.ProjectID, row.ID, record.Value.DecisionIDs); err != nil {
 		return err
 	}
 	return nil
@@ -407,6 +413,9 @@ func deleteProjectGraph(ctx context.Context, tx *gorm.DB, projectID core.Project
 	}
 
 	if len(taskIDs) > 0 {
+		if err := tx.Exec("DELETE FROM task_decision_refs WHERE task_id IN ?", taskIDs).Error; err != nil {
+			return err
+		}
 		if _, err := gorm.G[taskPathScopeRow](tx).Where("task_id IN ?", taskIDs).Delete(ctx); err != nil {
 			return err
 		}

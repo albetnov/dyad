@@ -155,6 +155,7 @@ type TaskSnapshot struct {
 	Description             string                        `json:"description,omitempty"`
 	PathScopes              []string                      `json:"path_scopes"`
 	AcceptanceCriteria      []AcceptanceCriterionSnapshot `json:"acceptance_criteria"`
+	DecisionIDs             []string                      `json:"decision_ids,omitempty"`
 	ReleaseID               *string                       `json:"release_id,omitempty"`
 	Status                  string                        `json:"status"`
 	CompletionRatio         *float64                      `json:"completion_ratio,omitempty"`

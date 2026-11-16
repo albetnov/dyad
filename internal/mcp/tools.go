@@ -222,11 +222,17 @@ type getTaskBundleV2Input struct {
 }
 
 type executionBundleV2View struct {
-	Task        taskView         `json:"task"`
-	Parent      *taskView        `json:"parent,omitempty"`
-	Children    []taskView       `json:"children"`
-	Questions   []questionView   `json:"questions"`
-	Attachments []attachmentView `json:"attachments"`
+	Task             taskView              `json:"task"`
+	Parent           *taskView             `json:"parent,omitempty"`
+	Children         []taskView            `json:"children"`
+	Questions        []questionView        `json:"questions"`
+	Attachments      []attachmentView      `json:"attachments"`
+	RelatedDecisions []relatedDecisionView `json:"related_decisions,omitempty" jsonschema:"explicit references and their currently effective decisions"`
+}
+
+type relatedDecisionView struct {
+	ReferencedID string       `json:"referenced_id" jsonschema:"decision explicitly referenced by the task"`
+	Effective    decisionView `json:"effective" jsonschema:"currently effective accepted decision"`
 }
 
 type startTaskInput struct {
@@ -263,13 +269,14 @@ type completeTaskV2Result struct {
 }
 
 type executionBundleView struct {
-	Task        taskView         `json:"task" jsonschema:"the requested task with structured context"`
-	Parent      *taskView        `json:"parent,omitempty" jsonschema:"parent task, when present"`
-	Children    []taskView       `json:"children" jsonschema:"direct child tasks ordered by task ID"`
-	Decisions   []decisionView   `json:"decisions" jsonschema:"project-wide decision log entries; task bundles do not include decisions"`
-	Questions   []questionView   `json:"questions" jsonschema:"open questions anchored to the task or its release, plus project-wide questions, ordered by question ID"`
-	Attachments []attachmentView `json:"attachments" jsonschema:"files attached to the task, ordered by attachment ID"`
-	Markdown    string           `json:"markdown" jsonschema:"prompt-ready Markdown rendering of the bundle"`
+	Task             taskView              `json:"task" jsonschema:"the requested task with structured context"`
+	Parent           *taskView             `json:"parent,omitempty" jsonschema:"parent task, when present"`
+	Children         []taskView            `json:"children" jsonschema:"direct child tasks ordered by task ID"`
+	Decisions        []decisionView        `json:"decisions" jsonschema:"legacy decision field; explicit references appear in related_decisions"`
+	RelatedDecisions []relatedDecisionView `json:"related_decisions,omitempty" jsonschema:"explicit task references and their effective decisions"`
+	Questions        []questionView        `json:"questions" jsonschema:"open questions anchored to the task or its release, plus project-wide questions, ordered by question ID"`
+	Attachments      []attachmentView      `json:"attachments" jsonschema:"files attached to the task, ordered by attachment ID"`
+	Markdown         string                `json:"markdown" jsonschema:"prompt-ready Markdown rendering of the bundle"`
 }
 
 type searchInput struct {
@@ -642,6 +649,7 @@ type updateTaskInput struct {
 	ReleaseID               *string                     `json:"release_id,omitempty" jsonschema:"new release milestone identifier; empty string clears the release"`
 	PathScopes              *[]string                   `json:"path_scopes,omitempty" jsonschema:"replacement relative path scopes or globs"`
 	AcceptanceCriteria      *[]acceptanceCriterionInput `json:"acceptance_criteria,omitempty" jsonschema:"replacement acceptance criteria"`
+	DecisionIDs             *[]string                   `json:"decision_ids,omitempty" jsonschema:"replacement explicit accepted decision references; empty array clears them"`
 	ClearParent             bool                        `json:"clear_parent,omitempty" jsonschema:"clear the parent task; cannot be combined with a non-empty parent_id"`
 	ClearRelease            bool                        `json:"clear_release,omitempty" jsonschema:"clear the release milestone; cannot be combined with a non-empty release_id"`
 	ClearPathScopes         bool                        `json:"clear_path_scopes,omitempty" jsonschema:"clear all path scopes; cannot be combined with path_scopes"`
@@ -656,6 +664,7 @@ type updateTaskV2Input struct {
 	ReleaseID          *string                     `json:"release_id,omitempty" jsonschema:"new release; empty string clears it"`
 	PathScopes         *[]string                   `json:"path_scopes,omitempty" jsonschema:"replacement relative paths; empty array clears them"`
 	AcceptanceCriteria *[]acceptanceCriterionInput `json:"acceptance_criteria,omitempty" jsonschema:"replacement criteria; empty array clears them"`
+	DecisionIDs        *[]string                   `json:"decision_ids,omitempty" jsonschema:"replacement explicit accepted decision references; empty array clears them"`
 }
 
 type updateTasksV2Input struct {
@@ -745,6 +754,7 @@ type taskView struct {
 	Description             string                    `json:"description,omitempty" jsonschema:"task description"`
 	PathScopes              []string                  `json:"path_scopes" jsonschema:"relative path scopes or globs"`
 	AcceptanceCriteria      []acceptanceCriterionView `json:"acceptance_criteria" jsonschema:"structured acceptance criteria"`
+	DecisionIDs             []string                  `json:"decision_ids,omitempty" jsonschema:"explicitly referenced decision identifiers"`
 	Status                  string                    `json:"status" jsonschema:"task status"`
 	ClaimedBy               string                    `json:"claimed_by,omitempty" jsonschema:"self-reported claimant label"`
 	ClaimedByHarness        string                    `json:"claimed_by_harness,omitempty" jsonschema:"self-reported harness"`
@@ -819,7 +829,7 @@ func (s *Server) createTaskV2(ctx context.Context, req *mcpgo.CallToolRequest, i
 		}
 		output := createTaskV2Output{Task: newTaskView(created)}
 		bundleView := newExecutionBundleView(contextBundle)
-		output.ExecutionContext = &executionBundleV2View{Task: bundleView.Task, Parent: bundleView.Parent, Children: bundleView.Children, Questions: bundleView.Questions, Attachments: bundleView.Attachments}
+		output.ExecutionContext = &executionBundleV2View{Task: bundleView.Task, Parent: bundleView.Parent, Children: bundleView.Children, Questions: bundleView.Questions, Attachments: bundleView.Attachments, RelatedDecisions: bundleView.RelatedDecisions}
 		output.Task = bundleView.Task
 		return nil, output, nil
 	}
@@ -898,6 +908,17 @@ func (s *Server) updateInfoInput(ctx context.Context, input updateTaskInput) (ta
 		PathScopes:   input.PathScopes,
 		ClearParent:  input.ClearParent,
 		ClearRelease: input.ClearRelease,
+	}
+	if input.DecisionIDs != nil {
+		ids := make([]core.DecisionID, 0, len(*input.DecisionIDs))
+		for _, value := range *input.DecisionIDs {
+			id, err := s.resolveDecision(ctx, value)
+			if err != nil {
+				return task.UpdateInfoInput{}, err
+			}
+			ids = append(ids, id)
+		}
+		update.DecisionIDs = &ids
 	}
 	if input.ParentID != nil {
 		if strings.TrimSpace(*input.ParentID) == "" {
@@ -1090,7 +1111,7 @@ func (s *Server) updateTasksV2(ctx context.Context, _ *mcpgo.CallToolRequest, in
 }
 
 func legacyUpdateTaskInput(input updateTaskV2Input) updateTaskInput {
-	return updateTaskInput{TaskID: input.TaskID, Title: input.Title, Description: input.Description, ParentID: input.ParentID, ReleaseID: input.ReleaseID, PathScopes: input.PathScopes, AcceptanceCriteria: input.AcceptanceCriteria}
+	return updateTaskInput{TaskID: input.TaskID, Title: input.Title, Description: input.Description, ParentID: input.ParentID, ReleaseID: input.ReleaseID, PathScopes: input.PathScopes, AcceptanceCriteria: input.AcceptanceCriteria, DecisionIDs: input.DecisionIDs}
 }
 
 func (s *Server) deleteTasks(ctx context.Context, _ *mcpgo.CallToolRequest, input deleteTasksInput) (*mcpgo.CallToolResult, bulkTasksOutput, error) {
@@ -1317,7 +1338,7 @@ func (s *Server) getTaskExecutionBundleV2(ctx context.Context, _ *mcpgo.CallTool
 
 func newExecutionBundleV2View(b bundle.Bundle) executionBundleV2View {
 	full := newExecutionBundleView(b)
-	return executionBundleV2View{Task: full.Task, Parent: full.Parent, Children: full.Children, Questions: full.Questions, Attachments: full.Attachments}
+	return executionBundleV2View{Task: full.Task, Parent: full.Parent, Children: full.Children, Questions: full.Questions, Attachments: full.Attachments, RelatedDecisions: full.RelatedDecisions}
 }
 
 func (s *Server) getTask(ctx context.Context, _ *mcpgo.CallToolRequest, input getTaskInput) (*mcpgo.CallToolResult, taskView, error) {
@@ -1483,7 +1504,7 @@ func (s *Server) startTask(ctx context.Context, req *mcpgo.CallToolRequest, inpu
 		}
 		return nil, executionBundleV2View{}, toolError(err)
 	}
-	return nil, executionBundleV2View{Task: view.Task, Parent: view.Parent, Children: view.Children, Questions: view.Questions, Attachments: view.Attachments}, nil
+	return nil, executionBundleV2View{Task: view.Task, Parent: view.Parent, Children: view.Children, Questions: view.Questions, Attachments: view.Attachments, RelatedDecisions: view.RelatedDecisions}, nil
 }
 
 func firstNonEmpty(values ...string) string {
@@ -2799,6 +2820,10 @@ func newDecisionView(d decision.Decision) decisionView {
 }
 
 func newExecutionBundleView(b bundle.Bundle) executionBundleView {
+	related := make([]relatedDecisionView, 0, len(b.RelatedDecisions))
+	for _, item := range b.RelatedDecisions {
+		related = append(related, relatedDecisionView{ReferencedID: item.Referenced.Number.String(), Effective: newDecisionView(item.Effective)})
+	}
 	children := make([]taskView, 0, len(b.Children))
 	for _, child := range b.Children {
 		children = append(children, newTaskView(child))
@@ -2820,12 +2845,13 @@ func newExecutionBundleView(b bundle.Bundle) executionBundleView {
 	}
 
 	view := executionBundleView{
-		Task:        newTaskView(b.Task),
-		Children:    children,
-		Decisions:   decisions,
-		Questions:   questions,
-		Attachments: attachments,
-		Markdown:    b.Markdown(),
+		Task:             newTaskView(b.Task),
+		Children:         children,
+		Decisions:        decisions,
+		RelatedDecisions: related,
+		Questions:        questions,
+		Attachments:      attachments,
+		Markdown:         b.Markdown(),
 	}
 	if b.Parent != nil {
 		parent := newTaskView(*b.Parent)
@@ -2858,6 +2884,9 @@ func newTaskView(t task.Task) taskView {
 		LastSummary:        t.LastSummary,
 		CreatedAt:          t.CreatedAt.UTC().Format(time.RFC3339Nano),
 		UpdatedAt:          t.UpdatedAt.UTC().Format(time.RFC3339Nano),
+	}
+	for _, number := range t.DecisionNumbers {
+		view.DecisionIDs = append(view.DecisionIDs, number.String())
 	}
 	if t.ParentNumber != nil {
 		view.ParentID = t.ParentNumber.String()

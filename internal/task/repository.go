@@ -24,6 +24,7 @@ type InfoUpdate struct {
 	Description        *string
 	PathScopes         *[]string
 	AcceptanceCriteria *[]AcceptanceCriterion
+	DecisionIDs        *[]core.DecisionID
 	ParentID           *core.TaskID
 	ClearParent        bool
 	ReleaseID          *core.ReleaseID

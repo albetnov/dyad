@@ -22,6 +22,8 @@ type Task struct {
 	Description        string
 	PathScopes         []string
 	AcceptanceCriteria []AcceptanceCriterion
+	DecisionIDs        []core.DecisionID
+	DecisionNumbers    []core.DecisionNumber
 	ReleaseID          *core.ReleaseID
 	// ParentNumber, ReleaseNumber, and PartialReasonDecisionNumber are display
 	// values resolved by the repository so adapters never format an internal
@@ -36,7 +38,7 @@ type Task struct {
 	// when the task carries no partial tracking.
 	CompletionRatio *float64
 	// PartialReasonDecisionID is the accepted ADR that documents why remaining
-	// scope was deferred. It is required whenever CompletionRatio is set.
+	// scope was deferred. It is optional when CompletionRatio is set.
 	PartialReasonDecisionID *core.DecisionID
 
 	// Claim fields are self-reported audit metadata. They are display hints,

@@ -32,12 +32,13 @@ type AttachmentLister interface {
 
 // Bundle is the prompt-ready context for a task plus linked records.
 type Bundle struct {
-	Task        task.Task
-	Parent      *task.Task
-	Children    []task.Task
-	Decisions   []decision.Decision
-	Questions   []question.Question
-	Attachments []attachment.Attachment
+	Task             task.Task
+	Parent           *task.Task
+	Children         []task.Task
+	Decisions        []decision.Decision
+	Questions        []question.Question
+	Attachments      []attachment.Attachment
+	RelatedDecisions []task.RelatedDecision
 }
 
 // Build loads the task bundle and enriches it with matching questions and
@@ -65,11 +66,12 @@ func Build(ctx context.Context, id core.TaskID, tasks TaskBundler, questions Que
 	slices.SortFunc(matchedAttachments, func(a, b attachment.Attachment) int { return cmp.Compare(a.ID, b.ID) })
 
 	return Bundle{
-		Task:        base.Task,
-		Parent:      base.Parent,
-		Children:    base.Children,
-		Questions:   matchedQuestions,
-		Attachments: matchedAttachments,
+		Task:             base.Task,
+		Parent:           base.Parent,
+		Children:         base.Children,
+		Questions:        matchedQuestions,
+		Attachments:      matchedAttachments,
+		RelatedDecisions: base.RelatedDecisions,
 	}, nil
 }
 
@@ -81,6 +83,16 @@ func (b Bundle) Markdown() string {
 		Parent:   b.Parent,
 		Children: b.Children,
 	}.Markdown())
+	if len(b.RelatedDecisions) > 0 {
+		builder.WriteString("\n\n## Related decisions\n")
+		for _, related := range b.RelatedDecisions {
+			if related.Referenced.ID != related.Effective.ID {
+				fmt.Fprintf(&builder, "\n- Referenced: %s (superseded); effective: %s — %s\n  %s\n", related.Referenced.Number, related.Effective.Number, related.Effective.Title, related.Effective.Decision)
+			} else {
+				fmt.Fprintf(&builder, "\n- %s — %s\n  %s\n", related.Effective.Number, related.Effective.Title, related.Effective.Decision)
+			}
+		}
+	}
 
 	builder.WriteString("\n\n## Open questions\n\n")
 	if len(b.Questions) == 0 {

@@ -27,12 +27,20 @@ func legacyRelationshipsDB(t *testing.T, invalid bool) string {
 	if err := db.AutoMigrate(&projectRow{}, &taskRow{}, &taskPathScopeRow{}, &taskAcceptanceCriterionRow{}, &decisionRow{}, &decisionPathScopeRow{}, &questionRow{}, &questionPathScopeRow{}, &releaseRow{}, &attachmentRow{}, &syncSettingsRow{}, &mcpReplayRow{}); err != nil {
 		t.Fatal(err)
 	}
+	// Seed through the current task repository, then remove this empty table to
+	// retain the legacy schema under test.
+	if err := db.Exec("CREATE TABLE task_decision_refs (task_id INTEGER, decision_id INTEGER, position INTEGER)").Error; err != nil {
+		t.Fatal(err)
+	}
 	ensureTestProject(t, db, 1)
 	tr := NewTaskRepository(db)
 	parent := createTestTask(t, tr, task.Task{ProjectID: 1, Title: "parent"})
 	child := createTestTask(t, tr, task.Task{ProjectID: 1, Title: "child", ParentID: &parent.ID})
 	createTestQuestionRecord(t, NewQuestionRepository(db), question.Question{ProjectID: 1, Question: "question", TaskID: &child.ID})
 	createTestAttachment(t, NewAttachmentRepository(db), attachment.Attachment{ProjectID: 1, TaskID: &child.ID, Filename: "spec.md", Path: "/tmp/legacy-spec", MediaType: "text/plain"}, "text")
+	if err := db.Exec("DROP TABLE task_decision_refs").Error; err != nil {
+		t.Fatal(err)
+	}
 	// Deleted identifiers must remain retired after rebuilding AUTOINCREMENT tables.
 	if err := db.Create(&taskRow{ID: 900, ProjectID: 1, Number: 900, Title: "retired", Status: "unassigned", CreatedAt: testNow, UpdatedAt: testNow}).Error; err != nil {
 		t.Fatal(err)

@@ -2485,3 +2485,50 @@ func TestStartTaskRequiresExplicitTakeover(t *testing.T) {
 		t.Fatalf("replay = %+v", replay.Task)
 	}
 }
+
+func TestExplicitTaskDecisionsResolveSupersession(t *testing.T) {
+	server, _ := newTestServerVersion(t, "2")
+	session := connectTestClient(t, server)
+	created := callTool[createTaskV2Output](t, session, "create_task", map[string]any{"title": "Auth"})
+	decision1 := callTool[decisionView](t, session, "record_decision", map[string]any{"request_id": "decision-1", "title": "Original", "decision": "Original rule", "status": "accepted"})
+	extra := callTool[decisionView](t, session, "record_decision", map[string]any{"request_id": "extra", "title": "Architecture", "decision": "Separate rule", "status": "accepted"})
+	withoutRefs := callTool[executionBundleV2View](t, session, "get_task_execution_bundle", map[string]any{"task_id": created.Task.ID})
+	if len(withoutRefs.RelatedDecisions) != 0 {
+		t.Fatalf("unreferenced decisions injected: %+v", withoutRefs.RelatedDecisions)
+	}
+	proposed := callTool[decisionView](t, session, "record_decision", map[string]any{"request_id": "proposed", "title": "Proposal", "decision": "Maybe"})
+	failed, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{Name: "update_task", Arguments: map[string]any{"task_id": created.Task.ID, "decision_ids": []string{proposed.ID}}})
+	if err != nil || !failed.IsError {
+		t.Fatalf("proposed reference = %+v, %v", failed, err)
+	}
+	updated := callTool[taskView](t, session, "update_task", map[string]any{"task_id": created.Task.ID, "decision_ids": []string{decision1.ID, extra.ID}})
+	if len(updated.DecisionIDs) != 2 || updated.DecisionIDs[0] != decision1.ID || updated.DecisionIDs[1] != extra.ID {
+		t.Fatalf("task references = %+v", updated.DecisionIDs)
+	}
+	startArgs := map[string]any{"task_id": created.Task.ID, "request_id": "start-decisions"}
+	first := callTool[executionBundleV2View](t, session, "start_task", startArgs)
+	if len(first.RelatedDecisions) != 2 || first.RelatedDecisions[0].Effective.ID != decision1.ID || first.RelatedDecisions[1].Effective.ID != extra.ID {
+		t.Fatalf("start bundle = %+v", first.RelatedDecisions)
+	}
+	decision2 := callTool[decisionView](t, session, "record_decision", map[string]any{"request_id": "decision-2", "title": "Replacement", "decision": "Updated rule", "status": "accepted", "supersedes_id": decision1.ID})
+	decision3 := callTool[decisionView](t, session, "record_decision", map[string]any{"request_id": "decision-3", "title": "Final", "decision": "Final rule", "status": "accepted", "supersedes_id": decision2.ID})
+	callTool[taskView](t, session, "update_task", map[string]any{"task_id": created.Task.ID, "decision_ids": []string{decision1.ID, extra.ID}})
+	for _, name := range []string{"start_task", "get_task_execution_bundle"} {
+		args := map[string]any{"task_id": created.Task.ID}
+		if name == "start_task" {
+			args = startArgs
+		}
+		got := callTool[executionBundleV2View](t, session, name, args)
+		if len(got.RelatedDecisions) != 2 || got.RelatedDecisions[0].ReferencedID != decision1.ID || got.RelatedDecisions[0].Effective.ID != decision3.ID || got.RelatedDecisions[1].Effective.ID != extra.ID {
+			t.Fatalf("%s references = %+v", name, got.RelatedDecisions)
+		}
+	}
+	cleared := callTool[taskView](t, session, "update_task", map[string]any{"task_id": created.Task.ID, "decision_ids": []string{}})
+	if len(cleared.DecisionIDs) != 0 {
+		t.Fatalf("cleared references = %+v", cleared.DecisionIDs)
+	}
+	bundle := callTool[executionBundleV2View](t, session, "get_task_execution_bundle", map[string]any{"task_id": created.Task.ID})
+	if len(bundle.RelatedDecisions) != 0 {
+		t.Fatalf("unexpected references = %+v", bundle.RelatedDecisions)
+	}
+}

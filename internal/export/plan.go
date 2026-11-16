@@ -271,6 +271,19 @@ func parseTask(item TaskSnapshot) (task.Task, error) {
 	if err != nil {
 		return task.Task{}, fmt.Errorf("snapshot task %s partial reason: %w", id, err)
 	}
+	decisionIDs := make([]core.DecisionID, 0, len(item.DecisionIDs))
+	seenDecisions := make(map[core.DecisionID]bool)
+	for _, value := range item.DecisionIDs {
+		parsed, err := core.ParseDecisionID(value)
+		if err != nil {
+			return task.Task{}, fmt.Errorf("snapshot task %s decision: %w", id, err)
+		}
+		if seenDecisions[parsed] {
+			return task.Task{}, fmt.Errorf("%w: duplicate task decision %s", core.ErrInvalidInput, value)
+		}
+		seenDecisions[parsed] = true
+		decisionIDs = append(decisionIDs, parsed)
+	}
 	if item.CompletionRatio == nil {
 		if partialReason != nil {
 			return task.Task{}, fmt.Errorf(
@@ -297,6 +310,7 @@ func parseTask(item TaskSnapshot) (task.Task, error) {
 	}
 	return task.Task{
 		ID:                      id,
+		DecisionIDs:             decisionIDs,
 		Number:                  core.TaskNumber(id),
 		ParentID:                parent,
 		Title:                   title,
@@ -480,11 +494,36 @@ func validateReferences(parsed *parsedSnapshot) error {
 		releases[item.ID] = true
 	}
 	decisions := make(map[core.DecisionID]bool, len(parsed.decisions))
+	decisionRecords := make(map[core.DecisionID]decision.Decision, len(parsed.decisions))
 	for _, item := range parsed.decisions {
 		decisions[item.ID] = true
+		decisionRecords[item.ID] = item
 	}
 	tasks := make(map[core.TaskID]bool, len(parsed.tasks))
 	for _, item := range parsed.tasks {
+		for _, id := range item.DecisionIDs {
+			if !decisions[id] {
+				return fmt.Errorf("%w: task %s references missing decision %s", core.ErrInvalidInput, item.ID, id)
+			}
+			seen := make(map[core.DecisionID]bool)
+			for {
+				if seen[id] {
+					return fmt.Errorf("%w: task %s references a decision supersession cycle", core.ErrInvalidInput, item.ID)
+				}
+				seen[id] = true
+				current, ok := decisionRecords[id]
+				if !ok {
+					return fmt.Errorf("%w: task %s references missing decision %s", core.ErrInvalidInput, item.ID, id)
+				}
+				if current.Status == decision.StatusAccepted && current.SupersededByID == nil {
+					break
+				}
+				if current.Status != decision.StatusSuperseded || current.SupersededByID == nil {
+					return fmt.Errorf("%w: task %s references a decision without an accepted successor", core.ErrInvalidInput, item.ID)
+				}
+				id = *current.SupersededByID
+			}
+		}
 		tasks[item.ID] = true
 	}
 
@@ -674,6 +713,9 @@ func buildPlan(parsed *parsedSnapshot, inventory Inventory, target core.ProjectI
 		item.ParentID = mapOptionalTaskID(item.ParentID, taskIDs)
 		item.ReleaseID = mapOptionalReleaseID(item.ReleaseID, releaseIDs)
 		item.PartialReasonDecisionID = mapOptionalDecisionID(item.PartialReasonDecisionID, decisionIDs)
+		for i, id := range item.DecisionIDs {
+			item.DecisionIDs[i] = decisionIDs[id]
+		}
 	}
 	plan.Tasks = tasks
 

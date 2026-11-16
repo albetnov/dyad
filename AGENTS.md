@@ -2,11 +2,11 @@
 
 Dyad is a local-first, TUI-first project tracker and operational ledger for humans and AI coding agents.
 
-Product behavior is defined by the Dyad ledger: the authoritative technical specification is the attachment on task TSK-38. Read it with MCP `get_attachment` (or `dyad attachment show ATT-n --content`); `list_attachments` and `dyad attachment list TSK-38 --json` give the attachment IDs, and `dyad search "technical specification"` finds it when the task ID is unknown. `README.md` is the public overview. This file is the engineering contract for the repository. Follow it unless a task explicitly overrides it. If the code and this document disagree, fix both in the same change.
+Product behavior is defined by [docs/specification.md](docs/specification.md); [docs/architecture.md](docs/architecture.md) describes the architecture. These repository files are canonical and readable without Dyad. Ledger attachments may preserve snapshots for traceability. `README.md` is the public overview. This file is the engineering contract for the repository. Follow it unless a task explicitly overrides it. If the code and this document disagree, fix both in the same change.
 
 ## Self-tracking
 
-This repository is tracked by Dyad itself: the project is registered in the central XDG database and every non-trivial change is a Dyad task. The ledger is the source of truth for work and context. Markdown files are not a substitute for task, decision, or question records.
+This repository is tracked by Dyad itself: the project is registered in the central XDG database and every non-trivial change is a Dyad task. The ledger is the source of truth for task, decision, and question records; the repository holds the canonical product and architecture documents.
 
 Use MCP contract v2 for new clients: `dyad mcp --api-version=2`. Setup writes this selector for new agent configurations. The binary still defaults to v1 for existing configurations; use v1 with `dyad mcp --api-version=1` when preserving an older client contract.
 
@@ -134,7 +134,7 @@ cmd/dyad
          ├── internal/mcp
          ├── internal/tui
          ├── internal/project ──> internal/core
-         ├── internal/task ─────> internal/core, internal/release
+         ├── internal/task ─────> internal/core, internal/decision, internal/release
          ├── internal/question ──> internal/task, internal/release, internal/core
          ├── internal/release ──> internal/core
          ├── internal/attachment ──> internal/task, internal/core
@@ -265,7 +265,7 @@ TUI testing:
 - Send all diagnostics to stderr or a file. Do not use `fmt.Println`, `log.Print`, or Cobra help output on stdout while serving MCP.
 - MCP tool handlers stay thin: validate input, call a feature service, format the result.
 - Translate domain errors into structured MCP errors. Do not leak SQL or internal paths.
-- Keep tool names and schemas stable. Document breaking changes in the specification attachment and in the tool description itself.
+- Keep tool names and schemas stable. Document breaking changes in the repository specification and in the tool description itself.
 - Resolve the project from `$PWD` at startup or per tool call. Never create repository-local state beyond an explicitly enabled `dyad sync` mirror.
 
 ## 7. SQLite and GORM conventions
@@ -308,7 +308,7 @@ Use table-driven tests, `t.Helper`, `t.Cleanup`, and `t.TempDir`. Avoid sleeps a
 - Preserve the untracked-files rule at the top of this document.
 - Keep changes focused. Do not mix refactors, formatting, and behavior changes without a reason.
 - Update this guide when an architecture rule changes.
-- Update the specification when product behavior changes: attach the revised file to TSK-38 and record the change in an ADR. Never recreate a repository Markdown copy.
-- Keep `README.md` a user overview: what Dyad is, install, quickstart, agent setup, state layout, a short command list, uninstall, and license. Contracts and internals belong in the specification attachment, UI grammar in `DESIGN.md`, and the full command and key surfaces in `dyad --help` and the dashboard's `?` reference (DEC-69).
+- Update `docs/specification.md` when product behavior changes and `docs/architecture.md` when architecture changes. Attach a snapshot when traceability warrants it; record consequential architectural decisions as ADRs.
+- Keep `README.md` a user overview: what Dyad is, install, quickstart, agent setup, state layout, a short command list, uninstall, and license. Contracts and internals belong in the repository specification and architecture, UI grammar in `DESIGN.md`, and the full command and key surfaces in `dyad --help` and the dashboard's `?` reference (DEC-100).
 - Track non-trivial work as Dyad tasks instead of ad-hoc notes; see [Self-tracking](#self-tracking).
 - Record consequential architectural decisions as ADRs in the same change that establishes them.

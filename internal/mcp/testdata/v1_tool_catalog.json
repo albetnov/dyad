@@ -168,6 +168,16 @@
           "description": "creation timestamp",
           "type": "string"
         },
+        "decision_ids": {
+          "description": "explicitly referenced decision identifiers",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
         "description": {
           "description": "task description",
           "type": "string"
@@ -351,6 +361,16 @@
         "created_at": {
           "description": "creation timestamp",
           "type": "string"
+        },
+        "decision_ids": {
+          "description": "explicitly referenced decision identifiers",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
         },
         "description": {
           "description": "task description",
@@ -576,6 +596,16 @@
                   "created_at": {
                     "description": "creation timestamp",
                     "type": "string"
+                  },
+                  "decision_ids": {
+                    "description": "explicitly referenced decision identifiers",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
                   },
                   "description": {
                     "description": "task description",
@@ -1096,6 +1126,16 @@
                   "created_at": {
                     "description": "creation timestamp",
                     "type": "string"
+                  },
+                  "decision_ids": {
+                    "description": "explicitly referenced decision identifiers",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
                   },
                   "description": {
                     "description": "task description",
@@ -1942,6 +1982,16 @@
                 "description": "creation timestamp",
                 "type": "string"
               },
+              "decision_ids": {
+                "description": "explicitly referenced decision identifiers",
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
               "description": {
                 "description": "task description",
                 "type": "string"
@@ -2011,7 +2061,7 @@
           ]
         },
         "decisions": {
-          "description": "project-wide decision log entries; task bundles do not include decisions",
+          "description": "legacy decision field; explicit references appear in related_decisions",
           "items": {
             "additionalProperties": false,
             "properties": {
@@ -2170,6 +2220,16 @@
               "description": "creation timestamp",
               "type": "string"
             },
+            "decision_ids": {
+              "description": "explicitly referenced decision identifiers",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
             "description": {
               "description": "task description",
               "type": "string"
@@ -2317,6 +2377,117 @@
             "array"
           ]
         },
+        "related_decisions": {
+          "description": "explicit task references and their effective decisions",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "effective": {
+                "additionalProperties": false,
+                "description": "currently effective accepted decision",
+                "properties": {
+                  "consequences": {
+                    "description": "expected consequences",
+                    "type": "string"
+                  },
+                  "context": {
+                    "description": "background context",
+                    "type": "string"
+                  },
+                  "created_at": {
+                    "description": "creation timestamp",
+                    "type": "string"
+                  },
+                  "decided_at": {
+                    "description": "acceptance or rejection timestamp",
+                    "type": "string"
+                  },
+                  "decision": {
+                    "description": "chosen decision",
+                    "type": "string"
+                  },
+                  "id": {
+                    "description": "decision identifier",
+                    "type": "string"
+                  },
+                  "options_considered": {
+                    "description": "options considered before deciding",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
+                  },
+                  "path_scopes": {
+                    "description": "relative path scopes or globs",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
+                  },
+                  "project_id": {
+                    "description": "project identifier",
+                    "type": "string"
+                  },
+                  "status": {
+                    "description": "decision status",
+                    "type": "string"
+                  },
+                  "superseded_at": {
+                    "description": "supersession timestamp",
+                    "type": "string"
+                  },
+                  "superseded_by_id": {
+                    "description": "replacement decision",
+                    "type": "string"
+                  },
+                  "supersedes_id": {
+                    "description": "decision superseded by this one",
+                    "type": "string"
+                  },
+                  "title": {
+                    "description": "decision title",
+                    "type": "string"
+                  },
+                  "updated_at": {
+                    "description": "last update timestamp",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "project_id",
+                  "title",
+                  "options_considered",
+                  "decision",
+                  "path_scopes",
+                  "status",
+                  "created_at",
+                  "updated_at"
+                ],
+                "type": "object"
+              },
+              "referenced_id": {
+                "description": "decision explicitly referenced by the task",
+                "type": "string"
+              }
+            },
+            "required": [
+              "referenced_id",
+              "effective"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
         "task": {
           "additionalProperties": false,
           "description": "the requested task with structured context",
@@ -2376,6 +2547,16 @@
             "created_at": {
               "description": "creation timestamp",
               "type": "string"
+            },
+            "decision_ids": {
+              "description": "explicitly referenced decision identifiers",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
             },
             "description": {
               "description": "task description",
@@ -2977,6 +3158,16 @@
               "created_at": {
                 "description": "creation timestamp",
                 "type": "string"
+              },
+              "decision_ids": {
+                "description": "explicitly referenced decision identifiers",
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
               },
               "description": {
                 "description": "task description",
@@ -4063,6 +4254,16 @@
           "description": "clear the release milestone; cannot be combined with a non-empty release_id",
           "type": "boolean"
         },
+        "decision_ids": {
+          "description": "replacement explicit accepted decision references; empty array clears them",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
         "description": {
           "description": "new task description; empty string clears it",
           "type": [
@@ -4169,6 +4370,16 @@
         "created_at": {
           "description": "creation timestamp",
           "type": "string"
+        },
+        "decision_ids": {
+          "description": "explicitly referenced decision identifiers",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
         },
         "description": {
           "description": "task description",
@@ -4325,6 +4536,16 @@
           "description": "creation timestamp",
           "type": "string"
         },
+        "decision_ids": {
+          "description": "explicitly referenced decision identifiers",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
         "description": {
           "description": "task description",
           "type": "string"
@@ -4438,6 +4659,16 @@
               "clear_release": {
                 "description": "clear the release milestone; cannot be combined with a non-empty release_id",
                 "type": "boolean"
+              },
+              "decision_ids": {
+                "description": "replacement explicit accepted decision references; empty array clears them",
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
               },
               "description": {
                 "description": "new task description; empty string clears it",
@@ -4581,6 +4812,16 @@
                   "created_at": {
                     "description": "creation timestamp",
                     "type": "string"
+                  },
+                  "decision_ids": {
+                    "description": "explicitly referenced decision identifiers",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
                   },
                   "description": {
                     "description": "task description",

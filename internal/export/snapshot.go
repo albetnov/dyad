@@ -67,6 +67,10 @@ func snapshotFromDataset(dataset Dataset, exportedAt time.Time) Snapshot {
 	tasks := append([]task.Task(nil), dataset.Tasks...)
 	sort.Slice(tasks, func(i, j int) bool { return tasks[i].ID < tasks[j].ID })
 	for _, item := range tasks {
+		decisionIDs := make([]string, 0, len(item.DecisionNumbers))
+		for _, number := range item.DecisionNumbers {
+			decisionIDs = append(decisionIDs, number.String())
+		}
 		criteria := make([]AcceptanceCriterionSnapshot, 0, len(item.AcceptanceCriteria))
 		for _, criterion := range item.AcceptanceCriteria {
 			criteria = append(criteria, AcceptanceCriterionSnapshot{
@@ -81,6 +85,7 @@ func snapshotFromDataset(dataset Dataset, exportedAt time.Time) Snapshot {
 			Description:             item.Description,
 			PathScopes:              append([]string(nil), item.PathScopes...),
 			AcceptanceCriteria:      criteria,
+			DecisionIDs:             decisionIDs,
 			ReleaseID:               releaseNumberString(item.ReleaseNumber),
 			Status:                  item.Status.String(),
 			CompletionRatio:         cloneFloat(item.CompletionRatio),

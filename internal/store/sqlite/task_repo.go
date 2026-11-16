@@ -251,6 +251,15 @@ func (r *TaskRepository) UpdateInfo(ctx context.Context, id core.TaskID, update 
 				return err
 			}
 		}
+		if update.DecisionIDs != nil {
+			var row taskRow
+			if err := tx.Select("project_id").First(&row, int64(id)).Error; err != nil {
+				return err
+			}
+			if err := replaceTaskDecisionRefs(ctx, tx, row.ProjectID, int64(id), *update.DecisionIDs); err != nil {
+				return err
+			}
+		}
 		return nil
 	})
 	if err != nil {
@@ -262,6 +271,9 @@ func (r *TaskRepository) UpdateInfo(ctx context.Context, id core.TaskID, update 
 // Delete removes a task and its structured context by ID.
 func (r *TaskRepository) Delete(ctx context.Context, id core.TaskID) error {
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("DELETE FROM task_decision_refs WHERE task_id = ?", int64(id)).Error; err != nil {
+			return err
+		}
 		if _, err := gorm.G[taskPathScopeRow](tx).
 			Where("task_id = ?", int64(id)).
 			Delete(ctx); err != nil {

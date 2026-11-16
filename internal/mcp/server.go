@@ -222,7 +222,7 @@ Claim metadata is self-reported and advisory. It never blocks an update.
 Use task IDs such as TSK-1. Use create_task, update_task, update_task_status,
 and delete_task for one task, or create_tasks, update_tasks, and delete_tasks
 for batches with per-item results. Use get_task_execution_bundle for prompt-ready
-task context including parent, children, relevant anchored, path-scoped, or project-wide open questions, and attachments; decisions remain in the project log. Use raise_decision_request,
+task context including parent, children, explicit decision references, relevant open questions, and attachments; decisions remain project-wide records. Use raise_decision_request,
 list_decisions, get_decision, update_decision_status, and supersede_decision
 for architectural decision records. Use raise_open_question, list_questions,
 get_question, and resolve_open_question for contextual open questions.
@@ -344,7 +344,7 @@ func NewVersioned(ctx context.Context, apiVersion string, projectID core.Project
 	if apiVersion == "1" {
 		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "claim_task", Description: "Record advisory claim metadata. A competing claimant requires takeover=true."}, s.claimTask)
 	} else {
-		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "start_task", Description: "Claim an existing task and return its execution context, including the task bundle. Use the returned context directly. Requires a request_id; a competing claimant requires takeover=true."}, s.startTask)
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "start_task", Description: "Claim an existing task and return its execution context, including the task bundle. Use the returned context directly. Requires a request_id; a competing claimant requires takeover=true. Retries do not repeat the claim and refresh context so decision references resolve to current guidance."}, s.startTask)
 	}
 
 	if apiVersion == "1" {

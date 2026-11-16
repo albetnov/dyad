@@ -163,6 +163,9 @@ func (r *fakeRepository) UpdateInfo(_ context.Context, id core.TaskID, update In
 	if update.AcceptanceCriteria != nil {
 		task.AcceptanceCriteria = append([]AcceptanceCriterion{}, (*update.AcceptanceCriteria)...)
 	}
+	if update.DecisionIDs != nil {
+		task.DecisionIDs = append([]core.DecisionID{}, (*update.DecisionIDs)...)
+	}
 	if update.ClearParent {
 		task.ParentID = nil
 	} else if update.ParentID != nil {
@@ -1622,4 +1625,40 @@ func taskIDs(tasks []Task) []core.TaskID {
 
 func releaseIDPtr(id core.ReleaseID) *core.ReleaseID {
 	return &id
+}
+
+func TestTaskDecisionReferenceValidation(t *testing.T) {
+	service, _, decisions := newTestServiceWithDecisions()
+	item := addTestTask(t, service, 1, "Task")
+	decisions.decisions[1] = acceptedDecision(1, 1)
+	decisions.decisions[2] = acceptedDecision(2, 2)
+	decisions.decisions[3] = decision.Decision{ID: 3, ProjectID: 1, Status: decision.StatusProposed}
+	for _, tc := range []struct {
+		name string
+		ids  []core.DecisionID
+		want error
+	}{
+		{"cross project", []core.DecisionID{2}, core.ErrConflict},
+		{"proposed", []core.DecisionID{3}, core.ErrInvalidInput},
+		{"missing", []core.DecisionID{4}, core.ErrNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := service.UpdateInfo(context.Background(), UpdateInfoInput{TaskID: item.ID, DecisionIDs: &tc.ids})
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("error = %v, want %v", err, tc.want)
+			}
+		})
+	}
+	ids := []core.DecisionID{1, 1}
+	updated, err := service.UpdateInfo(context.Background(), UpdateInfoInput{TaskID: item.ID, DecisionIDs: &ids})
+	if err != nil || len(updated.DecisionIDs) != 1 {
+		t.Fatalf("update = %+v, %v", updated, err)
+	}
+	first := decisions.decisions[1]
+	first.Status = decision.StatusSuperseded
+	first.SupersededByID = new(core.DecisionID(1))
+	decisions.decisions[1] = first
+	if _, err := service.Bundle(context.Background(), item.ID); !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("cycle error = %v", err)
+	}
 }

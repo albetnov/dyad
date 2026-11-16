@@ -4,13 +4,22 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/albetnov/dyad/internal/decision"
 )
+
+// RelatedDecision preserves the explicit reference and its effective successor.
+type RelatedDecision struct {
+	Referenced decision.Decision
+	Effective  decision.Decision
+}
 
 // ExecutionBundle is the prompt-ready context for a task.
 type ExecutionBundle struct {
-	Task     Task
-	Parent   *Task
-	Children []Task
+	Task             Task
+	Parent           *Task
+	Children         []Task
+	RelatedDecisions []RelatedDecision
 }
 
 // Markdown renders the bundle in a deterministic, prompt-ready form.

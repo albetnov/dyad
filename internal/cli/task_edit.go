@@ -18,6 +18,8 @@ func newTaskEditCommand(deps Deps) *cobra.Command {
 		releaseValue    string
 		pathScopes      []string
 		acceptance      []string
+		decisionValues  []string
+		clearDecisions  bool
 		clearParent     bool
 		clearRelease    bool
 		clearPathScopes bool
@@ -35,6 +37,21 @@ func newTaskEditCommand(deps Deps) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			input := task.UpdateInfoInput{}
 			changed := false
+			if clearDecisions && cmd.Flags().Changed("decision") {
+				return fmt.Errorf("%w: --decision and --clear-decisions cannot be used together", core.ErrInvalidInput)
+			}
+			if clearDecisions || cmd.Flags().Changed("decision") {
+				ids := make([]core.DecisionID, 0, len(decisionValues))
+				for _, value := range decisionValues {
+					id, err := parseDecisionIDArg(deps, cmd.Context(), value)
+					if err != nil {
+						return err
+					}
+					ids = append(ids, id)
+				}
+				input.DecisionIDs = &ids
+				changed = true
+			}
 			if cmd.Flags().Changed("title") {
 				input.Title = &title
 				changed = true
@@ -149,6 +166,8 @@ func newTaskEditCommand(deps Deps) *cobra.Command {
 	cmd.Flags().StringVar(&description, "description", "", "new task description; an empty value clears it")
 	cmd.Flags().StringArrayVar(&pathScopes, "path-scope", nil, "relative path scope or glob (repeatable)")
 	cmd.Flags().StringArrayVar(&acceptance, "acceptance", nil, "acceptance criterion text (repeatable)")
+	cmd.Flags().StringArrayVar(&decisionValues, "decision", nil, "replace explicit decision references (repeatable)")
+	cmd.Flags().BoolVar(&clearDecisions, "clear-decisions", false, "remove all explicit decision references")
 	cmd.Flags().StringVar(&parentValue, "parent", "", "new parent task ID; an empty value clears the parent")
 	cmd.Flags().StringVar(&releaseValue, "release", "", "release milestone ID such as REL-1; an empty value clears the release")
 	cmd.Flags().BoolVar(&clearParent, "clear-parent", false, "remove the parent task")

@@ -146,8 +146,9 @@ Run `dyad global` to open Global Glance from any directory. It summarizes task s
 
 - `dyad --help` and `dyad <command> --help` — every command and flag.
 - `?` inside the dashboard — the full key reference.
-- `AGENTS.md` — the engineering contract if you want to contribute.
-- The authoritative technical specification lives in Dyad's own ledger, attached to task `TSK-38` of the Dyad project. Once the repository is registered, read it with `dyad attachment list TSK-38` and `dyad attachment show ATT-n --content`.
+- [Technical specification](docs/specification.md) — product requirements and contracts.
+- [Architecture](docs/architecture.md) — system boundaries, storage, and data flow.
+- [AGENTS.md](AGENTS.md) — the engineering contract for contributors and agents.
 
 ## Uninstall
 

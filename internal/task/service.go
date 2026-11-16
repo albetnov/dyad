@@ -96,6 +96,7 @@ type UpdateInfoInput struct {
 	Description        *string
 	PathScopes         *[]string
 	AcceptanceCriteria *[]AcceptanceCriterion
+	DecisionIDs        *[]core.DecisionID
 	ParentID           *core.TaskID
 	ClearParent        bool
 	ReleaseID          *core.ReleaseID
@@ -415,7 +416,7 @@ func (s *Service) UpdateInfo(ctx context.Context, input UpdateInfoInput) (Task, 
 	}
 	if input.Title == nil && input.Description == nil && input.PathScopes == nil &&
 		input.AcceptanceCriteria == nil && input.ParentID == nil && !input.ClearParent &&
-		input.ReleaseID == nil && !input.ClearRelease {
+		input.ReleaseID == nil && !input.ClearRelease && input.DecisionIDs == nil {
 		return Task{}, fmt.Errorf("%w: at least one task field is required", core.ErrInvalidInput)
 	}
 	if input.ParentID != nil && input.ClearParent {
@@ -467,6 +468,37 @@ func (s *Service) UpdateInfo(ctx context.Context, input UpdateInfoInput) (Task, 
 	if err := s.validateRelease(ctx, current.ProjectID, input.ReleaseID); err != nil {
 		return Task{}, err
 	}
+	if input.DecisionIDs != nil {
+		seen := make(map[core.DecisionID]bool)
+		existing := make(map[core.DecisionID]bool, len(current.DecisionIDs))
+		for _, id := range current.DecisionIDs {
+			existing[id] = true
+		}
+		ids := make([]core.DecisionID, 0, len(*input.DecisionIDs))
+		for _, id := range *input.DecisionIDs {
+			if seen[id] {
+				continue
+			}
+			if !existing[id] {
+				if !id.Valid() {
+					return Task{}, fmt.Errorf("%w: decision reference id is required", core.ErrInvalidInput)
+				}
+				found, err := s.decisions.Get(ctx, id)
+				if err != nil {
+					return Task{}, fmt.Errorf("load referenced decision: %w", err)
+				}
+				if found.ProjectID != current.ProjectID {
+					return Task{}, fmt.Errorf("%w: referenced decision belongs to another project", core.ErrConflict)
+				}
+				if found.Status != decision.StatusAccepted {
+					return Task{}, fmt.Errorf("%w: referenced decision must be accepted", core.ErrInvalidInput)
+				}
+			}
+			seen[id] = true
+			ids = append(ids, id)
+		}
+		update.DecisionIDs = &ids
+	}
 
 	updated, err := s.repo.UpdateInfo(ctx, input.TaskID, update, s.clock.Now())
 	if err != nil {
@@ -516,6 +548,35 @@ func (s *Service) Bundle(ctx context.Context, id core.TaskID) (ExecutionBundle, 
 	bundle := ExecutionBundle{
 		Task:     current,
 		Children: make([]Task, 0),
+	}
+	for _, id := range current.DecisionIDs {
+		original, err := s.decisions.Get(ctx, id)
+		if err != nil {
+			return ExecutionBundle{}, fmt.Errorf("load referenced decision: %w", err)
+		}
+		effective := original
+		seen := map[core.DecisionID]bool{original.ID: true}
+		for effective.SupersededByID != nil {
+			if effective.Status != decision.StatusSuperseded {
+				return ExecutionBundle{}, fmt.Errorf("%w: invalid decision supersession chain", core.ErrConflict)
+			}
+			next := *effective.SupersededByID
+			if seen[next] {
+				return ExecutionBundle{}, fmt.Errorf("%w: decision supersession cycle", core.ErrConflict)
+			}
+			seen[next] = true
+			effective, err = s.decisions.Get(ctx, next)
+			if err != nil {
+				return ExecutionBundle{}, fmt.Errorf("load superseding decision: %w", err)
+			}
+			if effective.ProjectID != current.ProjectID {
+				return ExecutionBundle{}, fmt.Errorf("%w: superseding decision belongs to another project", core.ErrConflict)
+			}
+		}
+		if original.ProjectID != current.ProjectID || effective.Status != decision.StatusAccepted {
+			return ExecutionBundle{}, fmt.Errorf("%w: referenced decision has no accepted effective decision", core.ErrConflict)
+		}
+		bundle.RelatedDecisions = append(bundle.RelatedDecisions, RelatedDecision{Referenced: original, Effective: effective})
 	}
 	if current.ParentID != nil {
 		parent, err := s.repo.Get(ctx, *current.ParentID)

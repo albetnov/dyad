@@ -94,6 +94,11 @@ func (s *Service) Start(ctx context.Context, in StartInput) (task.Task, bundle.B
 			}
 			return startResult{Task: claimed, Context: contextBundle}, nil
 		})
+		// A replay must not return architectural guidance that has since been
+		// superseded. The claim is replayed, while its execution context is fresh.
+		if replayErr == nil && replayed && u.LoadContext != nil {
+			result.Context, replayErr = u.LoadContext(ctx, result.Task.ID)
+		}
 		return replayErr
 	})
 	if err == nil && !replayed {
@@ -146,6 +151,9 @@ func (s *Service) CreateStart(ctx context.Context, in CreateStartInput) (task.Ta
 			}
 			return startResult{Task: claimed, Context: contextBundle}, nil
 		})
+		if e == nil && replayed && u.LoadContext != nil {
+			result.Context, e = u.LoadContext(ctx, result.Task.ID)
+		}
 		return e
 	})
 	if err == nil && !replayed {

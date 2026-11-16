@@ -40,6 +40,7 @@ type taskOutput struct {
 	Description             string                      `json:"description,omitempty"`
 	PathScopes              []string                    `json:"path_scopes"`
 	AcceptanceCriteria      []acceptanceCriterionOutput `json:"acceptance_criteria"`
+	DecisionIDs             []string                    `json:"decision_ids,omitempty"`
 	ReleaseID               string                      `json:"release_id,omitempty"`
 	Status                  string                      `json:"status"`
 	ClaimedBy               string                      `json:"claimed_by,omitempty"`
@@ -137,13 +138,19 @@ type bulkTaskOutcome struct {
 }
 
 type executionBundleOutput struct {
-	Task        taskOutput         `json:"task"`
-	Parent      *taskOutput        `json:"parent,omitempty"`
-	Children    []taskOutput       `json:"children"`
-	Decisions   []decisionOutput   `json:"decisions"`
-	Questions   []questionOutput   `json:"questions"`
-	Attachments []attachmentOutput `json:"attachments"`
-	Markdown    string             `json:"markdown"`
+	Task             taskOutput              `json:"task"`
+	Parent           *taskOutput             `json:"parent,omitempty"`
+	Children         []taskOutput            `json:"children"`
+	Decisions        []decisionOutput        `json:"decisions"`
+	RelatedDecisions []relatedDecisionOutput `json:"related_decisions,omitempty"`
+	Questions        []questionOutput        `json:"questions"`
+	Attachments      []attachmentOutput      `json:"attachments"`
+	Markdown         string                  `json:"markdown"`
+}
+
+type relatedDecisionOutput struct {
+	ReferencedID string         `json:"referenced_id"`
+	Effective    decisionOutput `json:"effective"`
 }
 
 func writeProject(w io.Writer, p project.Project, asJSON bool) error {
@@ -657,6 +664,9 @@ func writeBundle(w io.Writer, b bundle.Bundle, asJSON bool) error {
 		Attachments: attachments,
 		Markdown:    b.Markdown(),
 	}
+	for _, related := range b.RelatedDecisions {
+		output.RelatedDecisions = append(output.RelatedDecisions, relatedDecisionOutput{ReferencedID: related.Referenced.Number.String(), Effective: decisionToOutput(related.Effective)})
+	}
 	if b.Parent != nil {
 		parent := taskToOutput(*b.Parent)
 		output.Parent = &parent
@@ -702,6 +712,9 @@ func taskToOutput(t task.Task) taskOutput {
 		LastSummary:        t.LastSummary,
 		CreatedAt:          t.CreatedAt.UTC().Format(time.RFC3339Nano),
 		UpdatedAt:          t.UpdatedAt.UTC().Format(time.RFC3339Nano),
+	}
+	for _, number := range t.DecisionNumbers {
+		output.DecisionIDs = append(output.DecisionIDs, number.String())
 	}
 	if t.ParentNumber != nil {
 		output.ParentID = t.ParentNumber.String()
