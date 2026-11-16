@@ -274,9 +274,10 @@ func (s *Service) resolve(ctx context.Context, input ResolveInput, chosen string
 	return Resolution{Question: resolved, Decision: promoted}, nil
 }
 
-// Matching returns open questions anchored to the task or its release. An
-// unanchored question is project-wide and matches every task.
-func (s *Service) Matching(ctx context.Context, projectID core.ProjectID, taskID core.TaskID, releaseID *core.ReleaseID) ([]Question, error) {
+// Matching returns open questions anchored to the task or its release, or
+// unanchored questions with overlapping scopes. Unanchored unscoped questions
+// are project-wide.
+func (s *Service) Matching(ctx context.Context, projectID core.ProjectID, taskID core.TaskID, releaseID *core.ReleaseID, scopes []string) ([]Question, error) {
 	if !projectID.Valid() {
 		return nil, fmt.Errorf("%w: project id is required", core.ErrInvalidInput)
 	}
@@ -301,7 +302,7 @@ func (s *Service) Matching(ctx context.Context, projectID core.ProjectID, taskID
 			}
 			continue
 		}
-		if candidate.TaskID == nil && candidate.ReleaseID == nil {
+		if len(candidate.PathScopes) == 0 || pathscope.Overlaps(candidate.PathScopes, scopes) {
 			matches = append(matches, candidate)
 		}
 	}

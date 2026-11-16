@@ -20,9 +20,9 @@ type TaskBundler interface {
 	Bundle(ctx context.Context, id core.TaskID) (task.ExecutionBundle, error)
 }
 
-// QuestionMatcher returns open questions relevant to a task or its release.
+// QuestionMatcher returns open questions relevant to a task, release, or paths.
 type QuestionMatcher interface {
-	Matching(ctx context.Context, projectID core.ProjectID, taskID core.TaskID, releaseID *core.ReleaseID) ([]question.Question, error)
+	Matching(ctx context.Context, projectID core.ProjectID, taskID core.TaskID, releaseID *core.ReleaseID, scopes []string) ([]question.Question, error)
 }
 
 // AttachmentLister returns the task's stored attachments.
@@ -48,7 +48,7 @@ func Build(ctx context.Context, id core.TaskID, tasks TaskBundler, questions Que
 		return Bundle{}, err
 	}
 
-	matchedQuestions, err := questions.Matching(ctx, base.Task.ProjectID, base.Task.ID, base.Task.ReleaseID)
+	matchedQuestions, err := questions.Matching(ctx, base.Task.ProjectID, base.Task.ID, base.Task.ReleaseID, base.Task.PathScopes)
 	if err != nil {
 		return Bundle{}, fmt.Errorf("match questions: %w", err)
 	}

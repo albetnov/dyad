@@ -135,7 +135,17 @@ func TestOverlaps(t *testing.T) {
 		want  bool
 	}{
 		{name: "exact", left: []string{"src/auth"}, right: []string{"src/auth"}, want: true},
+		{name: "project root", left: []string{"."}, right: []string{"src/**"}, want: true},
 		{name: "glob prefix", left: []string{"src/**"}, right: []string{"src/auth/*"}, want: true},
+		{name: "crossing glob literals", left: []string{"src/*/api.go"}, right: []string{"src/auth/*.go"}, want: true},
+		{name: "disjoint glob suffixes", left: []string{"src/**/*.go"}, right: []string{"src/**/*.md"}, want: false},
+		{name: "disjoint glob directories", left: []string{"src/*/foo.go"}, right: []string{"src/*/bar.go"}, want: false},
+		{name: "alternation", left: []string{"src/{api,auth}/*.go"}, right: []string{"src/auth/a*"}, want: true},
+		{name: "disjoint character classes", left: []string{"src/[a-c]*"}, right: []string{"src/[d-f]*"}, want: false},
+		{name: "recursive zero depth intersection", left: []string{"src/**/*.go"}, right: []string{"src/*.go"}, want: true},
+		{name: "recursive intersection", left: []string{"src/**/db?.go"}, right: []string{"src/*/db[0-9].go"}, want: true},
+		{name: "similar literal prefixes", left: []string{"src/foo*.go"}, right: []string{"src/foobar*.go"}, want: true},
+		{name: "literal parent of glob", left: []string{"src/auth"}, right: []string{"src/auth/**/*.go"}, want: true},
 		{name: "directory and file", left: []string{"src/auth"}, right: []string{"src/auth/file.go"}, want: true},
 		{name: "similar names", left: []string{"src/auth"}, right: []string{"src/authentic"}, want: false},
 		{name: "different trees", left: []string{"docs/*.md"}, right: []string{"src/**"}, want: false},
@@ -153,6 +163,9 @@ func TestOverlaps(t *testing.T) {
 			t.Parallel()
 			if got := Overlaps(tt.left, tt.right); got != tt.want {
 				t.Fatalf("Overlaps(%v, %v) = %v, want %v", tt.left, tt.right, got, tt.want)
+			}
+			if got := Overlaps(tt.right, tt.left); got != tt.want {
+				t.Fatalf("Overlaps(%v, %v) = %v, want %v", tt.right, tt.left, got, tt.want)
 			}
 		})
 	}

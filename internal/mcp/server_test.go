@@ -1069,6 +1069,10 @@ func TestTaskExecutionBundleTool(t *testing.T) {
 	callTool[questionView](t, session, "raise_open_question", map[string]any{
 		"question": "Project-wide question?",
 	})
+	callTool[questionView](t, session, "raise_open_question", map[string]any{
+		"question":    "Scoped question?",
+		"path_scopes": []string{"src/*/db.go"},
+	})
 
 	result, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
 		Name:      "get_task_execution_bundle",
@@ -1110,8 +1114,8 @@ func TestTaskExecutionBundleTool(t *testing.T) {
 	if len(bundle.Decisions) != 0 {
 		t.Fatalf("bundle decisions = %+v, want no project decisions", bundle.Decisions)
 	}
-	if len(bundle.Questions) != 3 || bundle.Questions[0].ID != "Q-1" || bundle.Questions[1].ID != "Q-2" || bundle.Questions[2].ID != "Q-3" {
-		t.Fatalf("bundle questions = %+v, want task-anchored and project-wide questions", bundle.Questions)
+	if len(bundle.Questions) != 3 || bundle.Questions[0].ID != "Q-1" || bundle.Questions[1].ID != "Q-3" || bundle.Questions[2].ID != "Q-4" {
+		t.Fatalf("bundle questions = %+v, want task-anchored, project-wide, and matching scoped questions", bundle.Questions)
 	}
 	text := toolText(t, result)
 	for _, want := range []string{"## Open questions", "Matching question?", "Project-wide question?", "(high)"} {

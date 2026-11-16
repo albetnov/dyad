@@ -166,8 +166,8 @@ func MatchesAny(scopes []string, file string) bool {
 }
 
 // Overlaps reports whether two sets of path scopes could refer to the same
-// project path. The comparison is deliberately conservative: it favors false
-// positives over missing relevant context.
+// project path. Literal scopes include their descendants; glob patterns are
+// compared by intersection of the paths they match.
 func Overlaps(left, right []string) bool {
 	if len(left) == 0 || len(right) == 0 {
 		return false
@@ -183,22 +183,20 @@ func Overlaps(left, right []string) bool {
 }
 
 func overlaps(a, b string) bool {
-	if a == b {
+	if a == "." || b == "." {
 		return true
 	}
-
 	aPattern := hasMeta(a)
 	bPattern := hasMeta(b)
 	switch {
 	case !aPattern && !bPattern:
 		return prefixBoundary(a, b) || prefixBoundary(b, a)
 	case !aPattern:
-		return Match(b, a)
+		return Match(b, a) || globIntersection(a+"/**", b)
 	case !bPattern:
-		return Match(a, b)
+		return Match(a, b) || globIntersection(a, b+"/**")
 	default:
-		return prefixBoundary(literalPrefix(a), literalPrefix(b)) ||
-			prefixBoundary(literalPrefix(b), literalPrefix(a))
+		return globIntersection(a, b)
 	}
 }
 
@@ -213,13 +211,6 @@ func escapesRoot(value string) bool {
 		}
 	}
 	return false
-}
-
-func literalPrefix(scope string) string {
-	if index := strings.IndexAny(scope, "*?[{"); index >= 0 {
-		return scope[:index]
-	}
-	return scope
 }
 
 func prefixBoundary(long, short string) bool {

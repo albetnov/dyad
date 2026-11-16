@@ -30,12 +30,14 @@ type fakeQuestionMatcher struct {
 	projectID core.ProjectID
 	taskID    core.TaskID
 	releaseID *core.ReleaseID
+	scopes    []string
 }
 
-func (f *fakeQuestionMatcher) Matching(_ context.Context, projectID core.ProjectID, taskID core.TaskID, releaseID *core.ReleaseID) ([]question.Question, error) {
+func (f *fakeQuestionMatcher) Matching(_ context.Context, projectID core.ProjectID, taskID core.TaskID, releaseID *core.ReleaseID, scopes []string) ([]question.Question, error) {
 	f.projectID = projectID
 	f.taskID = taskID
 	f.releaseID = releaseID
+	f.scopes = scopes
 	return f.questions, f.err
 }
 
@@ -255,6 +257,7 @@ func TestBuildErrors(t *testing.T) {
 
 func TestBuildPassesReleaseToQuestionMatcher(t *testing.T) {
 	base := baseTask()
+	base.Task.PathScopes = []string{"internal/store/**"}
 	releaseID := core.ReleaseID(3)
 	releaseNumber := core.ReleaseNumber(3)
 	base.Task.ReleaseID = &releaseID
@@ -273,6 +276,9 @@ func TestBuildPassesReleaseToQuestionMatcher(t *testing.T) {
 	}
 	if questions.releaseID == nil || *questions.releaseID != releaseID {
 		t.Fatalf("question matcher release = %v, want %v", questions.releaseID, releaseID)
+	}
+	if len(questions.scopes) != 1 || questions.scopes[0] != "internal/store/**" {
+		t.Fatalf("question matcher scopes = %v", questions.scopes)
 	}
 	if got.Task.ReleaseID == nil || *got.Task.ReleaseID != releaseID {
 		t.Fatalf("bundle task release = %v, want %v", got.Task.ReleaseID, releaseID)

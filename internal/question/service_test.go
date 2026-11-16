@@ -314,7 +314,7 @@ func TestMatching(t *testing.T) {
 		t.Fatalf("Resolve(unrelated) error = %v", err)
 	}
 
-	matches, err := service.Matching(context.Background(), 1, 1, nil)
+	matches, err := service.Matching(context.Background(), 1, 1, nil, []string{"src/auth/**"})
 	if err != nil {
 		t.Fatalf("Matching() error = %v", err)
 	}
@@ -341,7 +341,7 @@ func TestMatchingTaskAnchorMatchesOnlyExactTask(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
-	matches, err := service.Matching(context.Background(), 1, 1, nil)
+	matches, err := service.Matching(context.Background(), 1, 1, nil, []string{"src/auth/**"})
 	if err != nil {
 		t.Fatalf("Matching() error = %v", err)
 	}
@@ -349,6 +349,45 @@ func TestMatchingTaskAnchorMatchesOnlyExactTask(t *testing.T) {
 		if q.ID == anchored.ID {
 			t.Fatalf("question anchored to another task matched by path scope: %+v", matches)
 		}
+	}
+}
+
+func TestMatchingPathScopes(t *testing.T) {
+	service, _, _, _ := newTestService()
+	tests := []struct {
+		name                       string
+		questionScopes, taskScopes []string
+		want                       bool
+	}{
+		{"exact", []string{"internal/store/db.go"}, []string{"internal/store/db.go"}, true},
+		{"directory", []string{"internal/store"}, []string{"internal/store/sqlite/db.go"}, true},
+		{"directory and glob", []string{"internal/store/**"}, []string{"internal/store"}, true},
+		{"overlapping globs", []string{"internal/*/db.go"}, []string{"internal/store/*.go"}, true},
+		{"disjoint globs", []string{"internal/store/*.md"}, []string{"internal/store/*.go"}, false},
+		{"unrelated", []string{"internal/store/**"}, []string{"internal/task/**"}, false},
+		{"no task scopes", []string{"internal/store/**"}, nil, false},
+		{"project wide", nil, nil, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			q, err := service.Create(context.Background(), CreateInput{ProjectID: 1, Question: tt.name, PathScopes: tt.questionScopes})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := service.Matching(context.Background(), 1, 1, nil, tt.taskScopes)
+			if err != nil {
+				t.Fatal(err)
+			}
+			found := false
+			for _, item := range got {
+				if item.ID == q.ID {
+					found = true
+				}
+			}
+			if found != tt.want {
+				t.Fatalf("matched = %v, want %v", found, tt.want)
+			}
+		})
 	}
 }
 
@@ -473,7 +512,7 @@ func TestMatchingIncludesReleaseQuestions(t *testing.T) {
 		t.Fatalf("Create(other release) error = %v", err)
 	}
 
-	matches, err := service.Matching(context.Background(), 1, 1, releaseIDPtr(1))
+	matches, err := service.Matching(context.Background(), 1, 1, releaseIDPtr(1), nil)
 	if err != nil {
 		t.Fatalf("Matching() error = %v", err)
 	}
