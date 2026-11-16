@@ -38,7 +38,7 @@ Completion: each source file has one current ATT-n and the cover points at it wh
 
 ## 3. Port decisions
 
-A decision is a choice with a named alternative. Port settled-decision bullets, decision-log rows with a decision and a reason, standing rules that constrain new work, and deferrals: out of scope, dropped, known limitation, or deliberately deferred items become accepted ADRs whose decision states the boundary. A dropped task row is both a cancelled task in step 5 and a deferral ADR here; create both. When a deferral states no reason, keep the accepted boundary ADR and raise an open question in step 6 for the missing rationale.
+Port consequential architectural decisions and standing architectural constraints from settled decisions or decision logs. Preserve ordinary deferrals and remaining work in the relevant task or source attachment; raise an open question for an unresolved product requirement. A dropped task row becomes a cancelled task in step 5.
 
 Under MCP v2, call record_decision with status proposed or accepted. Under v1,
 call raise_decision_request and accept settled decisions with update_decision_status.
@@ -55,7 +55,7 @@ Accept it with update_decision_status when the source calls it settled, confirme
 
 Search the exact title and one distinctive phrase before creating. Reuse an existing record. When an existing accepted ADR disagrees with the source, raise a high-priority open question that names both records; the accepted decision keeps its force.
 
-Completion: every settled decision, standing rule, and deferral has a DEC-n or an existing matching record, and no option or consequence was invented.
+Completion: every consequential architectural decision has a DEC-n or an existing matching record, and no option or consequence was invented.
 
 ## 4. Port releases
 
@@ -117,7 +117,7 @@ Raise a question for every unresolved ask: an Open decision field, TBD, decision
 - release_id: the imported milestone when the source names one.
 - path_scopes: only concrete repo paths or globs.
 
-A question with an answer in the source is a decision. Keep migrated questions open. Search the exact question text before creating and reuse an existing open question.
+Keep migrated questions open. Record an answered question as an ADR only when it establishes a consequential architectural decision. Search the exact question text before creating and reuse an existing open question.
 
 Completion: every unresolved ask has a Q-n, and no resolved ask was left open.
 
@@ -126,7 +126,7 @@ Completion: every unresolved ask has a Q-n, and no resolved ask was left open.
 Apply statuses after the tree exists, parents last. Then verify against the inventory:
 
 - every source file has one current ATT-n;
-- every decision, question, and task unit has its DEC-n, Q-n, or TSK-n, or a reused existing record;
+- every consequential architectural decision, question, and task unit has its DEC-n, Q-n, or TSK-n, or a reused existing record;
 - every source legacy ID names exactly one imported task; a cross-reference in another description does not create a second task;
 - every imported done task is done with all criteria satisfied, every blocked task is blocked, and every cancelled task is cancelled;
 - search returns a sample of imported titles, decisions, and attachment content;

@@ -57,8 +57,8 @@ func newTaskUpdateCommand(deps Deps) *cobra.Command {
 
 	cmd.Flags().StringVar(&statusValue, "status", "", "new task status")
 	cmd.Flags().StringVar(&summary, "summary", "", "status update summary")
-	cmd.Flags().Float64Var(&completionRatio, "completion-ratio", 0, "partial completion ratio between 0.1 and 0.9")
-	cmd.Flags().StringVar(&partialReason, "partial-reason", "", "accepted decision such as DEC-1 justifying deferred scope")
+	cmd.Flags().Float64Var(&completionRatio, "completion-ratio", 0, "partial completion ratio between 0.1 and 0.9; without a decision include a remaining-work summary")
+	cmd.Flags().StringVar(&partialReason, "partial-reason", "", "optional accepted decision such as DEC-1 justifying deferred scope")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print machine-readable JSON")
 
 	return cmd

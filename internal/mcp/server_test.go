@@ -978,8 +978,16 @@ func TestTaskUpdateStatusPartialTracking(t *testing.T) {
 	if !result.IsError {
 		t.Fatal("update_task_status without reason IsError = false, want true")
 	}
-	if !strings.Contains(toolText(t, result), "requires a partial reason decision") {
+	if !strings.Contains(toolText(t, result), "requires a remaining-work summary") {
 		t.Fatalf("tool error = %q, want partial reason message", toolText(t, result))
+	}
+
+	withoutDecision := callTool[taskView](t, session, "update_task_status", map[string]any{
+		"task_id": created.ID.String(), "status": "in_progress", "completion_ratio": 0.5,
+		"summary": "Search integration remains",
+	})
+	if withoutDecision.CompletionRatio == nil || *withoutDecision.CompletionRatio != 0.5 || withoutDecision.PartialReasonDecisionID != "" || withoutDecision.LastSummary != "Search integration remains" {
+		t.Fatalf("partial update without decision = %+v", withoutDecision)
 	}
 
 	done := callTool[taskView](t, session, "update_task_status", map[string]any{

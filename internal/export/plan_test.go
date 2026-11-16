@@ -220,6 +220,21 @@ func TestParseSnapshotValid(t *testing.T) {
 	}
 }
 
+func TestParseSnapshotPartialWithoutDecision(t *testing.T) {
+	snapshot := baseSnapshot()
+	snapshot.Tasks[0].Status = "in_progress"
+	snapshot.Tasks[0].CompletionRatio = new(0.6)
+	snapshot.Tasks[0].LastSummary = "Integration tests remain"
+	parsed, err := parseSnapshot(snapshot, snapshotSource{})
+	if err != nil {
+		t.Fatalf("parseSnapshot() error = %v", err)
+	}
+	got := parsed.tasks[0]
+	if got.CompletionRatio == nil || *got.CompletionRatio != 0.6 || got.PartialReasonDecisionID != nil || got.LastSummary != snapshot.Tasks[0].LastSummary {
+		t.Fatalf("partial task = %+v", got)
+	}
+}
+
 func TestAssignID(t *testing.T) {
 	target := core.ProjectID(1)
 	other := core.ProjectID(2)

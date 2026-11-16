@@ -19,8 +19,9 @@ Create additional tasks only when work needs independent ownership, persistent v
    context; under v1, call `claim_task` then `get_task_execution_bundle`.
 3. Turn an ambiguity into `raise_open_question`; move the task to `blocked`
    until it is answered.
-4. Record design choices and deferrals with `record_decision` under MCP v2
-   (`raise_decision_request` under v1), then accept or reject them.
+4. Record consequential architectural decisions with `record_decision` under
+   MCP v2 (`raise_decision_request` under v1). Routine implementation choices
+   and deferrals need no ADR; summarize remaining work on the task.
 5. Report progress with `update_task_status`. Once every acceptance criterion
    is satisfied, complete the task with a summary of decisions, verification,
    and any deferred scope.

@@ -666,7 +666,7 @@ type updateTaskStatusInput struct {
 	TaskID                  string  `json:"task_id" jsonschema:"task identifier such as TSK-1"`
 	Status                  string  `json:"status" jsonschema:"new status: unassigned, in_progress, awaiting_review, blocked, done, cancelled"`
 	Summary                 string  `json:"summary,omitempty" jsonschema:"short summary of the update"`
-	CompletionRatio         float64 `json:"completion_ratio,omitempty" jsonschema:"partial completion ratio between 0.1 and 0.9; requires partial_reason_decision_id"`
+	CompletionRatio         float64 `json:"completion_ratio,omitempty" jsonschema:"partial completion ratio between 0.1 and 0.9; without a decision provide a remaining-work summary"`
 	PartialReasonDecisionID string  `json:"partial_reason_decision_id,omitempty" jsonschema:"accepted decision such as DEC-1 documenting why remaining scope was deferred"`
 }
 

@@ -105,7 +105,7 @@ func TestRunPortabilityRoundTrip(t *testing.T) {
 	runApp(t, first, &out, &errOut, "task", "claim", "TSK-1", "--agent", "agent-a", "--harness", "h",
 		"--model", "m", "--session", "s")
 	runApp(t, first, &out, &errOut, "task", "update", "TSK-1", "--status", "awaiting_review",
-		"--summary", "ready")
+		"--summary", "Integration tests remain", "--completion-ratio", "0.6")
 	runApp(t, first, &out, &errOut, "question", "add", "--question", "Which cookie?", "--task", "TSK-1",
 		"--priority", "high", "--context", "Browser session")
 	runApp(t, first, &out, &errOut, "question", "resolve", "Q-1", "--decision", "Use HttpOnly cookies",

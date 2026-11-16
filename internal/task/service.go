@@ -80,7 +80,8 @@ type UpdateStatusInput struct {
 	Status  Status
 	Summary string
 
-	// CompletionRatio marks partial delivery and requires a reason decision.
+	// CompletionRatio marks partial delivery. Without a reason decision, the
+	// update summary describes the remaining work.
 	// Nil keeps the current tracking unless the target status is terminal.
 	CompletionRatio *float64
 	// PartialReasonDecisionID links the accepted ADR that justifies deferred
@@ -368,11 +369,10 @@ func (s *Service) resolvePartial(ctx context.Context, current Task, input Update
 		return nil, nil, err
 	}
 	if input.PartialReasonDecisionID == nil {
-		return nil, nil, fmt.Errorf(
-			"%w: completion ratio %g requires a partial reason decision",
-			core.ErrInvalidInput,
-			ratio,
-		)
+		if strings.TrimSpace(input.Summary) == "" {
+			return nil, nil, fmt.Errorf("%w: partial delivery without a decision requires a remaining-work summary", core.ErrInvalidInput)
+		}
+		return &ratio, nil, nil
 	}
 
 	reason := *input.PartialReasonDecisionID

@@ -283,13 +283,6 @@ func parseTask(item TaskSnapshot) (task.Task, error) {
 		if err := task.ValidateCompletionRatio(*item.CompletionRatio); err != nil {
 			return task.Task{}, fmt.Errorf("snapshot task %s: %w", id, err)
 		}
-		if partialReason == nil {
-			return task.Task{}, fmt.Errorf(
-				"%w: task %s partial delivery requires a reason decision",
-				core.ErrInvalidInput,
-				id,
-			)
-		}
 		if task.IsTerminal(status) {
 			return task.Task{}, fmt.Errorf(
 				"%w: terminal task %s cannot carry partial delivery",

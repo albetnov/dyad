@@ -4240,7 +4240,7 @@
       "additionalProperties": false,
       "properties": {
         "completion_ratio": {
-          "description": "partial completion ratio between 0.1 and 0.9; requires partial_reason_decision_id",
+          "description": "partial completion ratio between 0.1 and 0.9; without a decision provide a remaining-work summary",
           "type": "number"
         },
         "partial_reason_decision_id": {

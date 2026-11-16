@@ -1327,7 +1327,7 @@ func TestUpdateStatusPartialValidation(t *testing.T) {
 			name:       "ratio without reason",
 			ratio:      new(0.5),
 			wantErr:    core.ErrInvalidInput,
-			wantDetail: "requires a partial reason decision",
+			wantDetail: "requires a remaining-work summary",
 		},
 		{
 			name:       "reason without ratio",
