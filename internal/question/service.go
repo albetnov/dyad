@@ -219,6 +219,27 @@ func (s *Service) Resolve(ctx context.Context, input ResolveInput) (Resolution, 
 		return Resolution{}, fmt.Errorf("%w: decision is required", core.ErrInvalidInput)
 	}
 
+	if runner, ok := s.repo.(interface {
+		WithinResolution(context.Context, core.Clock, func(Repository, DecisionPromoter) error) error
+	}); ok {
+		var result Resolution
+		err := runner.WithinResolution(ctx, s.clock, func(repo Repository, decisions DecisionPromoter) error {
+			inner := *s
+			inner.repo, inner.decisions, inner.onChange = repo, decisions, nil
+			var err error
+			result, err = inner.resolve(ctx, input, chosen)
+			return err
+		})
+		if err != nil {
+			return Resolution{}, err
+		}
+		s.onChange.Notify(ctx, result.Question.ProjectID)
+		return result, nil
+	}
+	return s.resolve(ctx, input, chosen)
+}
+
+func (s *Service) resolve(ctx context.Context, input ResolveInput, chosen string) (Resolution, error) {
 	current, err := s.repo.Get(ctx, input.QuestionID)
 	if err != nil {
 		return Resolution{}, fmt.Errorf("load question: %w", err)

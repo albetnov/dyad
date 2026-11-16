@@ -203,6 +203,27 @@ func (s *Service) Cut(ctx context.Context, input CutInput) (Release, error) {
 		return Release{}, fmt.Errorf("%w: release id is required", core.ErrInvalidInput)
 	}
 
+	if runner, ok := s.repo.(interface {
+		WithinCut(context.Context, func(Repository, BlockerLookup) error) error
+	}); ok {
+		var result Release
+		err := runner.WithinCut(ctx, func(repo Repository, blockers BlockerLookup) error {
+			inner := *s
+			inner.repo, inner.blockers, inner.onChange = repo, blockers, nil
+			var err error
+			result, err = inner.cut(ctx, input)
+			return err
+		})
+		if err != nil {
+			return Release{}, err
+		}
+		s.onChange.Notify(ctx, result.ProjectID)
+		return result, nil
+	}
+	return s.cut(ctx, input)
+}
+
+func (s *Service) cut(ctx context.Context, input CutInput) (Release, error) {
 	current, err := s.repo.Get(ctx, input.ReleaseID)
 	if err != nil {
 		return Release{}, fmt.Errorf("load release: %w", err)

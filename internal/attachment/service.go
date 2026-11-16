@@ -398,6 +398,31 @@ func (s *Service) Supersede(ctx context.Context, id, supersededBy core.Attachmen
 		return Attachment{}, fmt.Errorf("%w: an attachment cannot supersede itself", core.ErrInvalidInput)
 	}
 
+	if runner, ok := s.repo.(interface {
+		WithinSupersede(context.Context, func(Repository) error) error
+	}); ok {
+		var result Attachment
+		err := runner.WithinSupersede(ctx, func(repo Repository) error {
+			inner := NewService(repo, s.tasks, s.clock, s.dir)
+			var err error
+			result, err = inner.supersede(ctx, id, supersededBy)
+			return err
+		})
+		if err != nil {
+			return Attachment{}, err
+		}
+		s.onChange.Notify(ctx, result.ProjectID)
+		s.pruneFinalCaches(ctx, result, result.ID)
+		return result, nil
+	}
+	result, err := s.supersede(ctx, id, supersededBy)
+	if err == nil {
+		s.pruneFinalCaches(ctx, result, result.ID)
+	}
+	return result, err
+}
+
+func (s *Service) supersede(ctx context.Context, id, supersededBy core.AttachmentID) (Attachment, error) {
 	older, err := s.Get(ctx, id)
 	if err != nil {
 		return Attachment{}, err
@@ -433,8 +458,6 @@ func (s *Service) Supersede(ctx context.Context, id, supersededBy core.Attachmen
 		return Attachment{}, fmt.Errorf("supersede attachment: %w", err)
 	}
 	s.onChange.Notify(ctx, newer.ProjectID)
-	// The two chains are now one. Keep only the current revision's cache.
-	s.pruneFinalCaches(ctx, newer, newer.ID)
 	return s.Get(ctx, supersededBy)
 }
 
