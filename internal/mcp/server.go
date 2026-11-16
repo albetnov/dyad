@@ -16,6 +16,7 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 	mcpgo "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/albetnov/dyad/internal/agentinstructions"
 	"github.com/albetnov/dyad/internal/attachment"
 	"github.com/albetnov/dyad/internal/core"
 	"github.com/albetnov/dyad/internal/decision"
@@ -234,14 +235,7 @@ Use declare_release to plan a milestone, cut_release to cut it after its critica
 open questions are resolved, and get_release to inspect blockers. Assign tasks
 and questions to releases with task/question release fields.`
 
-const serverInstructionsV2 = `Dyad is a local project task ledger using MCP contract v2.
-Use get_task_execution_bundle for task context; use get_task for one task read.
-Use start_task to claim work and receive task execution context in the response. Claims are advisory.
-Use complete_task or complete_tasks to record summaries after satisfying every acceptance criterion. complete_tasks returns per-item results.
-Use record_decision to add a proposed or accepted architectural decision. Decisions remain in the project log; retrieve them with list_decisions or get_decision.
-Use search with project_id to read another registered project; omitted project_id
-uses the current project. Mutations affect the current project only.
-Use get_attachment to read attachment content.`
+const serverInstructionsV2 = agentinstructions.V2
 
 // Server is Dyad's MCP adapter.
 type Server struct {

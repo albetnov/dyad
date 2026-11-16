@@ -1,0 +1,12 @@
+// Package agentinstructions defines the canonical MCP v2 agent workflow.
+package agentinstructions
+
+// V2 is shared by setup and the MCP server. Backticks identify MCP tool names.
+const V2 = "Dyad is a local project task ledger using MCP contract v2.\n" +
+	"1. Use `search` for prior decisions and open questions.\n" +
+	"2. Use `start_task` with a stable request_id to claim work and receive its execution context. Claims are advisory. Use `get_task_execution_bundle` to refresh context; decisions remain in the project log and can be read with `list_decisions` or `get_decision`.\n" +
+	"3. Plan phases E1-E99, subtasks E1.1-E1.99, and steps E1.1a-E1.1z. Decompose only the active phase. Load the `dyad-planning` and `dyad-migration` skills when applicable.\n" +
+	"4. Use `raise_open_question` for ambiguity and `update_task_status` to block work when an answer is required.\n" +
+	"5. Use `record_decision` for design choices and deferrals; use `update_decision_status` when needed.\n" +
+	"6. Use `attach_file` for evidence and `get_attachment` to read it.\n" +
+	"7. Use `update_task_status` to report progress. Once every acceptance criterion is satisfied, use `complete_task` with a stable request_id and a summary naming decisions, verification, and deferred scope.\n"
