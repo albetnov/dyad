@@ -553,12 +553,9 @@ func TestConfigureSkillsWritesBothSkillsAndIsIdempotent(t *testing.T) {
 
 	for _, required := range []string{
 		"name: " + planningSkillName,
-		"| Phase",
-		"`E1`-`E99`",
-		"`E1.1`-`E1.99`",
-		"`E1.1a`-`E1.1z`",
-		"Only the active phase has subtasks",
-		"Decompose lazily",
+		"independent ownership, persistent visibility, or a separate completion contract",
+		"parent relationships",
+		"implementation steps",
 	} {
 		if !strings.Contains(planningSkillBody, required) {
 			t.Fatalf("planningSkill lacks %q", required)

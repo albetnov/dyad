@@ -66,7 +66,7 @@ It registers the repository, wires Dyad's MCP server into each selected agent CL
 
 | Skill | What it does |
 | --- | --- |
-| [`dyad-planning`](skills/dyad-planning/SKILL.md) | Plan and decompose Dyad work as phases, subtasks, and steps. |
+| [`dyad-planning`](skills/dyad-planning/SKILL.md) | Track meaningful work with tasks and acceptance criteria. |
 | [`dyad-migration`](skills/dyad-migration/SKILL.md) | Port existing Markdown specs, task lists, and decision logs into the ledger. |
 
 To configure a client by hand, add a stdio server named `dyad`:
