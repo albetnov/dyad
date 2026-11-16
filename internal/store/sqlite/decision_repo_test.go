@@ -13,6 +13,8 @@ import (
 func createTestDecisionRecord(t *testing.T, repo *DecisionRepository, record decision.Decision) decision.Decision {
 	t.Helper()
 
+	ensureTestProject(t, repo.db, record.ProjectID)
+
 	if record.Status == "" {
 		record.Status = decision.StatusProposed
 	}

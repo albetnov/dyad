@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/albetnov/dyad/internal/core"
+	"github.com/albetnov/dyad/internal/decision"
 	"github.com/albetnov/dyad/internal/question"
 	"github.com/albetnov/dyad/internal/release"
 	"github.com/albetnov/dyad/internal/task"
@@ -14,6 +15,8 @@ import (
 
 func createTestQuestionRecord(t *testing.T, repo *QuestionRepository, q question.Question) question.Question {
 	t.Helper()
+
+	ensureTestProject(t, repo.db, q.ProjectID)
 
 	if q.Status == "" {
 		q.Status = question.StatusOpen
@@ -38,7 +41,7 @@ func createTestQuestionRecord(t *testing.T, repo *QuestionRepository, q question
 func TestQuestionRepositoryCreateGet(t *testing.T) {
 	db := openTestDB(t)
 	repo := NewQuestionRepository(db.Gorm)
-	taskID := core.TaskID(3)
+	taskID := createTestTask(t, NewTaskRepository(db.Gorm), task.Task{ProjectID: 1, Title: "anchor"}).ID
 
 	created := createTestQuestionRecord(t, repo, question.Question{
 		ProjectID:  1,
@@ -106,7 +109,7 @@ func TestQuestionRepositoryResolve(t *testing.T) {
 	repo := NewQuestionRepository(db.Gorm)
 	ctx := context.Background()
 	created := createTestQuestionRecord(t, repo, question.Question{ProjectID: 1, Question: "Question"})
-	decisionID := core.DecisionID(7)
+	decisionID := createTestDecisionRecord(t, NewDecisionRepository(db.Gorm), decision.Decision{ProjectID: 1, Title: "resolution"}).ID
 	resolvedAt := testNow.Add(time.Minute)
 
 	resolved, err := repo.Resolve(ctx, created.ID, decisionID, resolvedAt)

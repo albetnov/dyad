@@ -11,6 +11,7 @@ import (
 
 func TestSyncSettingsRepository(t *testing.T) {
 	db := openTestDB(t)
+	ensureTestProject(t, db.Gorm, 1)
 	repo := NewSyncSettingsRepository(db.Gorm)
 	ctx := context.Background()
 

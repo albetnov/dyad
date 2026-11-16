@@ -4,12 +4,16 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/libtnb/sqlite"
 	"gorm.io/gorm"
 
 	"github.com/albetnov/dyad/internal/core"
 )
 
 func translateError(err error) error {
+	if err != nil {
+		err = (sqlite.Dialector{}).Translate(err)
+	}
 	switch {
 	case err == nil:
 		return nil

@@ -38,6 +38,9 @@ func Migrate(ctx context.Context, db *gorm.DB) error {
 	if err := migrateNumbers(ctx, db); err != nil {
 		return err
 	}
+	if err := migrateRelationships(ctx, db); err != nil {
+		return err
+	}
 	if err := migrateSearch(ctx, db); err != nil {
 		return err
 	}

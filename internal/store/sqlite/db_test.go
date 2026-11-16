@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -228,5 +229,19 @@ func TestOpenCreatesParentDirectory(t *testing.T) {
 func TestOpenRejectsEmptyPath(t *testing.T) {
 	if _, err := Open(context.Background(), Options{}); err == nil {
 		t.Fatal("Open() error = nil, want error")
+	}
+}
+
+func ensureTestProject(t *testing.T, db *gorm.DB, id core.ProjectID) {
+	t.Helper()
+	var count int64
+	if err := db.Model(&projectRow{}).Where("id = ?", int64(id)).Count(&count).Error; err != nil {
+		t.Fatal(err)
+	}
+	if count == 0 {
+		row := projectRow{ID: int64(id), Name: fmt.Sprintf("Fixture %d", id), RootPath: fmt.Sprintf("/fixture/%d", id), CreatedAt: testNow}
+		if err := db.Create(&row).Error; err != nil {
+			t.Fatal(err)
+		}
 	}
 }

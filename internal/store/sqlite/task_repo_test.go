@@ -7,11 +7,15 @@ import (
 	"time"
 
 	"github.com/albetnov/dyad/internal/core"
+	"github.com/albetnov/dyad/internal/decision"
+	"github.com/albetnov/dyad/internal/release"
 	"github.com/albetnov/dyad/internal/task"
 )
 
 func createTestTask(t *testing.T, repo *TaskRepository, tsk task.Task) task.Task {
 	t.Helper()
+
+	ensureTestProject(t, repo.db, tsk.ProjectID)
 
 	if tsk.Status == "" {
 		tsk.Status = task.StatusUnassigned
@@ -471,12 +475,13 @@ func TestTaskRepositoryPartialTracking(t *testing.T) {
 		Title:     "Partial",
 		Status:    task.StatusInProgress,
 	})
+	reason := createTestDecisionRecord(t, NewDecisionRepository(db.Gorm), decision.Decision{ProjectID: 1, Title: "reason"})
 	updatedAt := testNow.Add(time.Minute)
 
 	updated, err := repo.UpdateStatus(ctx, created.ID, task.StatusInProgress, task.StatusUpdate{
 		Status:                  task.StatusAwaitingReview,
 		CompletionRatio:         new(0.6),
-		PartialReasonDecisionID: new(core.DecisionID(3)),
+		PartialReasonDecisionID: &reason.ID,
 	}, updatedAt)
 	if err != nil {
 		t.Fatalf("UpdateStatus(partial) error = %v", err)
@@ -484,7 +489,7 @@ func TestTaskRepositoryPartialTracking(t *testing.T) {
 	if updated.CompletionRatio == nil || *updated.CompletionRatio != 0.6 {
 		t.Fatalf("CompletionRatio = %v, want 0.6", updated.CompletionRatio)
 	}
-	if updated.PartialReasonDecisionID == nil || *updated.PartialReasonDecisionID != 3 {
+	if updated.PartialReasonDecisionID == nil || *updated.PartialReasonDecisionID != reason.ID {
 		t.Fatalf("PartialReasonDecisionID = %v, want DEC-3", updated.PartialReasonDecisionID)
 	}
 
@@ -495,7 +500,7 @@ func TestTaskRepositoryPartialTracking(t *testing.T) {
 	if saved.CompletionRatio == nil || *saved.CompletionRatio != 0.6 {
 		t.Fatalf("persisted CompletionRatio = %v, want 0.6", saved.CompletionRatio)
 	}
-	if saved.PartialReasonDecisionID == nil || *saved.PartialReasonDecisionID != 3 {
+	if saved.PartialReasonDecisionID == nil || *saved.PartialReasonDecisionID != reason.ID {
 		t.Fatalf("persisted PartialReasonDecisionID = %v, want DEC-3", saved.PartialReasonDecisionID)
 	}
 
@@ -629,7 +634,7 @@ func TestTaskRepositoryHasChildren(t *testing.T) {
 func TestTaskRepositoryReleaseAssociation(t *testing.T) {
 	db := openTestDB(t)
 	repo := NewTaskRepository(db.Gorm)
-	releaseID := core.ReleaseID(4)
+	releaseID := createTestRelease(t, NewReleaseRepository(db.Gorm), release.Release{ProjectID: 1, Name: "release", VersionTag: "v1"}).ID
 
 	created := createTestTask(t, repo, task.Task{
 		ProjectID: 1,

@@ -277,6 +277,7 @@ TUI testing:
 - AutoMigrate is not part of the generics API; call `db.AutoMigrate(&projectRow{}, &taskRow{})` at boot.
 - AutoMigrate owns additive schema changes. It does not drop or rename columns; make those changes with explicit SQL through GORM at boot when they become necessary.
 - AutoMigrate does not manage FTS5 virtual tables. Create those with explicit SQL.
+- The relationship migration checks existing references before atomically rebuilding tables with deferred foreign keys; preserve same-project ownership and transaction-end graph imports (DEC-94).
 - Enable `journal_mode=WAL`, a busy timeout, `foreign_keys=ON`, and `synchronous=NORMAL` through the DSN. Limit the process connection pool to one connection.
 - Configure GORM's logger to stderr or a file. Never let it write to stdout, especially under `dyad mcp`.
 - Set GORM's `NowFunc` from `core.Clock` and enable `TranslateError`.

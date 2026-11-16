@@ -23,6 +23,15 @@ func openLegacyDatabase(t *testing.T) string {
 		t.Fatalf("open legacy database: %v", err)
 	}
 
+	if err := db.AutoMigrate(&projectRow{}, &taskRow{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&projectRow{ID: 1, Name: "legacy", RootPath: "/legacy", CreatedAt: testNow}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&taskRow{ID: 7, ProjectID: 1, Title: "legacy", Status: "unassigned", CreatedAt: testNow, UpdatedAt: testNow}).Error; err != nil {
+		t.Fatal(err)
+	}
 	statements := []string{
 		`CREATE TABLE attachments (
 			id integer PRIMARY KEY AUTOINCREMENT,

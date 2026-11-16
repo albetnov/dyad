@@ -97,6 +97,8 @@ func TestAttachmentTextIsSearchable(t *testing.T) {
 func createTestAttachment(t *testing.T, repo *AttachmentRepository, record attachment.Attachment, indexedText string) attachment.Attachment {
 	t.Helper()
 
+	ensureTestProject(t, repo.db, record.ProjectID)
+
 	if record.CreatedAt.IsZero() {
 		record.CreatedAt = testNow
 	}

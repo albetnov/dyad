@@ -13,6 +13,8 @@ import (
 func createTestRelease(t *testing.T, repo *ReleaseRepository, item release.Release) release.Release {
 	t.Helper()
 
+	ensureTestProject(t, repo.db, item.ProjectID)
+
 	if item.Status == "" {
 		item.Status = release.StatusPlanned
 	}
