@@ -5031,6 +5031,10 @@
                 "description": "matched text with bracket markers",
                 "type": "string"
               },
+              "status": {
+                "description": "current record status when applicable",
+                "type": "string"
+              },
               "title": {
                 "description": "record title",
                 "type": "string"

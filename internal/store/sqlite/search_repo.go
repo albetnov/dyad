@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"unicode"
 
 	"gorm.io/gorm"
 
@@ -31,9 +32,10 @@ type searchRow struct {
 	ProjectName  string
 	Title        string
 	Snippet      string
+	Status       string
 }
 
-// Search runs a cross-project full-text query, newest ranking first.
+// Search runs a cross-project full-text query ordered by relevance.
 func (r *SearchRepository) Search(ctx context.Context, query search.Query) ([]search.Result, error) {
 	match := ftsQuery(query.Text)
 	if match == "" {
@@ -44,7 +46,8 @@ func (r *SearchRepository) Search(ctx context.Context, query search.Query) ([]se
 	statement.WriteString(`SELECT search_index.kind AS kind, search_index.record_id AS record_id,
 		COALESCE(t.number, d.number, q.number, 0) AS record_number,
 		search_index.project_id AS project_id, p.name AS project_name, search_index.title AS title,
-		snippet(search_index, -1, '[', ']', ' … ', 16) AS snippet
+		snippet(search_index, -1, '[', ']', ' … ', 16) AS snippet,
+		COALESCE(t.status, d.status, q.status, '') AS status
 		FROM search_index
 		JOIN projects p ON p.id = search_index.project_id
 		LEFT JOIN attachments a ON search_index.kind = 'attachment' AND a.id = search_index.record_id
@@ -62,7 +65,7 @@ func (r *SearchRepository) Search(ctx context.Context, query search.Query) ([]se
 		statement.WriteString(" AND search_index.project_id = ?")
 		args = append(args, int64(*query.ProjectID))
 	}
-	statement.WriteString(" ORDER BY bm25(search_index), search_index.kind, search_index.record_id LIMIT ? OFFSET ?")
+	statement.WriteString(" ORDER BY bm25(search_index, 0, 0, 0, 3, 1), search_index.kind, search_index.record_id LIMIT ? OFFSET ?")
 	args = append(args, query.Limit, query.Offset)
 
 	var rows []searchRow
@@ -79,6 +82,7 @@ func (r *SearchRepository) Search(ctx context.Context, query search.Query) ([]se
 			ProjectName: row.ProjectName,
 			Title:       row.Title,
 			Snippet:     row.Snippet,
+			Status:      row.Status,
 		})
 	}
 	return results, nil
@@ -99,16 +103,23 @@ func recordID(kind string, id, number int64) string {
 	}
 }
 
-// ftsQuery turns user text into a safe FTS5 prefix query. Each whitespace term
-// is quoted so operators in the input are never interpreted as syntax.
+// ftsQuery treats input as text, never as FTS syntax. Bound the number of
+// distinct terms to keep generated expressions and prefix lookups manageable.
 func ftsQuery(text string) string {
-	terms := make([]string, 0, len(strings.Fields(text)))
-	for _, field := range strings.Fields(text) {
-		field = strings.ReplaceAll(field, `"`, `""`)
-		if field == "" {
+	const maxTerms = 16
+	terms := make([]string, 0, maxTerms)
+	seen := make(map[string]bool)
+	for _, field := range strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsNumber(r) && !unicode.IsMark(r)
+	}) {
+		if seen[field] {
 			continue
 		}
+		seen[field] = true
 		terms = append(terms, `"`+field+`"*`)
+		if len(terms) == maxTerms {
+			break
+		}
 	}
-	return strings.Join(terms, " ")
+	return strings.Join(terms, " OR ")
 }

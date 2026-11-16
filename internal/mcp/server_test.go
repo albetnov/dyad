@@ -1720,6 +1720,9 @@ func TestSearchAndAttachmentTools(t *testing.T) {
 	if len(tasksOnly.Results) != 1 || tasksOnly.Results[0].ID != created.ID.String() {
 		t.Fatalf("search tasks = %+v", tasksOnly)
 	}
+	if tasksOnly.Results[0].Status != string(task.StatusUnassigned) {
+		t.Fatalf("search task status = %q", tasksOnly.Results[0].Status)
+	}
 }
 
 func TestAttachmentContentSurfaces(t *testing.T) {

@@ -50,6 +50,7 @@ type Result struct {
 	ProjectName string
 	Title       string
 	Snippet     string
+	Status      string
 }
 
 // Query filters a search.

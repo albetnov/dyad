@@ -2,6 +2,8 @@ package sqlite
 
 import (
 	"context"
+	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/albetnov/dyad/internal/attachment"
@@ -21,6 +23,78 @@ func createTestProject(t *testing.T, repo *ProjectRepository, name, root string)
 		t.Fatalf("register project: %v", err)
 	}
 	return registered
+}
+
+func TestForgivingSearchRelevance(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+	projects := NewProjectRepository(db.Gorm)
+	alpha := createTestProject(t, projects, "Alpha", "/tmp/relevance-alpha")
+	beta := createTestProject(t, projects, "Beta", "/tmp/relevance-beta")
+	tasks := NewTaskRepository(db.Gorm)
+	strong := createTestTask(t, tasks, task.Task{ProjectID: alpha.ID, Title: "Authentication token validation", Description: "Gateway policy"})
+	weak := createTestTask(t, tasks, task.Task{ProjectID: alpha.ID, Title: "Token inventory", Description: "Office supplies"})
+	createTestTask(t, tasks, task.Task{ProjectID: beta.ID, Title: "Authentication token expiration validation middleware"})
+	decisionRecord := createTestDecisionRecord(t, NewDecisionRepository(db.Gorm), decision.Decision{ProjectID: alpha.ID, Title: "Middleware expiration policy", Context: "Validate authentication tokens", Decision: "Reject expired tokens", Status: decision.StatusAccepted})
+	service := search.NewService(NewSearchRepository(db.Gorm))
+	query := "authentication token expiration validation middleware"
+	// Compare against the former implicit-AND expression on the same fixture.
+	var before int64
+	if err := db.Gorm.Raw(`SELECT count(*) FROM search_index WHERE search_index MATCH ? AND project_id = ?`, `"authentication"* "token"* "expiration"* "validation"* "middleware"*`, alpha.ID).Scan(&before).Error; err != nil {
+		t.Fatal(err)
+	}
+	results, err := service.Search(ctx, search.Input{Text: query, ProjectID: &alpha.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before != 0 || len(results) != 3 {
+		t.Fatalf("before=%d after=%+v", before, results)
+	}
+	if results[0].ID != strong.ID.String() || results[1].ID != decisionRecord.ID.String() || results[2].ID != weak.ID.String() {
+		t.Fatalf("relevance order = %+v", results)
+	}
+	if results[1].Status != string(decision.StatusAccepted) {
+		t.Fatalf("status = %q", results[1].Status)
+	}
+	duplicate, err := service.Search(ctx, search.Input{Text: query + " TOKEN authentication", ProjectID: &alpha.ID})
+	if err != nil || !reflect.DeepEqual(results, duplicate) {
+		t.Fatalf("duplicate search = %+v, %v", duplicate, err)
+	}
+	limited, err := service.Search(ctx, search.Input{Text: query, ProjectID: &alpha.ID, Limit: 2})
+	if err != nil || !reflect.DeepEqual(results[:2], limited) {
+		t.Fatalf("limited = %+v, %v", limited, err)
+	}
+	page, err := service.Search(ctx, search.Input{Text: query, ProjectID: &alpha.ID, Limit: 2, Offset: 2})
+	if err != nil || !reflect.DeepEqual(results[2:], page) {
+		t.Fatalf("page = %+v, %v", page, err)
+	}
+}
+
+func TestFTSQuerySafetyAndBounds(t *testing.T) {
+	for _, tc := range []struct{ input, want string }{
+		{"  token\tTOKEN  validation ", `"token"* OR "validation"*`},
+		{`token OR (validation)* "foo-bar"`, `"token"* OR "or"* OR "validation"* OR "foo"* OR "bar"*`},
+		{"!?*\"", ""},
+	} {
+		if got := ftsQuery(tc.input); got != tc.want {
+			t.Errorf("ftsQuery(%q) = %q, want %q", tc.input, got, tc.want)
+		}
+	}
+	if got := ftsQuery("one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen"); strings.Contains(got, "seventeen") || strings.Count(got, " OR ") != 15 {
+		t.Fatalf("term limit = %q", got)
+	}
+	db := openTestDB(t)
+	service := search.NewService(NewSearchRepository(db.Gorm))
+	for _, input := range []string{"", " \t\n"} {
+		if _, err := service.Search(context.Background(), search.Input{Text: input}); err == nil {
+			t.Errorf("expected invalid input for %q", input)
+		}
+	}
+	for _, input := range []string{`" OR (token)*`, "!?*"} {
+		if _, err := service.Search(context.Background(), search.Input{Text: input}); err != nil {
+			t.Errorf("search %q: %v", input, err)
+		}
+	}
 }
 
 func TestSearchRepositoryAcrossProjects(t *testing.T) {

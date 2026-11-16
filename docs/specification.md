@@ -801,13 +801,17 @@ Added:
 * SQLite keeps one FTS5 `search_index` table shared by tasks, decisions,
   questions, and attachments. Triggers on all four tables keep it current for
   every write path; the table is seeded once when migrating a ledger written
-  before search existed. Search queries quote each whitespace term and use
-  prefix matching, so FTS operators in user input are never interpreted as
-  syntax.
+  before search existed. Search splits input into letter, number, and mark
+  terms, deduplicates them case-insensitively, and searches the first 16 as
+  quoted prefixes joined by OR. Punctuation separates terms and FTS operators
+  are ordinary text, not query syntax. BM25 ranks matches with extra title
+  weight and deterministic ties. Empty input is invalid; input containing no
+  searchable terms returns no results.
 * `dyad search QUERY... [--kind task|decision|question|attachment] [--project
   PROJ-n] [--limit n] [--json]` searches every registered project by default
   and returns the project name, kind, record ID, title, and a bracketed
-  snippet. `dyad attachment add TSK-n PATH [--caption text]`, `list [TSK-n]`,
+  snippet. MCP search also includes current status for tasks, decisions, and
+  questions. `dyad attachment add TSK-n PATH [--caption text]`, `list [TSK-n]`,
   and `show ATT-n` manage stored files.
 * MCP adds `search`, `attach_file`, and `list_attachments`. The execution
   bundle carries an `attachments` array and a Markdown `## Attachments`

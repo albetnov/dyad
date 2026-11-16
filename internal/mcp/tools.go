@@ -311,6 +311,7 @@ type searchResultView struct {
 	ProjectName string `json:"project_name" jsonschema:"registered project name"`
 	Title       string `json:"title" jsonschema:"record title"`
 	Snippet     string `json:"snippet,omitempty" jsonschema:"matched text with bracket markers"`
+	Status      string `json:"status,omitempty" jsonschema:"current record status when applicable"`
 }
 
 type attachFileInput struct {
@@ -2073,6 +2074,7 @@ func (s *Server) searchRecords(ctx context.Context, _ *mcpgo.CallToolRequest, in
 			ProjectName: result.ProjectName,
 			Title:       result.Title,
 			Snippet:     result.Snippet,
+			Status:      result.Status,
 		})
 	}
 	return nil, searchOutput{Results: views}, nil
@@ -2110,7 +2112,7 @@ func (s *Server) searchRecordsV2(ctx context.Context, _ *mcpgo.CallToolRequest, 
 	output := searchV2Output{Results: make([]searchResultView, 0, len(results))}
 	refs := make([]recordReference, 0, len(results))
 	for _, item := range results {
-		output.Results = append(output.Results, searchResultView{Kind: string(item.Kind), ID: item.ID, ProjectID: item.ProjectID.String(), ProjectName: item.ProjectName, Title: item.Title, Snippet: item.Snippet})
+		output.Results = append(output.Results, searchResultView{Kind: string(item.Kind), ID: item.ID, ProjectID: item.ProjectID.String(), ProjectName: item.ProjectName, Title: item.Title, Snippet: item.Snippet, Status: item.Status})
 		refs = append(refs, recordReference{Kind: string(item.Kind), ID: item.ID, ProjectID: item.ProjectID.String()})
 	}
 	if input.IncludeRecords && len(refs) > 0 {
