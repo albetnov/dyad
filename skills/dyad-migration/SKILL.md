@@ -7,6 +7,9 @@ description: Port existing Markdown specs, task lists, flow docs, and decision l
 
 Move a project's written plan into the ledger. Source files are evidence; the ledger becomes the place work is read and changed.
 
+For MCP v2 `record_decision`, `start_task`, and `complete_task`, supply a unique
+request_id for each logical operation and reuse it when retrying.
+
 ## 1. Inventory the sources
 
 Start with the files the user named. Otherwise scan the repository root for TASKS.md, FLOW.md, README.md, PRODUCT.md, DESIGN.md, ROADMAP.md, DECISIONS.md, and every Markdown file under docs/. Skip generated files, vendored code, and agent-instruction files such as AGENTS.md and CLAUDE.md.

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -72,7 +73,9 @@ func addTool[In, Out any](sdk *mcpgo.Server, version string, tool *mcpgo.Tool, h
 		tool.InputSchema = schema
 	}
 	var inputSchema *jsonschema.Resolved
+	var rawInputSchema *jsonschema.Schema
 	if schema, ok := tool.InputSchema.(*jsonschema.Schema); ok && schema != nil {
+		rawInputSchema = schema
 		resolved, err := schema.Resolve(nil)
 		if err != nil {
 			panic(fmt.Sprintf("resolve generated input schema for %s: %v", tool.Name, err))
@@ -97,7 +100,7 @@ func addTool[In, Out any](sdk *mcpgo.Server, version string, tool *mcpgo.Tool, h
 				return structuredToolError(fmt.Errorf("%w: malformed arguments", core.ErrInvalidInput)), nil
 			}
 			if err := inputSchema.Validate(value); err != nil {
-				return structuredToolError(fmt.Errorf("%w: arguments do not match the input schema", core.ErrInvalidInput)), nil
+				return structuredToolError(fmt.Errorf("%w: %s", core.ErrInvalidInput, inputValidationMessage(rawInputSchema, value))), nil
 			}
 		}
 		if err := json.Unmarshal(arguments, &input); err != nil {
@@ -124,6 +127,47 @@ func addTool[In, Out any](sdk *mcpgo.Server, version string, tool *mcpgo.Tool, h
 		return result, nil
 	}
 	sdk.AddTool(tool, wrapped)
+}
+
+// inputValidationMessage identifies a failing top-level field without exposing
+// user-supplied values from the schema validator's diagnostic text.
+func inputValidationMessage(schema *jsonschema.Schema, value any) string {
+	object, ok := value.(map[string]any)
+	if !ok || schema == nil {
+		return "arguments must be an object matching the input schema"
+	}
+	for _, field := range schema.Required {
+		if _, exists := object[field]; !exists {
+			return fmt.Sprintf("missing required argument %q", field)
+		}
+	}
+	fields := make([]string, 0, len(object))
+	for field := range object {
+		fields = append(fields, field)
+	}
+	sort.Strings(fields)
+	for _, field := range fields {
+		property := schema.Properties[field]
+		if property == nil {
+			if schema.AdditionalProperties != nil {
+				if additional, err := schema.AdditionalProperties.Resolve(nil); err == nil && additional.Validate(object[field]) != nil {
+					return fmt.Sprintf("unknown or invalid argument %q; check the input schema", field)
+				}
+			}
+			continue
+		}
+		resolved, err := property.Resolve(nil)
+		if err == nil && resolved.Validate(object[field]) != nil {
+			if len(property.Enum) > 0 {
+				return fmt.Sprintf("invalid argument %q; allowed values: %v", field, property.Enum)
+			}
+			if property.MinItems != nil && property.MaxItems != nil {
+				return fmt.Sprintf("invalid argument %q; supply an array of %d to %d items matching the input schema", field, *property.MinItems, *property.MaxItems)
+			}
+			return fmt.Sprintf("invalid argument %q; check its type and constraints in the input schema", field)
+		}
+	}
+	return "arguments do not match the input schema; check field types and constraints"
 }
 
 func structuredToolError(err error) *mcpgo.CallToolResult {
@@ -330,7 +374,7 @@ func NewVersioned(ctx context.Context, apiVersion string, projectID core.Project
 	}
 	if apiVersion == "2" {
 		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "get_task", Description: "Return one task by project-local task ID."}, s.getTask)
-		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "complete_task", Description: "Complete a task after all acceptance criteria are satisfied. Requires a summary."}, s.completeTask)
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "complete_task", Description: "Record a task as complete after all acceptance criteria are reported satisfied. Requires a summary and request_id; this does not verify the work."}, s.completeTask)
 		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "complete_tasks", Description: "Complete up to 100 tasks independently. Each completion needs its own request_id; results include per-item errors and retryability."}, s.completeTasksV2)
 		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "get_records", Description: "Read up to 100 ordered task, decision, question, or attachment references."}, s.getRecords)
 	}
@@ -344,7 +388,7 @@ func NewVersioned(ctx context.Context, apiVersion string, projectID core.Project
 	if apiVersion == "1" {
 		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "claim_task", Description: "Record advisory claim metadata. A competing claimant requires takeover=true."}, s.claimTask)
 	} else {
-		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "start_task", Description: "Claim an existing task and return its execution context, including the task bundle. Use the returned context directly. Requires a request_id; a competing claimant requires takeover=true. Retries do not repeat the claim and refresh context so decision references resolve to current guidance."}, s.startTask)
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "start_task", Description: "Claim an existing task and return its execution context, including the task bundle. Use the returned context directly. Claims are advisory and do not lock files. Requires a request_id; a competing claimant requires takeover=true. Retries do not repeat the claim and refresh context so decision references resolve to current guidance."}, s.startTask)
 	}
 
 	if apiVersion == "1" {

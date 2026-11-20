@@ -228,6 +228,13 @@ func TestV2CatalogAndCompletionContract(t *testing.T) {
 	if envelope, ok := invalid.StructuredContent.(map[string]any); !ok || envelope["code"] != "invalid_input" {
 		t.Fatalf("invalid enum error = %#v", invalid.StructuredContent)
 	}
+	if message := toolText(t, invalid); !strings.Contains(message, "status") || !strings.Contains(message, "accepted") || strings.Contains(message, "unknown") {
+		t.Fatalf("enum diagnostic should identify the field and allowed values without echoing the input: %s", message)
+	}
+	missing, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{Name: "start_task", Arguments: map[string]any{"request_id": "missing-id"}})
+	if err != nil || !missing.IsError || !strings.Contains(toolText(t, missing), "task_id") {
+		t.Fatalf("missing argument diagnostic: err=%v result=%+v", err, missing)
+	}
 	created, err := service.Add(context.Background(), task.AddInput{ProjectID: 1, Title: "completion", AcceptanceCriteria: []task.AcceptanceCriterion{{Text: "verified"}}})
 	if err != nil {
 		t.Fatal(err)
