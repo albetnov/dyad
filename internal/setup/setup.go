@@ -284,14 +284,23 @@ type Result struct {
 // ConfigureMCP configures the given agents in input order. A failure is
 // reported for that agent and never aborts the remaining ones.
 func (s *Service) ConfigureMCP(ctx context.Context, scope Scope, ids []AgentID) []Result {
+	return s.configureMCP(ctx, scope, ids, false)
+}
+
+// UpdateMCP refreshes Dyad's managed MCP entry for the given agents.
+func (s *Service) UpdateMCP(ctx context.Context, scope Scope, ids []AgentID) []Result {
+	return s.configureMCP(ctx, scope, ids, true)
+}
+
+func (s *Service) configureMCP(ctx context.Context, scope Scope, ids []AgentID, refresh bool) []Result {
 	results := make([]Result, 0, len(ids))
 	for _, id := range ids {
-		results = append(results, s.configureAgent(ctx, scope, id))
+		results = append(results, s.configureAgent(ctx, scope, id, refresh))
 	}
 	return results
 }
 
-func (s *Service) configureAgent(ctx context.Context, scope Scope, id AgentID) Result {
+func (s *Service) configureAgent(ctx context.Context, scope Scope, id AgentID, refresh bool) Result {
 	spec, known := specByID(id)
 	if !known {
 		return Result{
@@ -324,7 +333,7 @@ func (s *Service) configureAgent(ctx context.Context, scope Scope, id AgentID) R
 	case err != nil:
 		result.Action = ActionFailed
 		result.Err = err
-	case present:
+	case present && !refresh:
 		result.Action = ActionAlready
 	default:
 		if err := target.apply(ctx, s); err != nil {

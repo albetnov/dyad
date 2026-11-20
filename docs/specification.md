@@ -1000,6 +1000,10 @@ Added:
   actions accept `--scope user|project`; skills also accepts `--skills` to
   select a subset. All three accept `--yes` and `--json`. The skills action
   selects its own scope, agents, and skills independently of MCP setup.
+* `dyad setup update` refreshes Dyad MCP entries and shipped skills for
+  supported, detected agents at the configured scope, without prompts. It
+  replaces the marked Dyad section in `AGENTS.md` when present, preserving
+  surrounding content. `--scope user|project` overrides the configured scope.
 * Bare `dyad` and `dyad tui` run the wizard in an unregistered repository before
   opening the dashboard. Only an exact root-path match counts as registered, so
   a nested Git root inside a registered parent can register itself.

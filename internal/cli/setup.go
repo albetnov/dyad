@@ -94,6 +94,7 @@ func newSetupCommand(deps Deps) *cobra.Command {
 	cmd.AddCommand(newSetupActionCommand(deps, "mcp"))
 	cmd.AddCommand(newSetupActionCommand(deps, "skills"))
 	cmd.AddCommand(newSetupActionCommand(deps, "agents-md"))
+	cmd.AddCommand(newSetupActionCommand(deps, "update"))
 
 	return cmd
 }
@@ -104,6 +105,7 @@ func newSetupActionCommand(deps Deps, action string) *cobra.Command {
 		"mcp":       "Configure Dyad's MCP server in agent CLIs",
 		"skills":    "Install Dyad skills for agent CLIs",
 		"agents-md": "Append the Dyad section to AGENTS.md",
+		"update":    "Update installed Dyad skills, MCP config, and instructions",
 	}[action]
 
 	cmd := &cobra.Command{
@@ -131,7 +133,7 @@ func newSetupActionCommand(deps Deps, action string) *cobra.Command {
 	}
 	cmd.Flags().BoolVarP(&options.Yes, "yes", "y", false, "accept defaults without prompting")
 	cmd.Flags().BoolVar(&options.JSON, "json", false, "print machine-readable JSON")
-	if action == "mcp" || action == "skills" {
+	if action == "mcp" || action == "skills" || action == "update" {
 		cmd.Flags().StringVar(&options.Scope, "scope", "", "configuration scope: user or project")
 	}
 	if action == "skills" {
@@ -157,9 +159,10 @@ func RunSetup(ctx context.Context, deps SetupDeps, options SetupOptions) error {
 	}
 	service := deps.Service
 	fullWizard := options.Action == ""
-	runMCP := fullWizard || options.Action == "mcp"
-	runSkills := fullWizard || options.Action == "skills"
-	runAgentsMD := fullWizard || options.Action == "agents-md"
+	update := options.Action == "update"
+	runMCP := fullWizard || update || options.Action == "mcp"
+	runSkills := fullWizard || update || options.Action == "skills"
+	runAgentsMD := fullWizard || update || options.Action == "agents-md"
 	if !fullWizard && !runMCP && !runSkills && !runAgentsMD {
 		return fmt.Errorf("%w: unknown setup action %q", core.ErrInvalidInput, options.Action)
 	}
@@ -173,7 +176,7 @@ func RunSetup(ctx context.Context, deps SetupDeps, options SetupOptions) error {
 		scope = forced
 	}
 
-	interactive := !options.Yes
+	interactive := !options.Yes && !update
 	if interactive && (!isTerminalStream(deps.In) || !isTerminalStream(deps.Err)) {
 		return fmt.Errorf("%w: dyad setup requires a terminal; rerun with --yes", core.ErrInvalidInput)
 	}
@@ -223,7 +226,7 @@ func RunSetup(ctx context.Context, deps SetupDeps, options SetupOptions) error {
 
 	needsAgentScope := runMCP || runSkills
 	if needsAgentScope && !options.NoMCP {
-		if interactive && options.Scope == "" {
+		if interactive && options.Scope == "" && !update {
 			selected := string(scope)
 			choices := []huh.Option[string]{
 				huh.NewOption("User (all projects)", string(setup.ScopeUser)),
@@ -257,7 +260,7 @@ func RunSetup(ctx context.Context, deps SetupDeps, options SetupOptions) error {
 		offered := supportedCandidates(candidates)
 		ids = service.DefaultSelection(scope)
 
-		if interactive && len(offered) > 0 {
+		if interactive && len(offered) > 0 && !update {
 			title := "Agents to configure"
 			if options.Action == "skills" {
 				title = "Agents to install skills for"
@@ -285,7 +288,11 @@ func RunSetup(ctx context.Context, deps SetupDeps, options SetupOptions) error {
 				report.Notes = append(report.Notes, fmt.Sprintf("project scope: %s only support user-level MCP configuration", strings.Join(names, ", ")))
 			}
 			if len(ids) > 0 {
-				results = service.ConfigureMCP(ctx, scope, ids)
+				if update {
+					results = service.UpdateMCP(ctx, scope, ids)
+				} else {
+					results = service.ConfigureMCP(ctx, scope, ids)
+				}
 			}
 			for _, result := range results {
 				fmt.Fprintln(human, resultLine(result))
@@ -299,7 +306,7 @@ func RunSetup(ctx context.Context, deps SetupDeps, options SetupOptions) error {
 	switch {
 	case !runSkills:
 		// This focused invocation intentionally leaves skills untouched.
-	case options.NoSkills || !service.Config().Skills:
+	case options.NoSkills || (!service.Config().Skills && !update):
 		report.Notes = append(report.Notes, "agent skill installation disabled")
 	case options.NoMCP && fullWizard:
 		report.Notes = append(report.Notes, "agent skill installation skipped with --no-mcp")
@@ -338,8 +345,16 @@ func RunSetup(ctx context.Context, deps SetupDeps, options SetupOptions) error {
 		case options.NoAgentsMD || !service.Config().AgentsMD:
 			instructions.Action = setup.ActionSkipped
 			instructions.Note = "disabled"
+		case instructionsStatus.Present && update:
+			instructions, err = service.UpdateInstructions(ctx)
+			if err != nil {
+				return err
+			}
 		case instructionsStatus.Present:
 			instructions.Action = setup.ActionAlready
+		case update:
+			instructions.Action = setup.ActionSkipped
+			instructions.Note = "no managed Dyad section found"
 		default:
 			appendSection := true
 			if interactive {

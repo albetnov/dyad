@@ -69,6 +69,11 @@ It registers the repository, wires Dyad's MCP server into each selected agent CL
 | [`dyad-planning`](skills/dyad-planning/SKILL.md) | Track meaningful work with tasks and acceptance criteria. |
 | [`dyad-migration`](skills/dyad-migration/SKILL.md) | Port existing Markdown specs, task lists, and decision logs into the ledger. |
 
+Run `dyad setup update` to refresh installed skills and Dyad MCP entries for
+supported, detected agents and update the managed `AGENTS.md` section. Use
+`--scope user|project` to override the configured scope.
+
+
 To configure a client by hand, add a stdio server named `dyad`:
 
 ```json

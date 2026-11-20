@@ -2,6 +2,8 @@ package setup
 
 import (
 	"bytes"
+	"context"
+	"fmt"
 	"path/filepath"
 	"strings"
 
@@ -53,4 +55,39 @@ func appendInstructions(data []byte) []byte {
 		out := append(append([]byte{}, data...), '\n', '\n')
 		return append(out, instructionsSection...)
 	}
+}
+
+// UpdateInstructions replaces the marked Dyad section while preserving all
+// surrounding repository instructions.
+func (s *Service) UpdateInstructions(context.Context) (Result, error) {
+	path := s.instructionsPath()
+	result := Result{Kind: KindInstructions, Name: instructionsName, Target: path}
+	data, err := s.opts.ReadFile(path)
+	if err != nil {
+		return Result{}, fmt.Errorf("read %s: %w", path, err)
+	}
+	begin := []byte(instructionsBegin)
+	end := []byte("<!-- dyad:end -->")
+	start := bytes.Index(data, begin)
+	if start < 0 {
+		result.Action = ActionSkipped
+		result.Note = "no managed Dyad section found"
+		return result, nil
+	}
+	endAt := bytes.Index(data[start:], end)
+	if endAt < 0 {
+		return Result{}, fmt.Errorf("update %s: incomplete Dyad section markers", path)
+	}
+	endAt += start + len(end)
+	replacement := []byte(instructionsSection)
+	updated := append(append(append([]byte{}, data[:start]...), replacement...), data[endAt:]...)
+	if bytes.Equal(data, updated) {
+		result.Action = ActionAlready
+		return result, nil
+	}
+	if err := s.opts.WriteFile(path, updated); err != nil {
+		return Result{}, fmt.Errorf("write %s: %w", path, err)
+	}
+	result.Action = ActionConfigured
+	return result, nil
 }
