@@ -20,6 +20,37 @@ const sections = [
     />
     <link rel="icon" href="/favicon.svg" />
     <title>Dyad documentation</title>
+    <style is:global>
+      @view-transition {
+        navigation: auto;
+      }
+      ::view-transition-old(root) {
+        animation: docs-page-out 120ms ease-out both;
+      }
+      ::view-transition-new(root) {
+        animation: docs-page-in 220ms cubic-bezier(0.23, 1, 0.32, 1) both;
+      }
+      @keyframes docs-page-out {
+        to {
+          opacity: 0;
+        }
+      }
+      @keyframes docs-page-in {
+        from {
+          opacity: 0;
+          transform: translateY(0.35rem);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        @view-transition {
+          navigation: none;
+        }
+      }
+    </style>
     <style>
       :root {
         color-scheme: dark;
@@ -249,8 +280,8 @@ const sections = [
       <div class="intro">
         <h1>Dyad documentation</h1>
         <p>
-          Set up Dyad’s shared coordination ledger, then find the commands and keys for working
-          with it through the CLI, terminal dashboard, and agent tools.
+          Set up Dyad’s shared coordination ledger, then find the commands and keys for working with
+          it through the CLI, terminal dashboard, and agent tools.
         </p>
       </div>
       <div class="layout">
@@ -321,8 +352,8 @@ dyad setup</code></pre>
             <h2>Using Dyad skills</h2>
             <p>
               <code>dyad setup</code> installs two reusable Agent Skills for supported coding
-              agents. Skills give an agent a focused playbook for a type of work; they do not replace
-              Dyad’s MCP connection, which provides access to the project ledger.
+              agents. Skills give an agent a focused playbook for a type of work; they do not
+              replace Dyad’s MCP connection, which provides access to the project ledger.
             </p>
             <h3>Planning work</h3>
             <p>

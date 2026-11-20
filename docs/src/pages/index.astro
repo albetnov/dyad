@@ -32,11 +32,13 @@ const repo = "https://github.com/albetnov/dyad";
     <main id="main">
       <section class="hero wrap" id="top">
         <div class="hero-copy">
-          <h1>A shared ledger for agent work.</h1>
-          <p>
-            Dyad keeps work state, architectural decisions and open questions available across
-            agent sessions through the CLI, terminal dashboard and MCP.
-          </p>
+          <div class="hero-message">
+            <h1>A shared ledger for agent work.</h1>
+            <p>
+              Dyad keeps work state, architectural decisions and open questions available across
+              agent sessions through the CLI, terminal dashboard and MCP.
+            </p>
+          </div>
           <div class="actions">
             <a class="button" href="#install">
               Install Dyad ↗
@@ -392,6 +394,7 @@ repository and confirm with `dyad task list`. Keep Dyad state in
         let startTime: number | undefined;
         let visible = false;
         let played = false;
+        let entranceComplete = reducedMotion.matches;
 
         function showStill() {
           cancelAnimationFrame(frame);
@@ -430,7 +433,13 @@ repository and confirm with `dyad task list`. Keep Dyad state in
         }
 
         function syncMotion() {
-          if (!played && !reducedMotion.matches && visible && !document.hidden) {
+          if (
+            !played &&
+            entranceComplete &&
+            !reducedMotion.matches &&
+            visible &&
+            !document.hidden
+          ) {
             if (!frame) frame = requestAnimationFrame(tick);
           } else if (frame) {
             played = true;
@@ -449,6 +458,12 @@ repository and confirm with `dyad task list`. Keep Dyad state in
         document.addEventListener("visibilitychange", syncMotion);
         reducedMotion.addEventListener("change", syncMotion);
         syncMotion();
+        if (!entranceComplete) {
+          window.setTimeout(() => {
+            entranceComplete = true;
+            syncMotion();
+          }, 1420);
+        }
       }
 
       const copyButton = document.querySelector<HTMLButtonElement>(".copy-prompt");
@@ -516,6 +531,31 @@ repository and confirm with `dyad task list`. Keep Dyad state in
   </body>
 </html>
 <style is:global>
+  @view-transition {
+    navigation: auto;
+  }
+  ::view-transition-old(root) {
+    animation: docs-page-out 120ms ease-out both;
+  }
+  ::view-transition-new(root) {
+    animation: docs-page-in 220ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  }
+  @keyframes docs-page-out {
+    to {
+      opacity: 0;
+    }
+  }
+  @keyframes docs-page-in {
+    from {
+      opacity: 0;
+      transform: translateY(0.35rem);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
   @font-face {
     font-family: Fira;
     src: url("/fonts/FiraSans-Regular.ttf");
@@ -621,13 +661,82 @@ repository and confirm with `dyad task list`. Keep Dyad state in
     color: var(--amber);
   }
   .hero {
+    position: relative;
     display: grid;
     grid-template-columns: 0.9fr 1.1fr;
     gap: 0 6%;
     padding-top: clamp(65px, 8vw, 120px);
   }
+  .hero::before {
+    position: absolute;
+    top: clamp(65px, 8vw, 120px);
+    left: 0;
+    right: 0;
+    height: 2px;
+    background: var(--amber);
+    content: "";
+    transform: scaleX(1);
+    transform-origin: left;
+  }
   .hero-copy {
     align-self: center;
+  }
+  .hero-message,
+  .actions,
+  .hero-note,
+  .case,
+  .flow {
+    animation: none;
+  }
+  @keyframes ledger-rule {
+    to {
+      transform: scaleX(1);
+    }
+  }
+  @keyframes ledger-arrive {
+    from {
+      opacity: 0;
+      transform: translateY(0.65rem) scale(0.985);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+  @keyframes ledger-copy {
+    from {
+      opacity: 0;
+      transform: translateY(0.45rem);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  @keyframes ledger-quiet-arrive {
+    to {
+      opacity: 1;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .hero::before {
+      animation: ledger-rule 560ms cubic-bezier(0.23, 1, 0.32, 1) both;
+    }
+    .case {
+      animation: ledger-arrive 680ms cubic-bezier(0.23, 1, 0.32, 1) 100ms both;
+    }
+    .hero-message {
+      animation: ledger-copy 500ms cubic-bezier(0.23, 1, 0.32, 1) 630ms both;
+    }
+    .actions {
+      animation: ledger-copy 400ms cubic-bezier(0.23, 1, 0.32, 1) 820ms both;
+    }
+    .hero-note {
+      animation: ledger-quiet-arrive 360ms ease-out 930ms both;
+    }
+    .flow {
+      animation: ledger-quiet-arrive 380ms ease-out 1020ms both;
+    }
   }
   .hero h1 {
     font-size: clamp(3.5rem, 5.5vw, 5.9rem);
@@ -1303,6 +1412,9 @@ repository and confirm with `dyad task list`. Keep Dyad state in
     }
   }
   @media (prefers-reduced-motion: reduce) {
+    @view-transition {
+      navigation: none;
+    }
     :root {
       scroll-behavior: auto;
     }
