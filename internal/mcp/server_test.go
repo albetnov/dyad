@@ -631,6 +631,21 @@ func TestV2CompactTaskAndBundlePayloads(t *testing.T) {
 		t.Fatal(err)
 	}
 	session1, session2 := connectTestClient(t, v1), connectTestClient(t, v2)
+	for version, session := range map[string]*mcpgo.ClientSession{"v1": session1, "v2": session2} {
+		catalog, err := session.ListTools(context.Background(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		encoded, err := json.Marshal(catalog.Tools)
+		if err != nil {
+			t.Fatal(err)
+		}
+		descriptions := 0
+		for _, tool := range catalog.Tools {
+			descriptions += len(tool.Description)
+		}
+		t.Logf("%s catalog: %d tools, %d description bytes, %d JSON bytes", version, len(catalog.Tools), descriptions, len(encoded))
+	}
 	v1List, err := session1.CallTool(context.Background(), &mcpgo.CallToolParams{Name: "list_tasks", Arguments: map[string]any{}})
 	if err != nil {
 		t.Fatal(err)
@@ -657,6 +672,7 @@ func TestV2CompactTaskAndBundlePayloads(t *testing.T) {
 	for label, pair := range map[string][2]any{"list": {v1List.StructuredContent, v2List.StructuredContent}, "bundle": {v1Bundle.StructuredContent, v2Bundle.StructuredContent}} {
 		before, _ := json.Marshal(pair[0])
 		after, _ := json.Marshal(pair[1])
+		t.Logf("%s structured payload: v1=%d bytes v2=%d bytes", label, len(before), len(after))
 		if len(after)*100 > len(before)*60 {
 			t.Errorf("v2 %s payload is %d bytes vs v1 %d bytes; want at least 40%% smaller", label, len(after), len(before))
 		}

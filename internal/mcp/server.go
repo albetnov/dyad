@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"os"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 
@@ -46,6 +45,19 @@ func addTool[In, Out any](sdk *mcpgo.Server, version string, tool *mcpgo.Tool, h
 	destructive := isDestructiveTool(tool.Name)
 	tool.Annotations = &mcpgo.ToolAnnotations{ReadOnlyHint: readOnly, DestructiveHint: &destructive, IdempotentHint: readOnly || isReplayableWrite(tool.Name), OpenWorldHint: boolPointer(false)}
 	if schema, err := jsonschema.For[In](nil); err == nil {
+		switch tool.Name {
+		case "list_tasks", "list_decisions", "list_questions", "list_releases", "list_attachments", "search":
+			if property := schema.Properties["limit"]; property != nil {
+				property.Minimum = jsonschema.Ptr(float64(0))
+				property.Maximum = jsonschema.Ptr(float64(100))
+			}
+		}
+		switch tool.Name {
+		case "start_task", "complete_task", "record_decision":
+			if property := schema.Properties["request_id"]; property != nil {
+				property.MinLength = jsonschema.Ptr(1)
+			}
+		}
 		for field, values := range closedVocabulary(tool.Name) {
 			if property := schema.Properties[field]; property != nil {
 				property.Enum = values
@@ -172,29 +184,33 @@ func inputValidationMessage(schema *jsonschema.Schema, value any) string {
 
 func structuredToolError(err error) *mcpgo.CallToolResult {
 	code, retryable := errorCode(err)
-	message := err.Error()
+	message := safeToolErrorMessage(err)
 	var details map[string]any
-	if code == "internal" {
-		slog.Error("MCP tool failed", "error", err)
-		message = "internal operation failed"
-	}
-	if code == "invalid_transition" {
-		if current, ok := transitionCurrent(message); ok {
-			allowed := make([]string, 0, 5)
-			for _, candidate := range []task.Status{task.StatusUnassigned, task.StatusInProgress, task.StatusAwaitingReview, task.StatusBlocked, task.StatusDone, task.StatusCancelled} {
-				if task.CanTransition(current, candidate) {
-					allowed = append(allowed, string(candidate))
-				}
+	var transition *task.TransitionError
+	if errors.As(err, &transition) {
+		allowed := make([]string, 0, 5)
+		for _, candidate := range []task.Status{task.StatusUnassigned, task.StatusInProgress, task.StatusAwaitingReview, task.StatusBlocked, task.StatusDone, task.StatusCancelled} {
+			if task.CanTransition(transition.Current, candidate) {
+				allowed = append(allowed, string(candidate))
 			}
-			details = map[string]any{"current_state": string(current), "allowed_states": allowed}
 		}
+		details = map[string]any{"current_state": string(transition.Current), "allowed_states": allowed}
 	}
-	if code == "unmet_criteria" && strings.Contains(message, ":") {
-		details = map[string]any{"unmet_criteria": strings.TrimSpace(strings.TrimPrefix(message, core.ErrUnmetCriteria.Error()+":"))}
+	var unmet *task.UnmetCriterionError
+	if errors.As(err, &unmet) {
+		details = map[string]any{"unmet_criteria": unmet.Criterion}
 	}
 	envelope := toolErrorEnvelope{Code: code, Message: message, Retryable: retryable, Details: details}
 	encoded, _ := json.Marshal(envelope)
 	return &mcpgo.CallToolResult{Content: []mcpgo.Content{&mcpgo.TextContent{Text: string(encoded)}}, StructuredContent: envelope, IsError: true}
+}
+
+func safeToolErrorMessage(err error) string {
+	if code, _ := errorCode(err); code == "internal" {
+		slog.Error("MCP tool failed", "error", err)
+		return "internal operation failed"
+	}
+	return err.Error()
 }
 
 func closedVocabulary(name string) map[string][]any {
@@ -246,19 +262,6 @@ func isReplayableWrite(name string) bool {
 		return true
 	}
 	return false
-}
-
-func transitionCurrent(message string) (task.Status, bool) {
-	index := strings.LastIndex(message, " -> ")
-	if index < 0 {
-		return "", false
-	}
-	prefix := strings.TrimSpace(message[:index])
-	if colon := strings.LastIndex(prefix, ":"); colon >= 0 {
-		prefix = strings.TrimSpace(prefix[colon+1:])
-	}
-	status, err := task.ParseStatus(prefix)
-	return status, err == nil
 }
 
 const serverInstructions = `Dyad is a local project task ledger.
@@ -373,7 +376,7 @@ func NewVersioned(ctx context.Context, apiVersion string, projectID core.Project
 		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "list_tasks", Description: "List a page of current-project tasks with optional filters."}, s.listTasksV2)
 	}
 	if apiVersion == "2" {
-		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "get_task", Description: "Return one task by project-local task ID."}, s.getTask)
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "get_task", Description: "Return one task by ID from the current project or a specified project."}, s.getTask)
 		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "complete_task", Description: "Record a task as complete after all acceptance criteria are reported satisfied. Requires a summary and request_id; this does not verify the work."}, s.completeTask)
 		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "complete_tasks", Description: "Complete up to 100 tasks independently. Each completion needs its own request_id; results include per-item errors and retryability."}, s.completeTasksV2)
 		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "get_records", Description: "Read up to 100 ordered task, decision, question, or attachment references."}, s.getRecords)
@@ -417,7 +420,7 @@ func NewVersioned(ctx context.Context, apiVersion string, projectID core.Project
 	if apiVersion == "1" {
 		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "raise_decision_request", Description: "Create a proposed architectural decision record."}, s.raiseDecisionRequest)
 	} else {
-		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "record_decision", Description: "Record an architectural decision as proposed or accepted."}, s.recordDecision)
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "record_decision", Description: "Record a consequential architectural decision as proposed or accepted; requires a stable request_id. To replace an accepted decision, supply supersedes_id with accepted status."}, s.recordDecision)
 	}
 
 	if apiVersion == "1" {
@@ -467,7 +470,7 @@ func NewVersioned(ctx context.Context, apiVersion string, projectID core.Project
 	if apiVersion == "1" {
 		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "search", Description: "Search records across registered projects."}, s.searchRecords)
 	} else {
-		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "search", Description: "Search compact records with pagination and optional hydration."}, s.searchRecordsV2)
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "search", Description: "Search the current project or a specified project. Terms are matched as prefixes with OR, up to 16 distinct terms; use a few distinctive words and refine broad results. Returns compact paginated matches with optional hydration."}, s.searchRecordsV2)
 	}
 
 	addTool(s.sdk, s.apiVersion, &mcpgo.Tool{

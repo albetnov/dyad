@@ -109,6 +109,7 @@
         },
         "request_id": {
           "description": "required stable identifier for retry-safe completion",
+          "minLength": 1,
           "type": "string"
         },
         "summary": {
@@ -3805,6 +3806,8 @@
         },
         "limit": {
           "description": "page size from 1 to 100; defaults to 20",
+          "maximum": 100,
+          "minimum": 0,
           "type": "integer"
         },
         "project_id": {
@@ -3902,6 +3905,8 @@
         },
         "limit": {
           "description": "page size from 1 to 100; defaults to 20",
+          "maximum": 100,
+          "minimum": 0,
           "type": "integer"
         },
         "project_id": {
@@ -3994,6 +3999,8 @@
         },
         "limit": {
           "description": "page size from 1 to 100; defaults to 20",
+          "maximum": 100,
+          "minimum": 0,
           "type": "integer"
         },
         "project_id": {
@@ -4088,6 +4095,8 @@
         },
         "limit": {
           "description": "page size from 1 to 100; defaults to 20",
+          "maximum": 100,
+          "minimum": 0,
           "type": "integer"
         },
         "project_id": {
@@ -4191,6 +4200,8 @@
         },
         "limit": {
           "description": "page size from 1 to 100; defaults to 20",
+          "maximum": 100,
+          "minimum": 0,
           "type": "integer"
         },
         "owner": {
@@ -4605,6 +4616,7 @@
         },
         "request_id": {
           "description": "required stable identifier for decision writes",
+          "minLength": 1,
           "type": "string"
         },
         "status": {
@@ -4946,6 +4958,8 @@
         },
         "limit": {
           "description": "page size from 1 to 100; defaults to 20",
+          "maximum": 100,
+          "minimum": 0,
           "type": "integer"
         },
         "project_id": {
@@ -5080,6 +5094,7 @@
         },
         "request_id": {
           "description": "required stable identifier for retry-safe start requests",
+          "minLength": 1,
           "type": "string"
         },
         "takeover": {

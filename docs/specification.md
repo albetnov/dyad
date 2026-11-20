@@ -1737,7 +1737,9 @@ Search is compact by default and every hit includes a directly reusable project-
 
 List tools and search use a default page size of 20 and maximum of 100, deterministic ordering, opaque cursors bound to filters and project selection, and `next_cursor`. Pages read the live ledger. Execution bundles return structured JSON by default; `format=markdown` returns Markdown. JSON omits duplicate Markdown and includes optional `related_decisions` entries with `referenced_id` and `effective` for explicit task references. SDK JSON text fallback remains available for clients without structured output. Attachment range reads include the table of contents only when `include_sections=true`; existing multi-range, byte-limit, and continuation behavior remains.
 
-V2 tool errors carry stable `code`, safe `message`, `retryable`, and relevant details. Codes include `invalid_input`, `not_found`, `conflict`, `invalid_transition`, `unmet_criteria`, `invalid_cursor`, and `internal`. Schema errors identify a missing or invalid top-level argument when possible, without echoing its value. Transition errors include current and allowed states; completion errors include unmet criteria. Internal causes are logged to stderr and SQL details or local paths are never exposed.
+V2 tool errors carry stable `code`, safe `message`, `retryable`, and relevant details. Codes include `invalid_input`, `not_found`, `conflict`, `invalid_transition`, `unmet_criteria`, `invalid_cursor`, and `internal`. Schema errors identify a missing or invalid top-level argument when possible, without echoing its value. Task transition errors include current and allowed states; completion errors identify an unmet criterion. Internal causes are logged to stderr and SQL details or local paths are never exposed.
+
+V2 batch item failures use the same codes and sanitize internal error messages. Page-size schemas accept zero as the default and cap values at 100. A server without the transactional workflow service rejects compound v2 writes rather than executing them without replay protection.
 
 ### Transactions and replay
 

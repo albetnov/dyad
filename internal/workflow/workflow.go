@@ -194,7 +194,7 @@ func (s *Service) Complete(ctx context.Context, in CompleteInput) (task.Task, er
 			}
 			for _, c := range criteria {
 				if !c.Satisfied {
-					return task.Task{}, fmt.Errorf("%w: %s", core.ErrUnmetCriteria, c.Text)
+					return task.Task{}, &task.UnmetCriterionError{Criterion: c.Text}
 				}
 			}
 			if in.Criteria != nil {
@@ -225,7 +225,7 @@ func (s *Service) CompleteStatus(ctx context.Context, projectID core.ProjectID, 
 		}
 		for _, criterion := range current.AcceptanceCriteria {
 			if !criterion.Satisfied {
-				return fmt.Errorf("%w: %s", core.ErrUnmetCriteria, criterion.Text)
+				return &task.UnmetCriterionError{Criterion: criterion.Text}
 			}
 		}
 		result, err = u.Tasks.UpdateStatus(ctx, task.UpdateStatusInput{TaskID: taskID, Status: task.StatusDone, Summary: strings.TrimSpace(summary)})

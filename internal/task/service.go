@@ -316,7 +316,7 @@ func (s *Service) UpdateStatus(ctx context.Context, input UpdateStatusInput) (Ta
 		return Task{}, fmt.Errorf("load task: %w", err)
 	}
 	if !CanTransition(current.Status, input.Status) {
-		return Task{}, fmt.Errorf("%w: %s -> %s", core.ErrInvalidTransition, current.Status, input.Status)
+		return Task{}, &TransitionError{Current: current.Status, Target: input.Status}
 	}
 
 	completionRatio, partialReason, err := s.resolvePartial(ctx, current, input)

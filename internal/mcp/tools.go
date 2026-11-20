@@ -806,7 +806,10 @@ func (s *Server) createTaskV2(ctx context.Context, req *mcpgo.CallToolRequest, i
 	if input.Start && strings.TrimSpace(input.RequestID) == "" {
 		return nil, createTaskV2Output{}, toolError(fmt.Errorf("%w: request_id is required when start=true", core.ErrInvalidInput))
 	}
-	if input.Start && s.workflows != nil {
+	if input.Start && s.workflows == nil {
+		return nil, createTaskV2Output{}, errors.New("workflow service is required for create and start")
+	}
+	if input.Start {
 		var parent *core.TaskID
 		if strings.TrimSpace(input.ParentID) != "" {
 			id, err := s.resolveTask(ctx, input.ParentID)
@@ -839,32 +842,6 @@ func (s *Server) createTaskV2(ctx context.Context, req *mcpgo.CallToolRequest, i
 		return nil, createTaskV2Output{}, err
 	}
 	output := createTaskV2Output{Task: created}
-	if !input.Start {
-		return nil, output, nil
-	}
-	id, err := s.resolveTask(ctx, created.ID)
-	if err == nil {
-		_, _, err = s.claimTask(ctx, req, claimTaskInput{TaskID: created.ID})
-	}
-	if err == nil {
-		var contextOutput any
-		_, contextOutput, err = s.getTaskExecutionBundleV2(ctx, req, getTaskBundleV2Input{TaskID: created.ID})
-		if err == nil {
-			contextView, ok := contextOutput.(executionBundleV2View)
-			if !ok {
-				err = errors.New("execution context has an invalid result")
-			} else {
-				output.ExecutionContext = &contextView
-				output.Task = contextView.Task
-			}
-		}
-	}
-	if err != nil {
-		if id.Valid() {
-			_ = s.tasks.Delete(ctx, id)
-		}
-		return nil, createTaskV2Output{}, err
-	}
 	return nil, output, nil
 }
 
@@ -1040,7 +1017,7 @@ func (s *Server) createTasksV2(ctx context.Context, req *mcpgo.CallToolRequest, 
 		results[i].Index = i
 		_, created, err := s.createTaskV2(ctx, req, item)
 		if err != nil {
-			results[i].Error = err.Error()
+			results[i].Error = safeToolErrorMessage(err)
 			results[i].Code, _ = errorCode(err)
 			_, retryable := errorCode(err)
 			results[i].Retryable = boolPointer(retryable)
@@ -1102,7 +1079,7 @@ func (s *Server) updateTasksV2(ctx context.Context, _ *mcpgo.CallToolRequest, in
 		}
 		if err != nil {
 			wrapped := toolError(err)
-			results[index].Error = wrapped.Error()
+			results[index].Error = safeToolErrorMessage(wrapped)
 			results[index].Code, _ = errorCode(wrapped)
 			_, retryable := errorCode(wrapped)
 			results[index].Retryable = boolPointer(retryable)
@@ -1369,12 +1346,18 @@ func (s *Server) getRecords(ctx context.Context, _ *mcpgo.CallToolRequest, input
 		if ref.ProjectID != "" {
 			parsed, parseErr := core.ParseProjectID(ref.ProjectID)
 			if parseErr != nil {
-				result.Error = toolError(parseErr).Error()
+				result.Error = safeToolErrorMessage(toolError(parseErr))
+				result.Code, _ = errorCode(parseErr)
+				_, retryable := errorCode(parseErr)
+				result.Retryable = boolPointer(retryable)
 				results[i] = result
 				continue
 			}
 			if _, getErr := s.projects.Get(ctx, parsed); getErr != nil {
-				result.Error = toolError(getErr).Error()
+				result.Error = safeToolErrorMessage(toolError(getErr))
+				result.Code, _ = errorCode(getErr)
+				_, retryable := errorCode(getErr)
+				result.Retryable = boolPointer(retryable)
 				results[i] = result
 				continue
 			}
@@ -1446,7 +1429,7 @@ func (s *Server) getRecords(ctx context.Context, _ *mcpgo.CallToolRequest, input
 			err = fmt.Errorf("%w: kind must be task, decision, question, or attachment", core.ErrInvalidInput)
 		}
 		if err != nil {
-			result.Error = toolError(err).Error()
+			result.Error = safeToolErrorMessage(toolError(err))
 			result.Code, _ = errorCode(err)
 			_, retryable := errorCode(err)
 			result.Retryable = boolPointer(retryable)
@@ -1481,31 +1464,18 @@ func (s *Server) startTask(ctx context.Context, req *mcpgo.CallToolRequest, inpu
 	if strings.TrimSpace(input.RequestID) == "" {
 		return nil, executionBundleV2View{}, toolError(fmt.Errorf("%w: request_id is required", core.ErrInvalidInput))
 	}
-	if s.workflows != nil {
-		id, err := s.resolveTask(ctx, input.TaskID)
-		if err != nil {
-			return nil, executionBundleV2View{}, toolError(err)
-		}
-		_, contextBundle, err := s.workflows.Start(ctx, workflow.StartInput{ProjectID: s.projectID, TaskID: id, RequestID: input.RequestID, Agent: task.AgentInfo{Label: input.AgentID, Harness: firstNonEmpty(input.Harness, requestClientName(req)), Model: input.Model, SessionID: s.sessionIDFor(req), Takeover: input.Takeover}})
-		if err != nil {
-			return nil, executionBundleV2View{}, toolError(err)
-		}
-		return nil, newExecutionBundleV2View(contextBundle), nil
-	} else {
-		_, _, err := s.claimTask(ctx, req, claimTaskInput{TaskID: input.TaskID, AgentID: input.AgentID, Harness: input.Harness, Model: input.Model, Takeover: input.Takeover})
-		if err != nil {
-			return nil, executionBundleV2View{}, err
-		}
+	if s.workflows == nil {
+		return nil, executionBundleV2View{}, errors.New("workflow service is required for task start")
 	}
-	view, err := s.loadTaskBundle(ctx, input.TaskID)
+	id, err := s.resolveTask(ctx, input.TaskID)
 	if err != nil {
-		id, resolveErr := s.resolveTask(ctx, input.TaskID)
-		if resolveErr == nil {
-			_, _ = s.tasks.Unclaim(ctx, id)
-		}
 		return nil, executionBundleV2View{}, toolError(err)
 	}
-	return nil, executionBundleV2View{Task: view.Task, Parent: view.Parent, Children: view.Children, Questions: view.Questions, Attachments: view.Attachments, RelatedDecisions: view.RelatedDecisions}, nil
+	_, contextBundle, err := s.workflows.Start(ctx, workflow.StartInput{ProjectID: s.projectID, TaskID: id, RequestID: input.RequestID, Agent: task.AgentInfo{Label: input.AgentID, Harness: firstNonEmpty(input.Harness, requestClientName(req)), Model: input.Model, SessionID: s.sessionIDFor(req), Takeover: input.Takeover}})
+	if err != nil {
+		return nil, executionBundleV2View{}, toolError(err)
+	}
+	return nil, newExecutionBundleV2View(contextBundle), nil
 }
 
 func firstNonEmpty(values ...string) string {
@@ -1517,14 +1487,12 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
-func (s *Server) loadTaskBundle(ctx context.Context, taskID string) (executionBundleView, error) {
-	_, view, err := s.getTaskExecutionBundle(ctx, nil, getTaskExecutionBundleInput{TaskID: taskID})
-	return view, err
-}
-
 func (s *Server) completeTask(ctx context.Context, _ *mcpgo.CallToolRequest, input completeTaskInput) (*mcpgo.CallToolResult, taskView, error) {
 	if s.apiVersion != "2" {
 		return nil, taskView{}, toolError(fmt.Errorf("%w: complete_task requires MCP API v2", core.ErrInvalidInput))
+	}
+	if s.workflows == nil {
+		return nil, taskView{}, errors.New("workflow service is required for task completion")
 	}
 	if strings.TrimSpace(input.Summary) == "" {
 		return nil, taskView{}, toolError(fmt.Errorf("%w: completion summary is required", core.ErrInvalidInput))
@@ -1533,41 +1501,12 @@ func (s *Server) completeTask(ctx context.Context, _ *mcpgo.CallToolRequest, inp
 	if err != nil {
 		return nil, taskView{}, toolError(err)
 	}
-	if s.workflows != nil {
-		updated, err := s.workflows.Complete(ctx, workflow.CompleteInput{ProjectID: s.projectID, TaskID: id, RequestID: input.RequestID, Summary: input.Summary, Criteria: acceptanceCriteriaToDomain(input.AcceptanceCriteria)})
-		if err != nil {
-			return nil, taskView{}, toolError(err)
-		}
-		return nil, newTaskView(updated), nil
-	}
-	current, err := s.tasks.Get(ctx, id)
-	if err != nil {
-		return nil, taskView{}, toolError(err)
-	}
-	if !task.CanTransition(current.Status, task.StatusDone) {
-		return nil, taskView{}, toolError(fmt.Errorf("%w: %s -> %s", core.ErrInvalidTransition, current.Status, task.StatusDone))
-	}
-	criteria := current.AcceptanceCriteria
-	if input.AcceptanceCriteria != nil {
-		criteria = *acceptanceCriteriaToDomain(input.AcceptanceCriteria)
-	}
-	for _, criterion := range criteria {
-		if !criterion.Satisfied {
-			return nil, taskView{}, toolError(fmt.Errorf("%w: %s", core.ErrUnmetCriteria, criterion.Text))
-		}
-	}
-	if input.AcceptanceCriteria != nil {
-		if _, err := s.tasks.UpdateInfo(ctx, task.UpdateInfoInput{TaskID: id, AcceptanceCriteria: acceptanceCriteriaToDomain(input.AcceptanceCriteria)}); err != nil {
-			return nil, taskView{}, toolError(err)
-		}
-	}
-	updated, err := s.tasks.UpdateStatus(ctx, task.UpdateStatusInput{TaskID: id, Status: task.StatusDone, Summary: strings.TrimSpace(input.Summary)})
+	updated, err := s.workflows.Complete(ctx, workflow.CompleteInput{ProjectID: s.projectID, TaskID: id, RequestID: input.RequestID, Summary: input.Summary, Criteria: acceptanceCriteriaToDomain(input.AcceptanceCriteria)})
 	if err != nil {
 		return nil, taskView{}, toolError(err)
 	}
 	return nil, newTaskView(updated), nil
 }
-
 func acceptanceCriteriaToDomain(values *[]acceptanceCriterionInput) *[]task.AcceptanceCriterion {
 	if values == nil {
 		return nil
@@ -1589,7 +1528,7 @@ func (s *Server) completeTasksV2(ctx context.Context, req *mcpgo.CallToolRequest
 		results[index].ID = strings.TrimSpace(completion.TaskID)
 		_, updated, err := s.completeTask(ctx, req, completion)
 		if err != nil {
-			results[index].Error = err.Error()
+			results[index].Error = safeToolErrorMessage(err)
 			results[index].Code, _ = errorCode(err)
 			_, retryable := errorCode(err)
 			results[index].Retryable = boolPointer(retryable)
@@ -1641,25 +1580,17 @@ func (s *Server) updateTaskStatus(ctx context.Context, _ *mcpgo.CallToolRequest,
 		return nil, taskView{}, toolError(err)
 	}
 	if s.apiVersion == "2" && status == task.StatusDone {
+		if s.workflows == nil {
+			return nil, taskView{}, errors.New("workflow service is required for task completion")
+		}
 		if strings.TrimSpace(input.Summary) == "" {
 			return nil, taskView{}, toolError(fmt.Errorf("%w: completion summary is required", core.ErrInvalidInput))
 		}
-		if s.workflows != nil {
-			updated, err := s.workflows.CompleteStatus(ctx, s.projectID, taskID, input.Summary)
-			if err != nil {
-				return nil, taskView{}, toolError(err)
-			}
-			return nil, newTaskView(updated), nil
-		}
-		current, err := s.tasks.Get(ctx, taskID)
+		updated, err := s.workflows.CompleteStatus(ctx, s.projectID, taskID, input.Summary)
 		if err != nil {
 			return nil, taskView{}, toolError(err)
 		}
-		for _, criterion := range current.AcceptanceCriteria {
-			if !criterion.Satisfied {
-				return nil, taskView{}, toolError(fmt.Errorf("%w: %s", core.ErrUnmetCriteria, criterion.Text))
-			}
-		}
+		return nil, newTaskView(updated), nil
 	}
 
 	update := task.UpdateStatusInput{
@@ -1704,6 +1635,9 @@ func (s *Server) raiseDecisionRequest(ctx context.Context, _ *mcpgo.CallToolRequ
 }
 
 func (s *Server) recordDecision(ctx context.Context, _ *mcpgo.CallToolRequest, input recordDecisionInput) (*mcpgo.CallToolResult, decisionView, error) {
+	if s.workflows == nil {
+		return nil, decisionView{}, errors.New("workflow service is required for decision recording")
+	}
 	status := input.Status
 	if status == "" {
 		status = string(decision.StatusProposed)
@@ -1711,58 +1645,20 @@ func (s *Server) recordDecision(ctx context.Context, _ *mcpgo.CallToolRequest, i
 	if status != string(decision.StatusProposed) && status != string(decision.StatusAccepted) {
 		return nil, decisionView{}, toolError(fmt.Errorf("%w: status must be proposed or accepted", core.ErrInvalidInput))
 	}
-	if s.workflows != nil {
-		var supersedes *core.DecisionID
-		if strings.TrimSpace(input.SupersedesID) != "" {
-			id, err := s.resolveDecision(ctx, input.SupersedesID)
-			if err != nil {
-				return nil, decisionView{}, toolError(err)
-			}
-			supersedes = &id
-		}
-		created, err := s.workflows.RecordDecision(ctx, workflow.RecordDecisionInput{ProjectID: s.projectID, RequestID: input.RequestID, Create: decision.CreateInput{ProjectID: s.projectID, Title: input.Title, Context: input.Context, OptionsConsidered: input.OptionsConsidered, Decision: input.Decision, Consequences: input.Consequences, PathScopes: input.PathScopes}, Status: decision.Status(status), SupersedesID: supersedes})
-		if err != nil {
-			return nil, decisionView{}, toolError(err)
-		}
-		return nil, newDecisionView(created), nil
-	}
-	var supersedesID *core.DecisionID
+	var supersedes *core.DecisionID
 	if strings.TrimSpace(input.SupersedesID) != "" {
-		if status != string(decision.StatusAccepted) {
-			return nil, decisionView{}, toolError(fmt.Errorf("%w: supersedes_id requires status=accepted", core.ErrInvalidInput))
-		}
-		oldID, err := s.resolveDecision(ctx, input.SupersedesID)
+		id, err := s.resolveDecision(ctx, input.SupersedesID)
 		if err != nil {
 			return nil, decisionView{}, toolError(err)
 		}
-		old, err := s.decisions.Get(ctx, oldID)
-		if err != nil {
-			return nil, decisionView{}, toolError(err)
-		}
-		if old.Status != decision.StatusAccepted {
-			return nil, decisionView{}, toolError(fmt.Errorf("%w: superseded decision must be accepted", core.ErrInvalidTransition))
-		}
-		supersedesID = &oldID
+		supersedes = &id
 	}
-	createInput := decision.CreateInput{ProjectID: s.projectID, Title: input.Title, Context: input.Context, OptionsConsidered: input.OptionsConsidered, Decision: input.Decision, Consequences: input.Consequences, PathScopes: input.PathScopes}
-	var created decision.Decision
-	var err error
-	if status == string(decision.StatusAccepted) {
-		created, err = s.decisions.CreateAccepted(ctx, createInput)
-	} else {
-		created, err = s.decisions.Create(ctx, createInput)
-	}
+	created, err := s.workflows.RecordDecision(ctx, workflow.RecordDecisionInput{ProjectID: s.projectID, RequestID: input.RequestID, Create: decision.CreateInput{ProjectID: s.projectID, Title: input.Title, Context: input.Context, OptionsConsidered: input.OptionsConsidered, Decision: input.Decision, Consequences: input.Consequences, PathScopes: input.PathScopes}, Status: decision.Status(status), SupersedesID: supersedes})
 	if err != nil {
 		return nil, decisionView{}, toolError(err)
 	}
-	if supersedesID != nil {
-		if _, err := s.decisions.Supersede(ctx, *supersedesID, created.ID); err != nil {
-			return nil, decisionView{}, toolError(err)
-		}
-	}
 	return nil, newDecisionView(created), nil
 }
-
 func (s *Server) listDecisions(ctx context.Context, _ *mcpgo.CallToolRequest, input listDecisionsInput) (*mcpgo.CallToolResult, listDecisionsOutput, error) {
 	projectID, err := s.readProjectID(ctx, input.ProjectID)
 	if err != nil {
