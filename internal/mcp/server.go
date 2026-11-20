@@ -41,6 +41,9 @@ func addTool[In, Out any](sdk *mcpgo.Server, version string, tool *mcpgo.Tool, h
 		mcpgo.AddTool(sdk, tool, handler)
 		return
 	}
+	if description := v2ToolDescription(tool.Name); description != "" {
+		tool.Description = description
+	}
 	readOnly := isReadOnlyTool(tool.Name)
 	destructive := isDestructiveTool(tool.Name)
 	tool.Annotations = &mcpgo.ToolAnnotations{ReadOnlyHint: readOnly, DestructiveHint: &destructive, IdempotentHint: readOnly || isReplayableWrite(tool.Name), OpenWorldHint: boolPointer(false)}
@@ -48,6 +51,7 @@ func addTool[In, Out any](sdk *mcpgo.Server, version string, tool *mcpgo.Tool, h
 		switch tool.Name {
 		case "list_tasks", "list_decisions", "list_questions", "list_releases", "list_attachments", "search":
 			if property := schema.Properties["limit"]; property != nil {
+				// Zero is the explicit default sentinel used by the handlers.
 				property.Minimum = jsonschema.Ptr(float64(0))
 				property.Maximum = jsonschema.Ptr(float64(100))
 			}
@@ -56,6 +60,35 @@ func addTool[In, Out any](sdk *mcpgo.Server, version string, tool *mcpgo.Tool, h
 		case "start_task", "complete_task", "record_decision":
 			if property := schema.Properties["request_id"]; property != nil {
 				property.MinLength = jsonschema.Ptr(1)
+			}
+		}
+		for _, field := range requiredIdentifierFields(tool.Name) {
+			if property := schema.Properties[field]; property != nil {
+				property.MinLength = jsonschema.Ptr(1)
+			}
+		}
+		if tool.Name == "update_task_status" {
+			if property := schema.Properties["completion_ratio"]; property != nil {
+				// Zero means "no partial-completion ratio" and remains valid.
+				property.Minimum = jsonschema.Ptr(float64(0))
+				property.Maximum = jsonschema.Ptr(0.9)
+			}
+		}
+		if tool.Name == "get_attachment" {
+			if property := schema.Properties["offset"]; property != nil {
+				property.Minimum = jsonschema.Ptr(float64(0))
+			}
+			if property := schema.Properties["limit"]; property != nil {
+				// Zero selects the tool's media-specific/default read behavior.
+				property.Minimum = jsonschema.Ptr(float64(0))
+				property.Maximum = jsonschema.Ptr(float64(attachment.MaxReadLimit))
+			}
+			if property := schema.Properties["read_in_ranges"]; property != nil && property.Items != nil {
+				for _, field := range []string{"start_line", "end_line"} {
+					if line := property.Items.Properties[field]; line != nil {
+						line.Minimum = jsonschema.Ptr(float64(0))
+					}
+				}
 			}
 		}
 		for field, values := range closedVocabulary(tool.Name) {
@@ -86,6 +119,10 @@ func addTool[In, Out any](sdk *mcpgo.Server, version string, tool *mcpgo.Tool, h
 		// versions cannot represent as a tool output schema.
 		tool.OutputSchema = schema
 	}
+	makeToolError := structuredToolError
+	if version == "2" {
+		makeToolError = structuredToolErrorV2
+	}
 	wrapped := func(ctx context.Context, req *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
 		var input In
 		arguments := json.RawMessage(`{}`)
@@ -95,18 +132,18 @@ func addTool[In, Out any](sdk *mcpgo.Server, version string, tool *mcpgo.Tool, h
 		if inputSchema != nil {
 			var value any
 			if err := json.Unmarshal(arguments, &value); err != nil {
-				return structuredToolError(fmt.Errorf("%w: malformed arguments", core.ErrInvalidInput)), nil
+				return makeToolError(fmt.Errorf("%w: malformed arguments", core.ErrInvalidInput)), nil
 			}
 			if err := inputSchema.Validate(value); err != nil {
-				return structuredToolError(fmt.Errorf("%w: %s", core.ErrInvalidInput, inputValidationMessage(rawInputSchema, value))), nil
+				return makeToolError(fmt.Errorf("%w: %s", core.ErrInvalidInput, inputValidationMessage(rawInputSchema, value))), nil
 			}
 		}
 		if err := json.Unmarshal(arguments, &input); err != nil {
-			return structuredToolError(fmt.Errorf("%w: malformed arguments", core.ErrInvalidInput)), nil
+			return makeToolError(fmt.Errorf("%w: malformed arguments", core.ErrInvalidInput)), nil
 		}
 		result, output, err := handler(ctx, req, input)
 		if err != nil {
-			return structuredToolError(err), nil
+			return makeToolError(err), nil
 		}
 		if result == nil {
 			result = &mcpgo.CallToolResult{}
@@ -116,7 +153,7 @@ func addTool[In, Out any](sdk *mcpgo.Server, version string, tool *mcpgo.Tool, h
 		}
 		encoded, err := json.Marshal(output)
 		if err != nil {
-			return structuredToolError(err), nil
+			return makeToolError(err), nil
 		}
 		result.StructuredContent = json.RawMessage(encoded)
 		if result.Content == nil {
@@ -125,6 +162,65 @@ func addTool[In, Out any](sdk *mcpgo.Server, version string, tool *mcpgo.Tool, h
 		return result, nil
 	}
 	sdk.AddTool(tool, wrapped)
+}
+
+func requiredIdentifierFields(name string) []string {
+	switch name {
+	case "get_task", "complete_task", "get_task_execution_bundle", "start_task", "update_task", "update_task_status", "delete_task":
+		return []string{"task_id"}
+	case "get_decision", "update_decision_status":
+		return []string{"decision_id"}
+	case "supersede_decision":
+		return []string{"decision_id", "superseded_by"}
+	case "get_question", "resolve_open_question":
+		return []string{"question_id"}
+	case "get_release", "cut_release":
+		return []string{"release_id"}
+	case "get_attachment", "download_attachment", "update_attachment", "delete_attachment":
+		return []string{"attachment_id"}
+	case "supersede_attachment":
+		return []string{"attachment_id", "superseded_by"}
+	}
+	return nil
+}
+
+// v2ToolDescription keeps the compact v1 catalog byte-for-byte stable while
+// giving each v2 operation the selection and lifecycle context an agent needs.
+func v2ToolDescription(name string) string {
+	return map[string]string{
+		"get_project":               "Read project identity and its Markdown cover. Use for the current project or pass project_id to select another; use update_project to change the cover. Returns identity, root, and cover; no records change.",
+		"update_project":            "Replace the current project's Markdown cover; use when project-level context changes, not for task notes. This writes the supplied description, and an empty string clears it. Returns the updated project.",
+		"create_task":               "Create a task in the current project. Use for independently meaningful work; set start=true to also claim it and receive execution context. Creating without start does not claim it. Returns the task and, when started, its context; start=true requires request_id. V2 replaces create_tasks; call once per task.",
+		"list_tasks":                "Read a paginated task summary list with optional status, release, claim, or criteria filters. Use to discover work; use get_task for one full record or get_task_execution_bundle for working context. Returns summaries, optional full records, and a cursor.",
+		"get_task":                  "Read one task by task_id in the current project or project_id. Use for a known task's full record; use get_task_execution_bundle when you need related context. Returns the task; no records change. V2 replaces get_records with named read tools.",
+		"complete_task":             "Record a task as complete after its acceptance criteria are reported satisfied. Requires a summary and stable request_id; this records reported state and does not verify code. Returns the completed task. For remaining work, use update_task_status instead. V2 replaces complete_tasks; call once per task.",
+		"get_task_execution_bundle": "Read prompt-ready context for a task, including its parent, children, relevant questions, attachments, and explicit decision references with effective decisions. Use before implementation when context is needed; use get_task for only the task record. Returns JSON by default or Markdown when format=markdown; no records change.",
+		"start_task":                "Claim an existing task and return its execution context, including the task bundle, in the same call. Use to begin work; claims are self-reported coordination metadata and never lock files or authorize updates. A competing claimant requires takeover=true. Requires request_id; retries refresh context without repeating the claim. V2 replaces claim_task.",
+		"update_task":               "Update task metadata while leaving lifecycle status and claim metadata alone. Omitted fields stay unchanged; empty strings or arrays clear supported optional fields. Use update_task_status for progress or completion. Returns the updated task. V2 replaces update_tasks; call once per task.",
+		"update_task_status":        "Move a task through its lifecycle and optionally record a progress summary or partial completion ratio. Claims do not authorize or block this write. Use complete_task for terminal completion with acceptance criteria; returns the updated task.",
+		"delete_task":               "Permanently delete a leaf task. Use only when the record should be removed; tasks with children must first be reparented or deleted. Returns the deletion result; this cannot be undone through MCP. V2 replaces delete_tasks; call once per task.",
+		"record_decision":           "Create a consequential architectural decision as proposed or accepted. Use for durable architectural constraints, not routine implementation choices. Requires request_id; to replace a decision in this call, set supersedes_id with accepted status, or create an accepted replacement and link it with supersede_decision. Returns the decision. V2 replaces raise_decision_request.",
+		"list_decisions":            "Read paginated decision summaries, optionally filtered by lifecycle status. Use to discover project decisions; use get_decision for one full record. Returns summaries, optional full records, and a cursor.",
+		"get_decision":              "Read one decision by decision_id in the current project or project_id. Use to inspect its context, options, consequences, and supersession state. Returns the decision; no records change.",
+		"update_decision_status":    "Accept or reject a proposed decision. Use after reviewing its context and consequences; accepted decisions cannot be edited or rejected and must be replaced through supersession. Returns the updated decision.",
+		"supersede_decision":        "Supersede an accepted decision with another accepted decision. Use when architectural guidance changes; create or identify the accepted replacement first. Returns the superseded record; the replacement remains separately readable.",
+		"raise_open_question":       "Record a meaningful unresolved question anchored to a task, release, or relative path scopes. Use when uncertainty blocks a sound choice; do not use for routine planning. Returns the new open question.",
+		"list_questions":            "Read paginated question summaries, optionally filtered by status or release. Use to discover unresolved questions; use get_question for one full record. Returns summaries, optional full records, and a cursor.",
+		"get_question":              "Read one question by question_id in the current project or project_id. Use to inspect its context and anchors before deciding or resolving it. Returns the question; no records change.",
+		"resolve_open_question":     "Resolve an open question by recording and linking an accepted decision. Use when the answer is a consequential architectural choice; if no decision is warranted, leave the question open and record progress on its task when applicable. Returns both linked records.",
+		"search":                    "Search full text in the current project or pass project_id to select another. The first 16 distinct terms match as prefixes with OR; use a few distinctive words and refine broad results. Returns paginated compact matches, with optional hydrated records; use named reads when search is unnecessary.",
+		"attach_file":               "Copy a local file into central attachment storage and link it to a task or project; text is indexed and visual files need a caption for search. Use for a new file, not a revision; revise with download_attachment then update_attachment. Returns attachment metadata.",
+		"list_attachments":          "Read paginated attachment metadata, optionally filtered by task and including superseded revisions. Use to discover current files; use get_attachment to read content. Returns summaries, optional full records, and a cursor.",
+		"get_attachment":            "Read an attachment's content, byte page, or selected text ranges by attachment_id. Use for inspection; use download_attachment when you need a local editable copy. include_sections adds Markdown headings for range selection. Returns content and metadata; no records change.",
+		"download_attachment":       "Materialize one attachment revision as a temporary local file for editing. Use before update_attachment; the returned file is removed when the server exits. Returns its path and metadata; no ledger record changes.",
+		"update_attachment":         "Store the edited file as a new revision and supersede the selected attachment. Use after download_attachment; the filename and media type stay those of the attachment. Returns new revision metadata.",
+		"supersede_attachment":      "Link an existing older attachment revision to an existing newer one without writing bytes. Both must belong to this project, and the successor must be newer; use update_attachment to create a revision with new bytes. Returns the successor attachment.",
+		"delete_attachment":         "Permanently remove an attachment revision and its stored bytes. For text revision chains this removes the whole chain; for non-text revisions it relinks the remaining chain. Use only when removal is intended; IDs stop resolving. Returns removed IDs and any new current revision.",
+		"declare_release":           "Create a planned release milestone with optional passive Git metadata. Use before assigning tasks or questions to the milestone; this does not cut a release. Returns the planned release.",
+		"list_releases":             "Read paginated release summaries, optionally filtered by planned or cut status. Use to discover milestones; use get_release for blockers and full metadata. Returns summaries, optional full records, and a cursor.",
+		"get_release":               "Read one release and its critical-question blockers by release_id in the current project or project_id. Use before cutting to inspect the guard. Returns release metadata and blockers; no records change.",
+		"cut_release":               "Transition a planned release to cut and capture the supplied passive Git metadata. Open critical questions on the release or its tasks block the cut unless force=true, which records the override. Returns cut state and blockers.",
+	}[name]
 }
 
 // inputValidationMessage identifies a failing top-level field without exposing
@@ -169,8 +265,39 @@ func inputValidationMessage(schema *jsonschema.Schema, value any) string {
 }
 
 func structuredToolError(err error) *mcpgo.CallToolResult {
-	code, retryable := errorCode(err)
+	return structuredToolErrorWithMessage(err, safeToolErrorMessage(err))
+}
+
+func structuredToolErrorV2(err error) *mcpgo.CallToolResult {
 	message := safeToolErrorMessage(err)
+	if code, _ := errorCode(err); code != "internal" {
+		if recovery := toolErrorRecovery(code); recovery != "" {
+			message += " Next: " + recovery
+		}
+	}
+	return structuredToolErrorWithMessage(err, message)
+}
+
+func toolErrorRecovery(code string) string {
+	switch code {
+	case "not_found":
+		return "verify the identifier and project_id, then use the matching get or list tool to confirm the record"
+	case "invalid_input":
+		return "correct the named argument to match the advertised input schema and prerequisites; do not retry unchanged input"
+	case "invalid_transition":
+		return "inspect the record's current state and choose a supported lifecycle transition"
+	case "conflict":
+		return "for a task already claimed by another agent, review the claim and use takeover=true only when taking over; otherwise re-read the affected record and satisfy its current prerequisites before retrying"
+	case "unmet_criteria":
+		return "update the acceptance criteria that are verified, or record remaining work with update_task_status"
+	case "invalid_cursor":
+		return "restart the list or search call without a cursor, then continue with its returned next_cursor"
+	}
+	return ""
+}
+
+func structuredToolErrorWithMessage(err error, message string) *mcpgo.CallToolResult {
+	code, retryable := errorCode(err)
 	var details map[string]any
 	var transition *task.TransitionError
 	if errors.As(err, &transition) {

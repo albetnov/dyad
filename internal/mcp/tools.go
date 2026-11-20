@@ -60,13 +60,13 @@ type listTasksOutput struct {
 
 type listTasksV2Input struct {
 	ProjectID string   `json:"project_id,omitempty" jsonschema:"project identifier; defaults to current project"`
-	Status    string   `json:"status,omitempty" jsonschema:"status filter"`
-	Statuses  []string `json:"statuses,omitempty" jsonschema:"filter by any of these task statuses; cannot be combined with status"`
+	Status    string   `json:"status,omitempty" jsonschema:"one task status: unassigned, in_progress, awaiting_review, blocked, done, or cancelled"`
+	Statuses  []string `json:"statuses,omitempty" jsonschema:"filter by any task statuses; cannot be combined with status"`
 	ReleaseID string   `json:"release_id,omitempty" jsonschema:"release identifier or unreleased"`
 	Owner     string   `json:"owner,omitempty" jsonschema:"claim filter: unclaimed, claimed, mine, stale"`
 	AgentID   string   `json:"agent_id,omitempty" jsonschema:"claim label for owner=mine"`
 	Criteria  string   `json:"criteria,omitempty" jsonschema:"criteria filter: unmet, met, partial"`
-	Limit     int      `json:"limit,omitempty" jsonschema:"page size from 1 to 100; defaults to 20"`
+	Limit     int      `json:"limit,omitempty" jsonschema:"page size from 1 to 100; zero or omitted defaults to 20"`
 	Cursor    string   `json:"cursor,omitempty" jsonschema:"opaque continuation cursor"`
 	Detail    string   `json:"detail,omitempty" jsonschema:"summary or full; defaults to summary"`
 }
@@ -83,7 +83,7 @@ type listDomainV2Input struct {
 	TaskID            string `json:"task_id,omitempty" jsonschema:"optional task identifier filter"`
 	ReleaseID         string `json:"release_id,omitempty" jsonschema:"optional release identifier filter"`
 	IncludeSuperseded bool   `json:"include_superseded,omitempty" jsonschema:"include superseded attachment revisions"`
-	Limit             int    `json:"limit,omitempty" jsonschema:"page size from 1 to 100; defaults to 20"`
+	Limit             int    `json:"limit,omitempty" jsonschema:"page size from 1 to 100; zero or omitted defaults to 20"`
 	Cursor            string `json:"cursor,omitempty" jsonschema:"opaque continuation cursor"`
 	Detail            string `json:"detail,omitempty" jsonschema:"summary or full; defaults to summary"`
 }
@@ -91,7 +91,7 @@ type listDomainV2Input struct {
 type listDecisionV2Input struct {
 	ProjectID string `json:"project_id,omitempty" jsonschema:"project identifier; defaults to current project"`
 	Status    string `json:"status,omitempty" jsonschema:"proposed, accepted, rejected, or superseded"`
-	Limit     int    `json:"limit,omitempty" jsonschema:"page size from 1 to 100; defaults to 20"`
+	Limit     int    `json:"limit,omitempty" jsonschema:"page size from 1 to 100; zero or omitted defaults to 20"`
 	Cursor    string `json:"cursor,omitempty" jsonschema:"opaque continuation cursor"`
 	Detail    string `json:"detail,omitempty" jsonschema:"summary or full; defaults to summary"`
 }
@@ -99,7 +99,7 @@ type listQuestionV2Input struct {
 	ProjectID string `json:"project_id,omitempty" jsonschema:"project identifier; defaults to current project"`
 	Status    string `json:"status,omitempty" jsonschema:"open or resolved"`
 	ReleaseID string `json:"release_id,omitempty" jsonschema:"optional release identifier filter"`
-	Limit     int    `json:"limit,omitempty" jsonschema:"page size from 1 to 100; defaults to 20"`
+	Limit     int    `json:"limit,omitempty" jsonschema:"page size from 1 to 100; zero or omitted defaults to 20"`
 	Cursor    string `json:"cursor,omitempty" jsonschema:"opaque continuation cursor"`
 	Detail    string `json:"detail,omitempty" jsonschema:"summary or full; defaults to summary"`
 }
@@ -107,14 +107,14 @@ type listAttachmentV2Input struct {
 	ProjectID         string `json:"project_id,omitempty" jsonschema:"project identifier; defaults to current project"`
 	TaskID            string `json:"task_id,omitempty" jsonschema:"optional task identifier filter"`
 	IncludeSuperseded bool   `json:"include_superseded,omitempty" jsonschema:"include superseded attachment revisions"`
-	Limit             int    `json:"limit,omitempty" jsonschema:"page size from 1 to 100; defaults to 20"`
+	Limit             int    `json:"limit,omitempty" jsonschema:"page size from 1 to 100; zero or omitted defaults to 20"`
 	Cursor            string `json:"cursor,omitempty" jsonschema:"opaque continuation cursor"`
 	Detail            string `json:"detail,omitempty" jsonschema:"summary or full; defaults to summary"`
 }
 type listReleaseV2Input struct {
 	ProjectID string `json:"project_id,omitempty" jsonschema:"project identifier; defaults to current project"`
 	Status    string `json:"status,omitempty" jsonschema:"planned or cut"`
-	Limit     int    `json:"limit,omitempty" jsonschema:"page size from 1 to 100; defaults to 20"`
+	Limit     int    `json:"limit,omitempty" jsonschema:"page size from 1 to 100; zero or omitted defaults to 20"`
 	Cursor    string `json:"cursor,omitempty" jsonschema:"opaque continuation cursor"`
 	Detail    string `json:"detail,omitempty" jsonschema:"summary or full; defaults to summary"`
 }
@@ -196,27 +196,27 @@ type getTaskExecutionBundleInput struct {
 }
 
 type getTaskInput struct {
-	TaskID    string `json:"task_id" jsonschema:"task identifier such as TSK-1"`
+	TaskID    string `json:"task_id" jsonschema:"task identifier in the selected project, such as TSK-1"`
 	ProjectID string `json:"project_id,omitempty" jsonschema:"optional project identifier; defaults to current project"`
 }
 type getProjectV2Input struct {
 	ProjectID string `json:"project_id,omitempty" jsonschema:"project identifier; defaults to current project"`
 }
 type getDecisionV2Input struct {
-	DecisionID string `json:"decision_id" jsonschema:"decision identifier such as DEC-1"`
+	DecisionID string `json:"decision_id" jsonschema:"decision identifier in the selected project, such as DEC-1"`
 	ProjectID  string `json:"project_id,omitempty" jsonschema:"project identifier; defaults to current project"`
 }
 type getQuestionV2Input struct {
-	QuestionID string `json:"question_id" jsonschema:"question identifier such as Q-1"`
+	QuestionID string `json:"question_id" jsonschema:"question identifier in the selected project, such as Q-1"`
 	ProjectID  string `json:"project_id,omitempty" jsonschema:"project identifier; defaults to current project"`
 }
 type getReleaseV2Input struct {
-	ReleaseID string `json:"release_id" jsonschema:"release identifier such as REL-1"`
+	ReleaseID string `json:"release_id" jsonschema:"release identifier in the selected project, such as REL-1"`
 	ProjectID string `json:"project_id,omitempty" jsonschema:"project identifier; defaults to current project"`
 }
 
 type getTaskBundleV2Input struct {
-	TaskID    string `json:"task_id" jsonschema:"task identifier such as TSK-1"`
+	TaskID    string `json:"task_id" jsonschema:"task identifier in the selected project, such as TSK-1"`
 	Format    string `json:"format,omitempty" jsonschema:"output format: json or markdown; defaults to json"`
 	ProjectID string `json:"project_id,omitempty" jsonschema:"optional project identifier; defaults to current project"`
 }
@@ -274,10 +274,10 @@ type searchOutput struct {
 }
 
 type searchV2Input struct {
-	Query          string `json:"query" jsonschema:"full-text query"`
+	Query          string `json:"query" jsonschema:"full-text query; the first 16 distinct terms match as prefixes with OR"`
 	Kind           string `json:"kind,omitempty" jsonschema:"task, decision, question, or attachment"`
 	ProjectID      string `json:"project_id,omitempty" jsonschema:"project identifier; defaults to current project"`
-	Limit          int    `json:"limit,omitempty" jsonschema:"page size from 1 to 100; defaults to 20"`
+	Limit          int    `json:"limit,omitempty" jsonschema:"page size from 1 to 100; zero or omitted defaults to 20"`
 	Cursor         string `json:"cursor,omitempty" jsonschema:"opaque continuation cursor"`
 	IncludeRecords bool   `json:"include_records,omitempty" jsonschema:"include full matching records and attachment metadata"`
 }
@@ -362,11 +362,11 @@ type getAttachmentInput struct {
 }
 
 type getAttachmentV2Input struct {
-	AttachmentID    string                 `json:"attachment_id" jsonschema:"attachment identifier such as ATT-1"`
+	AttachmentID    string                 `json:"attachment_id" jsonschema:"attachment identifier such as ATT-1 or dyad://attachment/ATT-1"`
 	ProjectID       string                 `json:"project_id,omitempty" jsonschema:"project identifier; defaults to current project"`
-	Offset          *int64                 `json:"offset,omitempty" jsonschema:"byte offset"`
-	Limit           *int                   `json:"limit,omitempty" jsonschema:"maximum bytes"`
-	ReadInRanges    []attachmentRangeInput `json:"read_in_ranges,omitempty" jsonschema:"ordered content ranges"`
+	Offset          *int64                 `json:"offset,omitempty" jsonschema:"nonnegative byte offset; defaults to 0"`
+	Limit           *int                   `json:"limit,omitempty" jsonschema:"maximum bytes from 1 to 8388608; omitted or zero uses the default/media behavior"`
+	ReadInRanges    []attachmentRangeInput `json:"read_in_ranges,omitempty" jsonschema:"ordered text line or Markdown section ranges; cannot be combined with offset or limit"`
 	IncludeSections bool                   `json:"include_sections,omitempty" jsonschema:"include Markdown table of contents with range reads"`
 }
 

@@ -118,6 +118,7 @@
         },
         "task_id": {
           "description": "task identifier such as TSK-1",
+          "minLength": 1,
           "type": "string"
         }
       },
@@ -1176,6 +1177,7 @@
         },
         "release_id": {
           "description": "release identifier such as REL-1",
+          "minLength": 1,
           "type": "string"
         }
       },
@@ -1409,6 +1411,7 @@
       "properties": {
         "attachment_id": {
           "description": "attachment identifier such as ATT-1 or dyad://attachment/ATT-1",
+          "minLength": 1,
           "type": "string"
         }
       },
@@ -1448,6 +1451,7 @@
       "properties": {
         "task_id": {
           "description": "task identifier such as TSK-1",
+          "minLength": 1,
           "type": "string"
         }
       },
@@ -1482,6 +1486,7 @@
       "properties": {
         "attachment_id": {
           "description": "attachment identifier such as ATT-1 or dyad://attachment/ATT-1",
+          "minLength": 1,
           "type": "string"
         }
       },
@@ -1535,7 +1540,8 @@
       "additionalProperties": false,
       "properties": {
         "attachment_id": {
-          "description": "attachment identifier such as ATT-1",
+          "description": "attachment identifier such as ATT-1 or dyad://attachment/ATT-1",
+          "minLength": 1,
           "type": "string"
         },
         "include_sections": {
@@ -1543,14 +1549,17 @@
           "type": "boolean"
         },
         "limit": {
-          "description": "maximum bytes",
+          "description": "maximum bytes from 1 to 8388608; omitted or zero uses the default/media behavior",
+          "maximum": 8388608,
+          "minimum": 0,
           "type": [
             "null",
             "integer"
           ]
         },
         "offset": {
-          "description": "byte offset",
+          "description": "nonnegative byte offset; defaults to 0",
+          "minimum": 0,
           "type": [
             "null",
             "integer"
@@ -1561,12 +1570,13 @@
           "type": "string"
         },
         "read_in_ranges": {
-          "description": "ordered content ranges",
+          "description": "ordered text line or Markdown section ranges; cannot be combined with offset or limit",
           "items": {
             "additionalProperties": false,
             "properties": {
               "end_line": {
                 "description": "last line of the inclusive line range; defaults to start_line",
+                "minimum": 0,
                 "type": "integer"
               },
               "section": {
@@ -1575,6 +1585,7 @@
               },
               "start_line": {
                 "description": "first line of a 1-based inclusive line range; omit when section is set",
+                "minimum": 0,
                 "type": "integer"
               }
             },
@@ -1767,7 +1778,8 @@
       "additionalProperties": false,
       "properties": {
         "decision_id": {
-          "description": "decision identifier such as DEC-1",
+          "description": "decision identifier in the selected project, such as DEC-1",
+          "minLength": 1,
           "type": "string"
         },
         "project_id": {
@@ -1925,7 +1937,8 @@
           "type": "string"
         },
         "question_id": {
-          "description": "question identifier such as Q-1",
+          "description": "question identifier in the selected project, such as Q-1",
+          "minLength": 1,
           "type": "string"
         }
       },
@@ -2019,7 +2032,8 @@
           "type": "string"
         },
         "release_id": {
-          "description": "release identifier such as REL-1",
+          "description": "release identifier in the selected project, such as REL-1",
+          "minLength": 1,
           "type": "string"
         }
       },
@@ -2131,7 +2145,8 @@
           "type": "string"
         },
         "task_id": {
-          "description": "task identifier such as TSK-1",
+          "description": "task identifier in the selected project, such as TSK-1",
+          "minLength": 1,
           "type": "string"
         }
       },
@@ -2291,7 +2306,8 @@
           "type": "string"
         },
         "task_id": {
-          "description": "task identifier such as TSK-1",
+          "description": "task identifier in the selected project, such as TSK-1",
+          "minLength": 1,
           "type": "string"
         }
       },
@@ -2323,7 +2339,7 @@
           "type": "boolean"
         },
         "limit": {
-          "description": "page size from 1 to 100; defaults to 20",
+          "description": "page size from 1 to 100; zero or omitted defaults to 20",
           "maximum": 100,
           "minimum": 0,
           "type": "integer"
@@ -2422,7 +2438,7 @@
           "type": "string"
         },
         "limit": {
-          "description": "page size from 1 to 100; defaults to 20",
+          "description": "page size from 1 to 100; zero or omitted defaults to 20",
           "maximum": 100,
           "minimum": 0,
           "type": "integer"
@@ -2516,7 +2532,7 @@
           "type": "string"
         },
         "limit": {
-          "description": "page size from 1 to 100; defaults to 20",
+          "description": "page size from 1 to 100; zero or omitted defaults to 20",
           "maximum": 100,
           "minimum": 0,
           "type": "integer"
@@ -2612,7 +2628,7 @@
           "type": "string"
         },
         "limit": {
-          "description": "page size from 1 to 100; defaults to 20",
+          "description": "page size from 1 to 100; zero or omitted defaults to 20",
           "maximum": 100,
           "minimum": 0,
           "type": "integer"
@@ -2717,7 +2733,7 @@
           "type": "string"
         },
         "limit": {
-          "description": "page size from 1 to 100; defaults to 20",
+          "description": "page size from 1 to 100; zero or omitted defaults to 20",
           "maximum": 100,
           "minimum": 0,
           "type": "integer"
@@ -2741,7 +2757,7 @@
           "type": "string"
         },
         "status": {
-          "description": "status filter",
+          "description": "one task status: unassigned, in_progress, awaiting_review, blocked, done, or cancelled",
           "enum": [
             "unassigned",
             "in_progress",
@@ -2753,7 +2769,7 @@
           "type": "string"
         },
         "statuses": {
-          "description": "filter by any of these task statuses; cannot be combined with status",
+          "description": "filter by any task statuses; cannot be combined with status",
           "items": {
             "enum": [
               "unassigned",
@@ -3266,6 +3282,7 @@
         },
         "question_id": {
           "description": "question identifier such as Q-1",
+          "minLength": 1,
           "type": "string"
         }
       },
@@ -3475,7 +3492,7 @@
           "type": "string"
         },
         "limit": {
-          "description": "page size from 1 to 100; defaults to 20",
+          "description": "page size from 1 to 100; zero or omitted defaults to 20",
           "maximum": 100,
           "minimum": 0,
           "type": "integer"
@@ -3485,7 +3502,7 @@
           "type": "string"
         },
         "query": {
-          "description": "full-text query",
+          "description": "full-text query; the first 16 distinct terms match as prefixes with OR",
           "type": "string"
         }
       },
@@ -3621,6 +3638,7 @@
         },
         "task_id": {
           "description": "task identifier such as TSK-1",
+          "minLength": 1,
           "type": "string"
         }
       },
@@ -4307,10 +4325,12 @@
       "properties": {
         "attachment_id": {
           "description": "older attachment identifier such as ATT-1",
+          "minLength": 1,
           "type": "string"
         },
         "superseded_by": {
           "description": "newer revision identifier such as ATT-2",
+          "minLength": 1,
           "type": "string"
         }
       },
@@ -4383,10 +4403,12 @@
       "properties": {
         "decision_id": {
           "description": "decision to mark as superseded",
+          "minLength": 1,
           "type": "string"
         },
         "superseded_by": {
           "description": "accepted replacement decision identifier",
+          "minLength": 1,
           "type": "string"
         }
       },
@@ -4493,6 +4515,7 @@
       "properties": {
         "attachment_id": {
           "description": "attachment identifier such as ATT-1 or dyad://attachment/ATT-1",
+          "minLength": 1,
           "type": "string"
         },
         "caption": {
@@ -4576,6 +4599,7 @@
       "properties": {
         "decision_id": {
           "description": "decision identifier such as DEC-1",
+          "minLength": 1,
           "type": "string"
         },
         "status": {
@@ -4806,6 +4830,7 @@
         },
         "task_id": {
           "description": "task identifier such as TSK-1",
+          "minLength": 1,
           "type": "string"
         },
         "title": {
@@ -4961,6 +4986,8 @@
       "properties": {
         "completion_ratio": {
           "description": "partial completion ratio between 0.1 and 0.9; without a decision provide a remaining-work summary",
+          "maximum": 0.9,
+          "minimum": 0,
           "type": "number"
         },
         "partial_reason_decision_id": {
@@ -4985,6 +5012,7 @@
         },
         "task_id": {
           "description": "task identifier such as TSK-1",
+          "minLength": 1,
           "type": "string"
         }
       },
