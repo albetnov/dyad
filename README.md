@@ -1,6 +1,6 @@
 # Dyad
 
-**Local-first project tracker for humans and AI coding agents.**
+**Local-first coordination ledger for developers and AI coding agents.**
 
 Dyad keeps tasks, architectural decisions, and open questions in one SQLite ledger outside your repository, and exposes the same records to you in the terminal and to your agents over the Model Context Protocol (MCP). The name is Greek for a pair working as one: the developer and the agents running beside them.
 

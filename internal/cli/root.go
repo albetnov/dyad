@@ -84,8 +84,8 @@ func NewRootCommand(deps Deps) *cobra.Command {
 
 	root := &cobra.Command{
 		Use:   "dyad",
-		Short: "Local-first project tracker for humans and agents",
-		Long: "Local-first project tracker for humans and agents.\n\n" +
+		Short: "Local-first coordination ledger for developers and AI agents",
+		Long: "Local-first coordination ledger for developers and AI coding agents.\n\n" +
 			"Run dyad with no arguments to open the interactive dashboard for the project " +
 			"resolved from the current directory. Run dyad global for the cross-project Global Glance. Run dyad --help for the full command list.",
 		Args:          cobra.NoArgs,

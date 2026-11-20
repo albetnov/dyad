@@ -8,13 +8,13 @@ stored as ledger attachment ATT-141; attachments may be retained as snapshots.
 
 ## 1. Overview & Name Philosophy
 
-**Dyad** (`/ˈdaɪ.æd/` • *DYE-add*) is a local-first, TUI-first project tracker and operational ledger built for developers and autonomous AI coding agents operating via the Model Context Protocol (MCP).
+**Dyad** (`/ˈdaɪ.æd/` • *DYE-add*) is a local-first coordination ledger for developers and AI coding agents. It preserves shared work state, architectural decisions, open questions, and execution context across independent sessions, with CLI, TUI, and MCP access to the same project ledger.
 
 ### 💡 Why "Dyad"?
 
-Derived from the Greek word for a pair of two entities operating as a single unified whole, **Dyad** represents the fundamental two-way partnership in modern software creation: **the Human Architect and the Autonomous AI Agent**.
+Derived from the Greek word for a pair, **Dyad** represents developers and coding agents working with shared, durable project context.
 
-Dyad serves as the high-bandwidth, local-first control plane that coordinates this partnership without cloud latency, vendor lock-in, or repository clutter.
+Dyad gives developers and coding agents durable shared context without requiring a hosted service or cluttering the repository with its primary state.
 
 ---
 

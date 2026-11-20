@@ -1,6 +1,6 @@
 # Dyad — Engineering Guide for Agents
 
-Dyad is a local-first, TUI-first project tracker and operational ledger for humans and AI coding agents.
+Dyad is a local-first coordination ledger for developers and AI coding agents. It preserves shared work state, architectural decisions, open questions, and execution context across sessions.
 
 Product behavior is defined by [docs/specification.md](docs/specification.md); [docs/architecture.md](docs/architecture.md) describes the architecture. These repository files are canonical and readable without Dyad. Ledger attachments may preserve snapshots for traceability. `README.md` is the public overview. This file is the engineering contract for the repository. Follow it unless a task explicitly overrides it. If the code and this document disagree, fix both in the same change.
 

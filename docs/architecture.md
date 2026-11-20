@@ -1,7 +1,8 @@
 # Dyad architecture
 
-Dyad is a local-first project tracker and operational ledger for people and
-coding agents. The [product specification](specification.md) defines its
+Dyad is a local-first coordination ledger for developers and AI coding agents.
+It preserves shared work state and project knowledge across sessions. The
+[product specification](specification.md) defines its
 behavior; [AGENTS.md](../AGENTS.md) is the engineering contract for this
 repository, and [DESIGN.md](../DESIGN.md) describes the terminal interface.
 These documents are available from a checkout without a Dyad database.
