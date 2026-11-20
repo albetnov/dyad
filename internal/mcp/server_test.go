@@ -338,6 +338,48 @@ func TestV2ListTasksMultipleStatusesAndCursor(t *testing.T) {
 	}
 }
 
+func TestV2ListTasksPrioritizesNonDoneTasks(t *testing.T) {
+	server, service := newTestServerVersion(t, "2")
+	session := connectTestClient(t, server)
+	active, err := service.Add(context.Background(), task.AddInput{ProjectID: 1, Title: "active first"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	completed, err := service.Add(context.Background(), task.AddInput{ProjectID: 1, Title: "done later"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Claim(context.Background(), task.ClaimInput{TaskID: completed.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.UpdateStatus(context.Background(), task.UpdateStatusInput{TaskID: completed.ID, Status: task.StatusDone}); err != nil {
+		t.Fatal(err)
+	}
+
+	page := callTool[listTasksV2Output](t, session, "list_tasks", map[string]any{"limit": 1})
+	if len(page.Tasks) != 1 || page.Tasks[0].ID != active.Number.String() || page.Tasks[0].Status == string(task.StatusDone) || page.NextCursor == "" {
+		t.Fatalf("first task page = %+v, want active task before done task", page)
+	}
+	second := callTool[listTasksV2Output](t, session, "list_tasks", map[string]any{"limit": 1, "cursor": page.NextCursor})
+	if len(second.Tasks) != 1 || second.Tasks[0].ID != completed.Number.String() || second.Tasks[0].Status != string(task.StatusDone) {
+		t.Fatalf("second task page = %+v, want done task", second)
+	}
+}
+
+func TestV2ListTasksDefaultsToTenResults(t *testing.T) {
+	server, service := newTestServerVersion(t, "2")
+	session := connectTestClient(t, server)
+	for i := 0; i < defaultListPageLimit+1; i++ {
+		if _, err := service.Add(context.Background(), task.AddInput{ProjectID: 1, Title: fmt.Sprintf("task %d", i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	page := callTool[listTasksV2Output](t, session, "list_tasks", map[string]any{})
+	if len(page.Tasks) != defaultListPageLimit || page.NextCursor == "" {
+		t.Fatalf("default task page has %d tasks and cursor %q, want %d tasks and a cursor", len(page.Tasks), page.NextCursor, defaultListPageLimit)
+	}
+}
+
 func TestV2CompleteTaskSuccessAndReplay(t *testing.T) {
 	server, service := newTestServerVersion(t, "2")
 	session := connectTestClient(t, server)

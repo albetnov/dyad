@@ -2335,11 +2335,11 @@
           "type": "string"
         },
         "include_superseded": {
-          "description": "include superseded attachment revisions",
+          "description": "include older superseded revisions; defaults to current revisions only",
           "type": "boolean"
         },
         "limit": {
-          "description": "page size from 1 to 100; zero or omitted defaults to 20",
+          "description": "page size from 1 to 100; zero or omitted defaults to 10",
           "maximum": 100,
           "minimum": 0,
           "type": "integer"
@@ -2438,7 +2438,7 @@
           "type": "string"
         },
         "limit": {
-          "description": "page size from 1 to 100; zero or omitted defaults to 20",
+          "description": "page size from 1 to 100; zero or omitted defaults to 10",
           "maximum": 100,
           "minimum": 0,
           "type": "integer"
@@ -2448,7 +2448,7 @@
           "type": "string"
         },
         "status": {
-          "description": "proposed, accepted, rejected, or superseded",
+          "description": "proposed, accepted, rejected, or superseded; use accepted for current guidance, superseded for decision history; omit to see all, accepted first",
           "enum": [
             "proposed",
             "accepted",
@@ -2532,7 +2532,7 @@
           "type": "string"
         },
         "limit": {
-          "description": "page size from 1 to 100; zero or omitted defaults to 20",
+          "description": "page size from 1 to 100; zero or omitted defaults to 10",
           "maximum": 100,
           "minimum": 0,
           "type": "integer"
@@ -2546,7 +2546,7 @@
           "type": "string"
         },
         "status": {
-          "description": "open or resolved",
+          "description": "open or resolved; omit to see all, with open questions first",
           "enum": [
             "open",
             "resolved"
@@ -2628,7 +2628,7 @@
           "type": "string"
         },
         "limit": {
-          "description": "page size from 1 to 100; zero or omitted defaults to 20",
+          "description": "page size from 1 to 100; zero or omitted defaults to 10",
           "maximum": 100,
           "minimum": 0,
           "type": "integer"
@@ -2638,7 +2638,7 @@
           "type": "string"
         },
         "status": {
-          "description": "planned or cut",
+          "description": "planned or cut; omit to see all, with planned releases first",
           "enum": [
             "planned",
             "cut"
@@ -2733,7 +2733,7 @@
           "type": "string"
         },
         "limit": {
-          "description": "page size from 1 to 100; zero or omitted defaults to 20",
+          "description": "page size from 1 to 100; zero or omitted defaults to 10",
           "maximum": 100,
           "minimum": 0,
           "type": "integer"
@@ -2757,7 +2757,7 @@
           "type": "string"
         },
         "status": {
-          "description": "one task status: unassigned, in_progress, awaiting_review, blocked, done, or cancelled",
+          "description": "one task status: unassigned, in_progress, awaiting_review, blocked, done, or cancelled; omit to see all statuses, with non-done tasks first",
           "enum": [
             "unassigned",
             "in_progress",
@@ -2769,7 +2769,7 @@
           "type": "string"
         },
         "statuses": {
-          "description": "filter by any task statuses; cannot be combined with status",
+          "description": "filter by any task statuses; use unassigned, in_progress, awaiting_review, or blocked for active work; cannot be combined with status",
           "items": {
             "enum": [
               "unassigned",

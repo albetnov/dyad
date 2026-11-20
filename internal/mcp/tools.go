@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -27,7 +28,8 @@ import (
 )
 
 var (
-	errInvalidCursor = errors.New("invalid cursor")
+	errInvalidCursor     = errors.New("invalid cursor")
+	defaultListPageLimit = 10
 )
 
 type listTasksInput struct {
@@ -60,13 +62,13 @@ type listTasksOutput struct {
 
 type listTasksV2Input struct {
 	ProjectID string   `json:"project_id,omitempty" jsonschema:"project identifier; defaults to current project"`
-	Status    string   `json:"status,omitempty" jsonschema:"one task status: unassigned, in_progress, awaiting_review, blocked, done, or cancelled"`
-	Statuses  []string `json:"statuses,omitempty" jsonschema:"filter by any task statuses; cannot be combined with status"`
+	Status    string   `json:"status,omitempty" jsonschema:"one task status: unassigned, in_progress, awaiting_review, blocked, done, or cancelled; omit to see all statuses, with non-done tasks first"`
+	Statuses  []string `json:"statuses,omitempty" jsonschema:"filter by any task statuses; use unassigned, in_progress, awaiting_review, or blocked for active work; cannot be combined with status"`
 	ReleaseID string   `json:"release_id,omitempty" jsonschema:"release identifier or unreleased"`
 	Owner     string   `json:"owner,omitempty" jsonschema:"claim filter: unclaimed, claimed, mine, stale"`
 	AgentID   string   `json:"agent_id,omitempty" jsonschema:"claim label for owner=mine"`
 	Criteria  string   `json:"criteria,omitempty" jsonschema:"criteria filter: unmet, met, partial"`
-	Limit     int      `json:"limit,omitempty" jsonschema:"page size from 1 to 100; zero or omitted defaults to 20"`
+	Limit     int      `json:"limit,omitempty" jsonschema:"page size from 1 to 100; zero or omitted defaults to 10"`
 	Cursor    string   `json:"cursor,omitempty" jsonschema:"opaque continuation cursor"`
 	Detail    string   `json:"detail,omitempty" jsonschema:"summary or full; defaults to summary"`
 }
@@ -83,38 +85,38 @@ type listDomainV2Input struct {
 	TaskID            string `json:"task_id,omitempty" jsonschema:"optional task identifier filter"`
 	ReleaseID         string `json:"release_id,omitempty" jsonschema:"optional release identifier filter"`
 	IncludeSuperseded bool   `json:"include_superseded,omitempty" jsonschema:"include superseded attachment revisions"`
-	Limit             int    `json:"limit,omitempty" jsonschema:"page size from 1 to 100; zero or omitted defaults to 20"`
+	Limit             int    `json:"limit,omitempty" jsonschema:"page size from 1 to 100; zero or omitted defaults to 10"`
 	Cursor            string `json:"cursor,omitempty" jsonschema:"opaque continuation cursor"`
 	Detail            string `json:"detail,omitempty" jsonschema:"summary or full; defaults to summary"`
 }
 
 type listDecisionV2Input struct {
 	ProjectID string `json:"project_id,omitempty" jsonschema:"project identifier; defaults to current project"`
-	Status    string `json:"status,omitempty" jsonschema:"proposed, accepted, rejected, or superseded"`
-	Limit     int    `json:"limit,omitempty" jsonschema:"page size from 1 to 100; zero or omitted defaults to 20"`
+	Status    string `json:"status,omitempty" jsonschema:"proposed, accepted, rejected, or superseded; use accepted for current guidance, superseded for decision history; omit to see all, accepted first"`
+	Limit     int    `json:"limit,omitempty" jsonschema:"page size from 1 to 100; zero or omitted defaults to 10"`
 	Cursor    string `json:"cursor,omitempty" jsonschema:"opaque continuation cursor"`
 	Detail    string `json:"detail,omitempty" jsonschema:"summary or full; defaults to summary"`
 }
 type listQuestionV2Input struct {
 	ProjectID string `json:"project_id,omitempty" jsonschema:"project identifier; defaults to current project"`
-	Status    string `json:"status,omitempty" jsonschema:"open or resolved"`
+	Status    string `json:"status,omitempty" jsonschema:"open or resolved; omit to see all, with open questions first"`
 	ReleaseID string `json:"release_id,omitempty" jsonschema:"optional release identifier filter"`
-	Limit     int    `json:"limit,omitempty" jsonschema:"page size from 1 to 100; zero or omitted defaults to 20"`
+	Limit     int    `json:"limit,omitempty" jsonschema:"page size from 1 to 100; zero or omitted defaults to 10"`
 	Cursor    string `json:"cursor,omitempty" jsonschema:"opaque continuation cursor"`
 	Detail    string `json:"detail,omitempty" jsonschema:"summary or full; defaults to summary"`
 }
 type listAttachmentV2Input struct {
 	ProjectID         string `json:"project_id,omitempty" jsonschema:"project identifier; defaults to current project"`
 	TaskID            string `json:"task_id,omitempty" jsonschema:"optional task identifier filter"`
-	IncludeSuperseded bool   `json:"include_superseded,omitempty" jsonschema:"include superseded attachment revisions"`
-	Limit             int    `json:"limit,omitempty" jsonschema:"page size from 1 to 100; zero or omitted defaults to 20"`
+	IncludeSuperseded bool   `json:"include_superseded,omitempty" jsonschema:"include older superseded revisions; defaults to current revisions only"`
+	Limit             int    `json:"limit,omitempty" jsonschema:"page size from 1 to 100; zero or omitted defaults to 10"`
 	Cursor            string `json:"cursor,omitempty" jsonschema:"opaque continuation cursor"`
 	Detail            string `json:"detail,omitempty" jsonschema:"summary or full; defaults to summary"`
 }
 type listReleaseV2Input struct {
 	ProjectID string `json:"project_id,omitempty" jsonschema:"project identifier; defaults to current project"`
-	Status    string `json:"status,omitempty" jsonschema:"planned or cut"`
-	Limit     int    `json:"limit,omitempty" jsonschema:"page size from 1 to 100; zero or omitted defaults to 20"`
+	Status    string `json:"status,omitempty" jsonschema:"planned or cut; omit to see all, with planned releases first"`
+	Limit     int    `json:"limit,omitempty" jsonschema:"page size from 1 to 100; zero or omitted defaults to 10"`
 	Cursor    string `json:"cursor,omitempty" jsonschema:"opaque continuation cursor"`
 	Detail    string `json:"detail,omitempty" jsonschema:"summary or full; defaults to summary"`
 }
@@ -1090,7 +1092,6 @@ func (s *Server) listTasks(ctx context.Context, req *mcpgo.CallToolRequest, inpu
 	if err != nil {
 		return nil, listTasksOutput{}, toolError(err)
 	}
-
 	views := make([]taskView, 0, len(tasks))
 	for _, t := range tasks {
 		views = append(views, newTaskView(t))
@@ -1100,7 +1101,7 @@ func (s *Server) listTasks(ctx context.Context, req *mcpgo.CallToolRequest, inpu
 
 func (s *Server) listTasksV2(ctx context.Context, req *mcpgo.CallToolRequest, input listTasksV2Input) (*mcpgo.CallToolResult, listTasksV2Output, error) {
 	if input.Limit == 0 {
-		input.Limit = 20
+		input.Limit = defaultListPageLimit
 	}
 	if input.Limit < 1 || input.Limit > 100 {
 		return nil, listTasksV2Output{}, toolError(fmt.Errorf("%w: limit must be between 1 and 100", core.ErrInvalidInput))
@@ -1140,6 +1141,9 @@ func (s *Server) listTasksV2(ctx context.Context, req *mcpgo.CallToolRequest, in
 	if err != nil {
 		return nil, listTasksV2Output{}, err
 	}
+	sort.SliceStable(listed.Tasks, func(i, j int) bool {
+		return listed.Tasks[i].Status != string(task.StatusDone) && listed.Tasks[j].Status == string(task.StatusDone)
+	})
 	if offset > len(listed.Tasks) {
 		return nil, listTasksV2Output{}, toolError(fmt.Errorf("%w", errInvalidCursor))
 	}
@@ -1558,12 +1562,26 @@ func (s *Server) listDecisions(ctx context.Context, _ *mcpgo.CallToolRequest, in
 	if err != nil {
 		return nil, listDecisionsOutput{}, toolError(err)
 	}
-
 	views := make([]decisionView, 0, len(decisions))
 	for _, d := range decisions {
 		views = append(views, newDecisionView(d))
 	}
 	return nil, listDecisionsOutput{Decisions: views}, nil
+}
+
+func decisionListRank(status string) int {
+	switch status {
+	case string(decision.StatusAccepted):
+		return 0
+	case string(decision.StatusProposed):
+		return 1
+	case string(decision.StatusRejected):
+		return 2
+	case string(decision.StatusSuperseded):
+		return 3
+	default:
+		return 4
+	}
 }
 
 func (s *Server) listDecisionsV2(ctx context.Context, _ *mcpgo.CallToolRequest, in listDecisionV2Input) (*mcpgo.CallToolResult, listDomainV2Output, error) {
@@ -1576,6 +1594,9 @@ func (s *Server) listDecisionsV2(ctx context.Context, _ *mcpgo.CallToolRequest, 
 	if err != nil {
 		return nil, listDomainV2Output{}, err
 	}
+	sort.SliceStable(listed.Decisions, func(i, j int) bool {
+		return decisionListRank(listed.Decisions[i].Status) < decisionListRank(listed.Decisions[j].Status)
+	})
 	views, next, err := paginateDomain(listed.Decisions, input, []any{int64(projectID), input.Status})
 	if err != nil {
 		return nil, listDomainV2Output{}, toolError(err)
@@ -1738,7 +1759,6 @@ func (s *Server) listQuestions(ctx context.Context, _ *mcpgo.CallToolRequest, in
 	if err != nil {
 		return nil, listQuestionsOutput{}, toolError(err)
 	}
-
 	views := make([]questionView, 0, len(questions))
 	for _, q := range questions {
 		views = append(views, newQuestionView(q))
@@ -1756,6 +1776,9 @@ func (s *Server) listQuestionsV2(ctx context.Context, _ *mcpgo.CallToolRequest, 
 	if err != nil {
 		return nil, listDomainV2Output{}, err
 	}
+	sort.SliceStable(listed.Questions, func(i, j int) bool {
+		return listed.Questions[i].Status == string(question.StatusOpen) && listed.Questions[j].Status != string(question.StatusOpen)
+	})
 	views, next, err := paginateDomain(listed.Questions, input, []any{int64(projectID), input.Status, input.ReleaseID})
 	if err != nil {
 		return nil, listDomainV2Output{}, toolError(err)
@@ -2357,7 +2380,6 @@ func (s *Server) listReleases(ctx context.Context, _ *mcpgo.CallToolRequest, inp
 	if err != nil {
 		return nil, listReleasesOutput{}, toolError(err)
 	}
-
 	views := make([]releaseView, 0, len(releases))
 	for _, item := range releases {
 		views = append(views, newReleaseView(item, nil))
@@ -2375,6 +2397,9 @@ func (s *Server) listReleasesV2(ctx context.Context, _ *mcpgo.CallToolRequest, i
 	if err != nil {
 		return nil, listDomainV2Output{}, err
 	}
+	sort.SliceStable(listed.Releases, func(i, j int) bool {
+		return listed.Releases[i].Status == string(release.StatusPlanned) && listed.Releases[j].Status != string(release.StatusPlanned)
+	})
 	views, next, err := paginateDomain(listed.Releases, input, []any{int64(projectID), input.Status})
 	if err != nil {
 		return nil, listDomainV2Output{}, toolError(err)
@@ -2393,7 +2418,7 @@ func (s *Server) listReleasesV2(ctx context.Context, _ *mcpgo.CallToolRequest, i
 func paginateDomain[T any](all []T, input listDomainV2Input, filters []any) ([]T, string, error) {
 	limit := input.Limit
 	if limit == 0 {
-		limit = 20
+		limit = defaultListPageLimit
 	}
 	if limit < 1 || limit > 100 {
 		return nil, "", fmt.Errorf("%w: limit must be between 1 and 100", core.ErrInvalidInput)
