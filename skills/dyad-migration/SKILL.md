@@ -89,7 +89,7 @@ For each row:
 | parent_id | the imported enclosing task |
 | release_id | the milestone imported in step 4; otherwise empty |
 
-Create parents before children. Use create_tasks for siblings and feed the returned IDs into the next level. A summary row and a detailed entry that share a legacy ID are one task: create the detailed entry and fold the summary line into its description. A summary row whose title matches a detailed entry after removing the legacy ID and status words is also the same task; fold it into the detailed entry. A row with no ID is its own task and uses its title alone.
+Create parents before children. Create sibling tasks one at a time with `create_task`, then feed their returned IDs into the next level. Read records with named get tools and make metadata or deletion changes one record at a time; v2 has no batch task tools. V1 keeps its existing batch tools and semantics. A summary row and a detailed entry that share a legacy ID are one task: create the detailed entry and fold the summary line into its description. A summary row whose title matches a detailed entry after removing the legacy ID and status words is also the same task; fold it into the detailed entry. A row with no ID is its own task and uses its title alone.
 
 Map the source mark:
 

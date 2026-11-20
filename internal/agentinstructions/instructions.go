@@ -3,6 +3,7 @@ package agentinstructions
 
 // V2 is shared by setup and the MCP server. Backticks identify MCP tool names.
 const V2 = "Dyad is a local project task ledger using MCP contract v2.\n" +
+	"V2 no longer exposes create_tasks, update_tasks, delete_tasks, complete_tasks, or get_records; use the single-record tools instead.\n" +
 	"1. Use `search` for prior decisions and open questions.\n" +
 	"2. Use `start_task` with a stable request_id to claim work and receive its execution context. Claims are advisory; set takeover=true to replace another claimant. Explicit task decision references appear with their effective decisions in the bundle; use `search` or `list_decisions` to find others. Use `get_task_execution_bundle` to refresh context.\n" +
 	"3. Record meaningful tasks with acceptance criteria. Create additional tasks only for independent ownership, persistent visibility, or a separate completion contract; use parent relationships when helpful. Keep implementation steps in your own plan. Load the `dyad-planning` and `dyad-migration` skills when applicable.\n" +

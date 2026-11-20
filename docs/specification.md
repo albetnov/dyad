@@ -197,15 +197,15 @@ Dyad runs an embedded stdio MCP server (`dyad mcp`) that exposes behavioral tool
 | Tool Name | Parameters | Description / Protocol Behavior |
 | :--- | :--- | :--- |
 | `create_task` | `title`, optional `description`, `parent_id`, `release_id`, `path_scopes`, `acceptance_criteria` | **Create Task:** Creates an unassigned task in the resolved project. Parent tasks and releases must belong to the same project. |
-| `create_tasks` | `tasks[]`, each with `title`, optional `description`, `parent_id`, `release_id`, `path_scopes`, `acceptance_criteria` | **Bulk Create:** Creates tasks in input order and returns one result per item. Partial success is allowed. |
+| `create_tasks` (v1) | `tasks[]`, each with `title`, optional `description`, `parent_id`, `release_id`, `path_scopes`, `acceptance_criteria` | **Bulk Create:** Creates tasks in input order and returns one result per item. Partial success is allowed. This tool is absent from v2. |
 | `list_tasks` | optional `status`, `release_id` (`REL-n` or `unreleased`), `owner` (`unclaimed`, `claimed`, `mine`, `stale`), `agent_id`, `criteria` (`unmet`, `met`, `partial`) | **Discover Tasks:** Lists tasks in the resolved project, optionally filtered by lifecycle status, release milestone or the absence of one, claim owner, and acceptance-criteria state. A nil facet is unconstrained. `owner=mine` compares the recorded claim label with `agent_id`, defaulting to the MCP client name exactly as `claim_task` does; an empty identity never matches. |
 | `get_task_execution_bundle` | `task_id` | **Context Ingestion:** Returns task metadata, parent, children, explicitly referenced decisions and their effective successors, relevant open questions, and attachments. MCP v2 returns structured JSON by default and offers Markdown with `format=markdown`. |
 | `claim_task` | `task_id`, optional `agent_id`, `harness`, `model`; `session_id` is server-captured, optional `takeover` | **Record Claim:** Records advisory claimant metadata. A competing claim requires explicit takeover; claims do not lock the task or block other updates (DEC-93). |
 | `update_task` | `task_id`, optional `title`, `description`, `parent_id`, `clear_parent`, `release_id`, `clear_release`, `path_scopes`, `acceptance_criteria` | **Update Metadata:** Updates title, description, parent, or release without changing lifecycle status, claim metadata, or the last status summary. Parent changes reject cycles and cross-project parents; release changes require a release in the same project. |
-| `update_tasks` | `updates[]`, each with `task_id` plus optional `title`, `description`, `parent_id`, `clear_parent`, `release_id`, `clear_release`, `path_scopes`, `acceptance_criteria` | **Bulk Update Metadata:** Applies independent metadata updates in input order and returns one result per item. Partial success is allowed. |
+| `update_tasks` (v1) | `updates[]`, each with `task_id` plus optional `title`, `description`, `parent_id`, `clear_parent`, `release_id`, `clear_release`, `path_scopes`, `acceptance_criteria` | **Bulk Update Metadata:** Applies independent metadata updates in input order and returns one result per item. Partial success is allowed. This tool is absent from v2. |
 | `update_task_status` | `task_id`, `status`, `completion_ratio`, `partial_reason_decision_id`, `summary` | **Update State:** Sets task status. Any caller may update; claimed identity is not an authorization gate. A partial `completion_ratio` ($0.1$ to $0.9$) without a decision requires a remaining-work summary. An optional decision must be accepted and belong to the project. Terminal statuses clear partial tracking (DEC-96). |
 | `delete_task` | `task_id` | **Delete Task:** Hard-deletes a task. Tasks with child tasks are rejected until the children are reparented or deleted. Any lifecycle status may be deleted. |
-| `delete_tasks` | `task_ids[]` | **Bulk Delete:** Hard-deletes leaf tasks in input order and returns one result per item. Partial success is allowed; list children before parents to delete a subtree. |
+| `delete_tasks` (v1) | `task_ids[]` | **Bulk Delete:** Hard-deletes leaf tasks in input order and returns one result per item. Partial success is allowed; list children before parents to delete a subtree. This tool is absent from v2. |
 | `raise_open_question` | `question`, optional `context`, `task_id`, `release_id`, `path_scopes`, `priority` | **Flag Ambiguity:** Records an open question anchored to a task, release, path scopes, or a combination. Priority is `low`, `medium`, `high`, or `critical`. Release anchors must belong to the same project. |
 | `list_questions` | optional `status`, `release_id` | **Discover Questions:** Lists questions in the resolved project, optionally filtered by `open`, `resolved`, or release. |
 | `get_question` | `question_id` | **Read Question:** Returns one question with anchors, context, priority, and resolution link. |
@@ -456,8 +456,9 @@ Added:
 
 * CLI `task add` alias `create`, `task edit`, and leaf-only `task delete`.
 * MCP `create_task`, `update_task`, and `delete_task`.
-* CLI bulk forms and MCP `create_tasks`, `update_tasks`, and `delete_tasks`
-  with per-item results and partial success.
+* CLI bulk forms and the then-current MCP batch tools with per-item results and
+  partial success. MCP v2 later removed its batch task tools; see P3.19. V1
+  retains its original catalog and behavior.
 * Metadata updates never change lifecycle status, claim metadata, or the last
   status summary. Delete rejects tasks with children.
 * `dyad --uninstall` removes the running binary and optionally the entire XDG
@@ -477,7 +478,7 @@ Added:
   repository files is deferred to execution-bundle and ADR work.
 * CLI `task add/edit` accepts repeatable `--path-scope` and `--acceptance`
   flags, plus `--clear-path-scopes` and `--clear-acceptance`.
-* MCP create/update and bulk task tools accept `path_scopes` and
+* MCP create/update tools and v1 bulk task tools accept `path_scopes` and
   `acceptance_criteria`; task views always include both arrays.
 * Structured context is stored in additive `task_path_scopes` and
   `task_acceptance_criteria` tables. Task create, update, and delete keep those
@@ -1717,13 +1718,13 @@ Added:
   command and first-run behavior.
 ## P3.19 — Versioned MCP v2 contract
 
-Dyad exposes one MCP catalog per process. `dyad mcp --api-version=1|2` selects the contract; omission selects v1 during the transition release. Unsupported versions fail before the stdio server starts. V1 schemas and behavior remain frozen except for explicit claim takeover and ownership conflicts (DEC-93). Setup-generated configurations select v2. Fresh setup-generated repository instructions and MCP v2 server instructions share the canonical v2 workflow, including retry-safe start and completion, and tool references are checked against the v2 catalog (DEC-90). Existing repository instructions are preserved by setup. The MCP server instructions state the contract version independently of the binary version. Removing v1 requires a separate release decision. Decision records remain in the project decision log and are fetched explicitly.
+Dyad exposes one MCP catalog per process. `dyad mcp --api-version=1|2` selects the contract; omission selects v1 during the transition release. Unsupported versions fail before the stdio server starts. V1 schemas and behavior remain frozen except for explicit claim takeover and ownership conflicts (DEC-93). Removing `create_tasks`, `update_tasks`, `delete_tasks`, `complete_tasks`, and `get_records` from the v2 catalog is a breaking v2 change (DEC-101, DEC-102). Use the corresponding single-record create/update/delete tools, `complete_task` for completion, and named reads. The v1 catalog retains its existing tools and semantics. Setup-generated configurations select v2. Fresh setup-generated repository instructions and MCP v2 server instructions describe the v2 workflow, including retry-safe start and completion; tool references are checked against the v2 catalog (DEC-90). Existing repository instructions are preserved by setup. The MCP server instructions state the contract version independently of the binary version. Removing v1 requires a separate release decision. Decision records remain in the project decision log and are fetched explicitly.
 
 ### Workflow tools
 
-V2 retains existing domain tool names except `claim_task` becomes `start_task` and `raise_decision_request` becomes `record_decision`. V2 adds `get_task`, `get_records`, and `complete_task`.
+V2 retains existing single-record domain tool names except `claim_task` becomes `start_task` and `raise_decision_request` becomes `record_decision`. V2 adds `get_task` and `complete_task`. V2 uses one task create, metadata update, or delete per call; clients that need several operations call the corresponding single-record tools in order.
 
-`create_task` accepts `start=false` by default. With `start=true`, it requires `request_id`, creates and claims the task in one transaction, then returns execution context. `start_task` requires a request ID and claims an existing task, returning execution context. Claims stay advisory. A different claimant receives a conflict unless `takeover=true`; session-bearing claims match by session and label, while claims without sessions match by nonempty label. Stale claims are not automatically replaced (DEC-93). Batch create items that start work also require request IDs and return per-item outcomes.
+`create_task` accepts `start=false` by default. With `start=true`, it requires `request_id`, creates and claims the task in one transaction, then returns execution context. `start_task` requires a request ID and claims an existing task, returning execution context. Claims stay advisory. A different claimant receives a conflict unless `takeover=true`; session-bearing claims match by session and label, while claims without sessions match by nonempty label. Stale claims are not automatically replaced (DEC-93).
 
 `complete_task` requires a summary and may replace acceptance criteria when that field is explicitly supplied. It rejects any unsatisfied criterion; it never marks criteria satisfied automatically. Existing satisfied criteria may be reused, and a task without criteria can complete. V2 `update_task_status` applies the same checks when targeting `done`. V1 retains its prior completion behavior.
 
@@ -1731,7 +1732,7 @@ V2 retains existing domain tool names except `claim_task` becomes `start_task` a
 
 ### Reads and errors
 
-Named read tools accept optional `project_id` and default to the server's current project. Mutations remain current-project-only. `get_records` accepts up to 100 ordered references (`kind`, ID, optional project ID), returns one result per input in input order, and returns attachment metadata; attachment bytes are read with `get_attachment`.
+Named read tools accept optional `project_id` and default to the server's current project. Mutations remain current-project-only. Read individual tasks, decisions, and questions with their named get tools. For search hits, `search` can optionally hydrate matching records with `include_records`; fetching several known records outside search requires separate named calls. Discover attachments with `list_attachments` and read their contents with `get_attachment`.
 
 Search is compact by default and every hit includes a directly reusable project-qualified reference. `include_records` hydrates task, decision, and question records plus attachment metadata. List tools default to compact summaries; `detail=full` returns full records. Summaries include identity, title, status, relationships, and applicable claim and criteria counts. Attachment summaries additionally include caption when present, media type, and logical byte size.
 
@@ -1739,7 +1740,7 @@ List tools and search use a default page size of 20 and maximum of 100, determin
 
 V2 tool errors carry stable `code`, safe `message`, `retryable`, and relevant details. Codes include `invalid_input`, `not_found`, `conflict`, `invalid_transition`, `unmet_criteria`, `invalid_cursor`, and `internal`. Schema errors identify a missing or invalid top-level argument when possible, without echoing its value. Task transition errors include current and allowed states; completion errors identify an unmet criterion. Internal causes are logged to stderr and SQL details or local paths are never exposed.
 
-V2 batch item failures use the same codes and sanitize internal error messages. Page-size schemas accept zero as the default and cap values at 100. A server without the transactional workflow service rejects compound v2 writes rather than executing them without replay protection.
+Page-size schemas accept zero as the default and cap values at 100. A server without the transactional workflow service rejects compound v2 writes rather than executing them without replay protection.
 
 ### Transactions and replay
 
@@ -1763,8 +1764,8 @@ Project ownership and ledger relationships are enforced by deferred SQLite forei
 Tasks optionally refer to accepted decisions in the same project. No decision
 reference is required to create or start a task. `task edit --decision DEC-n`
 replaces the references (repeatable), and `--clear-decisions` clears them; MCP
-`update_task` and `update_tasks` accept `decision_ids`, with an empty array
-clearing the references. References retain the original decision identifiers
+`update_task` accepts `decision_ids`, with an empty array clearing the
+references. References retain the original decision identifiers
 across snapshots and imports, and do not alter decision ownership or scope.
 
 Execution bundles include `related_decisions`: each entry identifies the

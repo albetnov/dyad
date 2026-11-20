@@ -190,9 +190,14 @@ func TestV2CatalogAndCompletionContract(t *testing.T) {
 		names[tool.Name] = true
 		tools[tool.Name] = tool
 	}
-	for _, name := range []string{"start_task", "record_decision", "get_task", "get_records", "complete_task", "complete_tasks"} {
+	for _, name := range []string{"start_task", "record_decision", "get_task", "complete_task"} {
 		if !names[name] {
 			t.Fatalf("v2 tool %q not registered", name)
+		}
+	}
+	for _, name := range []string{"create_tasks", "update_tasks", "delete_tasks", "complete_tasks", "get_records"} {
+		if names[name] {
+			t.Fatalf("removed v2 tool %q is still registered", name)
 		}
 	}
 	for _, name := range []string{"claim_task", "raise_decision_request"} {
@@ -214,9 +219,6 @@ func TestV2CatalogAndCompletionContract(t *testing.T) {
 	}
 	if got := inputArrayItemEnum(tools["list_tasks"], "statuses"); len(got) != 6 || got[0] != "unassigned" {
 		t.Fatalf("v2 task statuses enum = %v", got)
-	}
-	if minimum, maximum := inputArrayBounds(tools["complete_tasks"], "completions"); minimum != 1 || maximum != 100 {
-		t.Fatalf("complete_tasks completion bounds = %d..%d, want 1..100", minimum, maximum)
 	}
 	invalid, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{Name: "list_decisions", Arguments: map[string]any{"status": "unknown"}})
 	if err != nil {
@@ -297,10 +299,6 @@ func TestV2CompoundCreateAndAcceptedDecision(t *testing.T) {
 	if decision.Status != "accepted" {
 		t.Fatalf("decision status = %q", decision.Status)
 	}
-	batch := callTool[createTasksV2Output](t, session, "create_tasks", map[string]any{"tasks": []any{map[string]any{"title": "plain"}, map[string]any{"title": "started", "start": true, "request_id": "batch-start-1"}, map[string]any{"title": "bad start", "start": true}}})
-	if len(batch.Results) != 3 || batch.Results[0].Error != "" || batch.Results[1].ExecutionContext == nil || batch.Results[2].Code != "invalid_input" || batch.Results[2].Retryable == nil || *batch.Results[2].Retryable {
-		t.Fatalf("batch create/start = %+v", batch)
-	}
 }
 
 func TestV2ListTasksMultipleStatusesAndCursor(t *testing.T) {
@@ -340,42 +338,23 @@ func TestV2ListTasksMultipleStatusesAndCursor(t *testing.T) {
 	}
 }
 
-func TestV2CompleteTasksPartialSuccessAndReplay(t *testing.T) {
+func TestV2CompleteTaskSuccessAndReplay(t *testing.T) {
 	server, service := newTestServerVersion(t, "2")
 	session := connectTestClient(t, server)
 	ready, err := service.Add(context.Background(), task.AddInput{ProjectID: 1, Title: "ready"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	unmet, err := service.Add(context.Background(), task.AddInput{ProjectID: 1, Title: "unmet", AcceptanceCriteria: []task.AcceptanceCriterion{{Text: "verify"}}})
-	if err != nil {
+	if _, err := service.Claim(context.Background(), task.ClaimInput{TaskID: ready.ID}); err != nil {
 		t.Fatal(err)
 	}
-	for _, item := range []task.Task{ready, unmet} {
-		if _, err := service.Claim(context.Background(), task.ClaimInput{TaskID: item.ID}); err != nil {
-			t.Fatal(err)
-		}
+	arguments := map[string]any{"task_id": ready.Number.String(), "request_id": "complete-ready", "summary": "finished"}
+	completed := callTool[taskView](t, session, "complete_task", arguments)
+	if completed.Status != string(task.StatusDone) {
+		t.Fatalf("completed task = %+v", completed)
 	}
-	arguments := map[string]any{"completions": []any{
-		map[string]any{"task_id": ready.Number.String(), "request_id": "batch-complete-ready", "summary": "finished"},
-		map[string]any{"task_id": unmet.Number.String(), "request_id": "batch-complete-unmet", "summary": "finished"},
-		map[string]any{"task_id": "TSK-999", "request_id": "batch-complete-missing", "summary": "finished"},
-	}}
-	completed := callTool[completeTasksV2Output](t, session, "complete_tasks", arguments)
-	if len(completed.Results) != 3 {
-		t.Fatalf("complete_tasks result count = %d", len(completed.Results))
-	}
-	if completed.Results[0].Index != 0 || completed.Results[0].Task == nil || completed.Results[0].Task.Status != string(task.StatusDone) || completed.Results[0].Retryable != nil {
-		t.Fatalf("successful completion result = %+v", completed.Results[0])
-	}
-	if completed.Results[1].Code != "unmet_criteria" || completed.Results[1].Retryable == nil || *completed.Results[1].Retryable {
-		t.Fatalf("unmet completion result = %+v", completed.Results[1])
-	}
-	if completed.Results[2].Code != "not_found" || completed.Results[2].Retryable == nil || *completed.Results[2].Retryable {
-		t.Fatalf("missing-task result = %+v", completed.Results[2])
-	}
-	replayed := callTool[completeTasksV2Output](t, session, "complete_tasks", arguments)
-	if len(replayed.Results) != 3 || replayed.Results[0].Task == nil || replayed.Results[0].Task.UpdatedAt != completed.Results[0].Task.UpdatedAt {
+	replayed := callTool[taskView](t, session, "complete_task", arguments)
+	if replayed.ID != completed.ID || replayed.UpdatedAt != completed.UpdatedAt {
 		t.Fatalf("completion replay changed its result: %+v / %+v", completed, replayed)
 	}
 }
@@ -469,9 +448,9 @@ func TestV2MetadataUpdateUsesEmptyValuesForClearing(t *testing.T) {
 	if len(updated.PathScopes) != 0 || len(updated.AcceptanceCriteria) != 0 {
 		t.Fatalf("empty values did not clear metadata: %+v", updated)
 	}
-	partial := callTool[updateTasksV2Output](t, session, "update_tasks", map[string]any{"updates": []any{map[string]any{"task_id": created.Task.ID, "title": "updated"}, map[string]any{"task_id": "TSK-999", "title": "missing"}}})
-	if len(partial.Results) != 2 || partial.Results[0].Task == nil || partial.Results[1].Code != "not_found" || partial.Results[1].Retryable == nil || *partial.Results[1].Retryable {
-		t.Fatalf("v2 update_tasks partial results = %+v", partial)
+	updated = callTool[taskView](t, session, "update_task", map[string]any{"task_id": created.Task.ID, "title": "updated"})
+	if updated.Title != "updated" {
+		t.Fatalf("v2 update_task result = %+v", updated)
 	}
 	listing, err := session.ListTools(context.Background(), nil)
 	if err != nil {
@@ -572,13 +551,9 @@ func TestV2TaskPaginationAndProjectQualifiedBatchRead(t *testing.T) {
 	if !bad.IsError {
 		t.Fatal("cursor reused with different filters")
 	}
-	read := callTool[getRecordsOutput](t, session, "get_records", map[string]any{"records": []any{map[string]any{"kind": "task", "id": "TSK-1", "project_id": "PROJ-2"}}})
-	if len(read.Results) != 1 {
-		t.Fatalf("cross-project read = %+v", read)
-	}
-	record, _ := read.Results[0].Record.(map[string]any)
-	if read.Results[0].Error != "" || read.Results[0].ProjectID != "PROJ-2" || record["title"] != "other project" {
-		t.Fatalf("cross-project read = %+v", read)
+	read := callTool[taskView](t, session, "get_task", map[string]any{"task_id": "TSK-1", "project_id": "PROJ-2"})
+	if read.ProjectID != "PROJ-2" || read.Title != "other project" {
+		t.Fatalf("cross-project task read = %+v", read)
 	}
 	projectTwo := callTool[projectView](t, session, "get_project", map[string]any{"project_id": "PROJ-2"})
 	if projectTwo.ID != "PROJ-2" {

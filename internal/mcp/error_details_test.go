@@ -52,18 +52,16 @@ func TestV2CompoundWritesRequireWorkflowService(t *testing.T) {
 	if len(listed.Tasks) != 0 {
 		t.Fatalf("failed compound write created tasks: %+v", listed.Tasks)
 	}
-	batch := callTool[createTasksV2Output](t, session, "create_tasks", map[string]any{"tasks": []any{map[string]any{"title": "do not create", "start": true, "request_id": "batch"}}})
-	if len(batch.Results) != 1 || batch.Results[0].Code != "internal" || batch.Results[0].Error != "internal operation failed" {
-		t.Fatalf("batch exposed internal error: %+v", batch.Results)
-	}
 }
 
-func TestV2BatchReadProjectErrorsAreStructured(t *testing.T) {
+func TestInternalRecordHydrationProjectErrorsAreStructured(t *testing.T) {
 	server, _ := newTestServerVersion(t, "2")
-	session := connectTestClient(t, server)
-	result := callTool[getRecordsOutput](t, session, "get_records", map[string]any{"records": []any{map[string]any{"kind": "task", "id": "TSK-1", "project_id": "bad"}}})
+	_, result, err := server.getRecords(context.Background(), nil, getRecordsInput{Records: []recordReference{{Kind: "task", ID: "TSK-1", ProjectID: "bad"}}})
+	if err != nil {
+		t.Fatalf("internal record hydration error = %v", err)
+	}
 	if len(result.Results) != 1 || result.Results[0].Code != "invalid_input" || result.Results[0].Retryable == nil || *result.Results[0].Retryable {
-		t.Fatalf("batch read error = %+v", result.Results)
+		t.Fatalf("hydration project error = %+v", result.Results)
 	}
 }
 

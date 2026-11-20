@@ -251,23 +251,6 @@ type completeTaskInput struct {
 	AcceptanceCriteria *[]acceptanceCriterionInput `json:"acceptance_criteria,omitempty" jsonschema:"optional explicit replacement; every criterion must be marked satisfied"`
 }
 
-type completeTasksV2Input struct {
-	Completions []completeTaskInput `json:"completions" jsonschema:"independent task completion requests with per-item request_id values"`
-}
-
-type completeTasksV2Output struct {
-	Results []completeTaskV2Result `json:"results" jsonschema:"one result per completion request"`
-}
-
-type completeTaskV2Result struct {
-	Index     int       `json:"index" jsonschema:"zero-based position in the input list"`
-	ID        string    `json:"id,omitempty" jsonschema:"task identifier"`
-	Task      *taskView `json:"task,omitempty" jsonschema:"completed task on success"`
-	Error     string    `json:"error,omitempty" jsonschema:"per-item error; absent on success"`
-	Code      string    `json:"code,omitempty" jsonschema:"structured error code"`
-	Retryable *bool     `json:"retryable,omitempty" jsonschema:"whether this item may succeed if retried"`
-}
-
 type executionBundleView struct {
 	Task             taskView              `json:"task" jsonschema:"the requested task with structured context"`
 	Parent           *taskView             `json:"parent,omitempty" jsonschema:"parent task, when present"`
@@ -668,10 +651,6 @@ type updateTaskV2Input struct {
 	DecisionIDs        *[]string                   `json:"decision_ids,omitempty" jsonschema:"replacement explicit accepted decision references; empty array clears them"`
 }
 
-type updateTasksV2Input struct {
-	Updates []updateTaskV2Input `json:"updates" jsonschema:"task metadata updates; omitted fields stay unchanged and empty values clear optional fields"`
-}
-
 type updateTaskStatusInput struct {
 	TaskID                  string  `json:"task_id" jsonschema:"task identifier such as TSK-1"`
 	Status                  string  `json:"status" jsonschema:"new status: unassigned, in_progress, awaiting_review, blocked, done, cancelled"`
@@ -691,34 +670,6 @@ type deleteTaskOutput struct {
 
 type createTasksInput struct {
 	Tasks []createTaskInput `json:"tasks" jsonschema:"tasks to create"`
-}
-
-type createTasksV2Input struct {
-	Tasks []createTaskV2Input `json:"tasks" jsonschema:"tasks to create; start requires request_id"`
-}
-type createTasksV2Output struct {
-	Results []createTaskV2Result `json:"results"`
-}
-type createTaskV2Result struct {
-	Index            int                    `json:"index"`
-	ID               string                 `json:"id,omitempty"`
-	Task             *taskView              `json:"task,omitempty"`
-	ExecutionContext *executionBundleV2View `json:"execution_context,omitempty"`
-	Error            string                 `json:"error,omitempty"`
-	Code             string                 `json:"code,omitempty"`
-	Retryable        *bool                  `json:"retryable,omitempty"`
-}
-
-type updateTasksV2Output struct {
-	Results []updateTaskV2Result `json:"results"`
-}
-type updateTaskV2Result struct {
-	Index     int       `json:"index"`
-	ID        string    `json:"id,omitempty"`
-	Task      *taskView `json:"task,omitempty"`
-	Error     string    `json:"error,omitempty"`
-	Code      string    `json:"code,omitempty"`
-	Retryable *bool     `json:"retryable,omitempty"`
 }
 
 type updateTasksInput struct {
@@ -1008,28 +959,6 @@ func (s *Server) createTasks(ctx context.Context, _ *mcpgo.CallToolRequest, inpu
 	return nil, bulkTasksOutput{Results: results}, nil
 }
 
-func (s *Server) createTasksV2(ctx context.Context, req *mcpgo.CallToolRequest, input createTasksV2Input) (*mcpgo.CallToolResult, createTasksV2Output, error) {
-	if len(input.Tasks) == 0 || len(input.Tasks) > 100 {
-		return nil, createTasksV2Output{}, toolError(fmt.Errorf("%w: tasks must contain between 1 and 100 items", core.ErrInvalidInput))
-	}
-	results := make([]createTaskV2Result, len(input.Tasks))
-	for i, item := range input.Tasks {
-		results[i].Index = i
-		_, created, err := s.createTaskV2(ctx, req, item)
-		if err != nil {
-			results[i].Error = safeToolErrorMessage(err)
-			results[i].Code, _ = errorCode(err)
-			_, retryable := errorCode(err)
-			results[i].Retryable = boolPointer(retryable)
-			continue
-		}
-		results[i].Task = &created.Task
-		results[i].ID = created.Task.ID
-		results[i].ExecutionContext = created.ExecutionContext
-	}
-	return nil, createTasksV2Output{Results: results}, nil
-}
-
 func (s *Server) updateTasks(ctx context.Context, _ *mcpgo.CallToolRequest, input updateTasksInput) (*mcpgo.CallToolResult, bulkTasksOutput, error) {
 	if len(input.Updates) == 0 {
 		return nil, bulkTasksOutput{}, toolError(fmt.Errorf("%w: at least one task update is required", core.ErrInvalidInput))
@@ -1057,35 +986,6 @@ func (s *Server) updateTasks(ctx context.Context, _ *mcpgo.CallToolRequest, inpu
 		results[index].Task = &view
 	}
 	return nil, bulkTasksOutput{Results: results}, nil
-}
-
-func (s *Server) updateTasksV2(ctx context.Context, _ *mcpgo.CallToolRequest, input updateTasksV2Input) (*mcpgo.CallToolResult, updateTasksV2Output, error) {
-	if len(input.Updates) == 0 || len(input.Updates) > 100 {
-		return nil, updateTasksV2Output{}, toolError(fmt.Errorf("%w: updates must contain between 1 and 100 items", core.ErrInvalidInput))
-	}
-	results := make([]updateTaskV2Result, len(input.Updates))
-	for index, item := range input.Updates {
-		results[index].Index = index
-		results[index].ID = strings.TrimSpace(item.TaskID)
-		update, err := s.updateInfoInput(ctx, legacyUpdateTaskInput(item))
-		if err == nil {
-			var updated task.Task
-			updated, err = s.tasks.UpdateInfo(ctx, update)
-			if err == nil {
-				view := newTaskView(updated)
-				results[index].ID = view.ID
-				results[index].Task = &view
-			}
-		}
-		if err != nil {
-			wrapped := toolError(err)
-			results[index].Error = safeToolErrorMessage(wrapped)
-			results[index].Code, _ = errorCode(wrapped)
-			_, retryable := errorCode(wrapped)
-			results[index].Retryable = boolPointer(retryable)
-		}
-	}
-	return nil, updateTasksV2Output{Results: results}, nil
 }
 
 func legacyUpdateTaskInput(input updateTaskV2Input) updateTaskInput {
@@ -1516,28 +1416,6 @@ func acceptanceCriteriaToDomain(values *[]acceptanceCriterionInput) *[]task.Acce
 		criteria = append(criteria, task.AcceptanceCriterion{Text: value.Text, Satisfied: value.Satisfied})
 	}
 	return &criteria
-}
-
-func (s *Server) completeTasksV2(ctx context.Context, req *mcpgo.CallToolRequest, input completeTasksV2Input) (*mcpgo.CallToolResult, completeTasksV2Output, error) {
-	if len(input.Completions) == 0 || len(input.Completions) > 100 {
-		return nil, completeTasksV2Output{}, toolError(fmt.Errorf("%w: completions must contain between 1 and 100 items", core.ErrInvalidInput))
-	}
-	results := make([]completeTaskV2Result, len(input.Completions))
-	for index, completion := range input.Completions {
-		results[index].Index = index
-		results[index].ID = strings.TrimSpace(completion.TaskID)
-		_, updated, err := s.completeTask(ctx, req, completion)
-		if err != nil {
-			results[index].Error = safeToolErrorMessage(err)
-			results[index].Code, _ = errorCode(err)
-			_, retryable := errorCode(err)
-			results[index].Retryable = boolPointer(retryable)
-			continue
-		}
-		results[index].ID = updated.ID
-		results[index].Task = &updated
-	}
-	return nil, completeTasksV2Output{Results: results}, nil
 }
 
 func (s *Server) claimTask(ctx context.Context, req *mcpgo.CallToolRequest, input claimTaskInput) (*mcpgo.CallToolResult, taskView, error) {

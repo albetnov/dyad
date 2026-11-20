@@ -68,20 +68,6 @@ func addTool[In, Out any](sdk *mcpgo.Server, version string, tool *mcpgo.Tool, h
 				statuses.Items.Enum = []any{"unassigned", "in_progress", "awaiting_review", "blocked", "done", "cancelled"}
 			}
 		}
-		if tool.Name == "complete_tasks" {
-			if completions := schema.Properties["completions"]; completions != nil {
-				completions.MinItems = jsonschema.Ptr(1)
-				completions.MaxItems = jsonschema.Ptr(100)
-			}
-		}
-		if tool.Name == "get_records" {
-			if records := schema.Properties["records"]; records != nil && records.Items != nil {
-				if kind := records.Items.Properties["kind"]; kind != nil {
-					kind.Enum = []any{"task", "decision", "question", "attachment"}
-				}
-				records.MaxItems = jsonschema.Ptr(100)
-			}
-		}
 		tool.InputSchema = schema
 	}
 	var inputSchema *jsonschema.Resolved
@@ -244,7 +230,7 @@ func closedVocabulary(name string) map[string][]any {
 func boolPointer(value bool) *bool { return &value }
 func isReadOnlyTool(name string) bool {
 	switch name {
-	case "get_project", "get_task", "get_task_execution_bundle", "get_decision", "get_question", "get_release", "get_attachment", "get_records", "list_tasks", "list_decisions", "list_questions", "list_releases", "list_attachments", "search":
+	case "get_project", "get_task", "get_task_execution_bundle", "get_decision", "get_question", "get_release", "get_attachment", "list_tasks", "list_decisions", "list_questions", "list_releases", "list_attachments", "search":
 		return true
 	}
 	return false
@@ -258,7 +244,7 @@ func isDestructiveTool(name string) bool {
 }
 func isReplayableWrite(name string) bool {
 	switch name {
-	case "start_task", "complete_task", "complete_tasks", "record_decision":
+	case "start_task", "complete_task", "record_decision":
 		return true
 	}
 	return false
@@ -361,13 +347,11 @@ func NewVersioned(ctx context.Context, apiVersion string, projectID core.Project
 	if apiVersion == "1" {
 		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "create_task", Description: "Create an unassigned task in the current project."}, s.createTask)
 	} else {
-		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "create_task", Description: "Create a task; optionally start it and return its execution context."}, s.createTaskV2)
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "create_task", Description: "Create a task; optionally start it and return its execution context. V2 no longer provides create_tasks; call this once per task."}, s.createTaskV2)
 	}
 
 	if apiVersion == "1" {
 		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "create_tasks", Description: "Create tasks with per-item partial success."}, s.createTasks)
-	} else {
-		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "create_tasks", Description: "Create tasks with per-item partial success; items may start work with request_id."}, s.createTasksV2)
 	}
 
 	if apiVersion == "1" {
@@ -376,10 +360,8 @@ func NewVersioned(ctx context.Context, apiVersion string, projectID core.Project
 		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "list_tasks", Description: "List a page of current-project tasks with optional filters."}, s.listTasksV2)
 	}
 	if apiVersion == "2" {
-		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "get_task", Description: "Return one task by ID from the current project or a specified project."}, s.getTask)
-		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "complete_task", Description: "Record a task as complete after all acceptance criteria are reported satisfied. Requires a summary and request_id; this does not verify the work."}, s.completeTask)
-		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "complete_tasks", Description: "Complete up to 100 tasks independently. Each completion needs its own request_id; results include per-item errors and retryability."}, s.completeTasksV2)
-		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "get_records", Description: "Read up to 100 ordered task, decision, question, or attachment references."}, s.getRecords)
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "get_task", Description: "Return one task by ID from the current project or a specified project. V2 no longer provides get_records; use named read tools for individual records."}, s.getTask)
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "complete_task", Description: "Record a task as complete after all acceptance criteria are reported satisfied. Requires a summary and request_id; this does not verify the work. V2 no longer provides complete_tasks; call this once per task."}, s.completeTask)
 	}
 
 	if apiVersion == "1" {
@@ -398,8 +380,7 @@ func NewVersioned(ctx context.Context, apiVersion string, projectID core.Project
 		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "update_task", Description: "Update a task's title, description, or parent. Status and claim metadata are unchanged; use update_task_status for lifecycle transitions."}, s.updateTask)
 		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "update_tasks", Description: "Update metadata for multiple tasks. Returns one result per input item and allows partial success."}, s.updateTasks)
 	} else {
-		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "update_task", Description: "Update task metadata. Omitted fields stay unchanged; empty strings or arrays clear optional fields."}, s.updateTaskV2)
-		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "update_tasks", Description: "Update task metadata in input order. Omitted fields stay unchanged; empty strings or arrays clear optional fields. Returns per-item partial results."}, s.updateTasksV2)
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "update_task", Description: "Update task metadata. Omitted fields stay unchanged; empty strings or arrays clear optional fields. V2 no longer provides update_tasks; call this once per task."}, s.updateTaskV2)
 	}
 
 	addTool(s.sdk, s.apiVersion, &mcpgo.Tool{
@@ -407,15 +388,18 @@ func NewVersioned(ctx context.Context, apiVersion string, projectID core.Project
 		Description: "Update a task's status. Claim metadata is not an authorization gate.",
 	}, s.updateTaskStatus)
 
-	addTool(s.sdk, s.apiVersion, &mcpgo.Tool{
-		Name:        "delete_task",
-		Description: "Delete a task that has no child tasks. Reparent or delete children first.",
-	}, s.deleteTask)
+	deleteDescription := "Delete a task that has no child tasks. Reparent or delete children first."
+	if apiVersion == "2" {
+		deleteDescription += " V2 no longer provides delete_tasks; call this once per task."
+	}
+	addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "delete_task", Description: deleteDescription}, s.deleteTask)
 
-	addTool(s.sdk, s.apiVersion, &mcpgo.Tool{
-		Name:        "delete_tasks",
-		Description: "Delete multiple leaf tasks in input order. Returns one result per input item and allows partial success.",
-	}, s.deleteTasks)
+	if apiVersion == "1" {
+		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{
+			Name:        "delete_tasks",
+			Description: "Delete multiple leaf tasks in input order. Returns one result per input item and allows partial success.",
+		}, s.deleteTasks)
+	}
 
 	if apiVersion == "1" {
 		addTool(s.sdk, s.apiVersion, &mcpgo.Tool{Name: "raise_decision_request", Description: "Create a proposed architectural decision record."}, s.raiseDecisionRequest)
