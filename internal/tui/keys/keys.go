@@ -10,6 +10,7 @@ type Map struct {
 	Up, Down, PageUp, PageDown, Top, Bottom key.Binding
 	Fold, Unfold, Toggle                    key.Binding
 	Open, TOC                               key.Binding
+	DrawerFilter, DrawerSort                key.Binding
 	Search, Find, Leader, Help              key.Binding
 }
 
@@ -33,6 +34,8 @@ func Default() Map {
 		Toggle:       key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "open")),
 		Open:         key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "open in system")),
 		TOC:          key.NewBinding(key.WithKeys("t"), key.WithHelp("t", "contents")),
+		DrawerFilter: key.NewBinding(key.WithKeys("f"), key.WithHelp("f", "filter")),
+		DrawerSort:   key.NewBinding(key.WithKeys("s"), key.WithHelp("s", "sort")),
 		Search:       key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "search")),
 		Find:         key.NewBinding(key.WithKeys("ctrl+f"), key.WithHelp("ctrl+f", "find")),
 		Leader:       key.NewBinding(key.WithKeys("space"), key.WithHelp("space", "keys")),

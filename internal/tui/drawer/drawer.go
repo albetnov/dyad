@@ -3,6 +3,10 @@
 package drawer
 
 import (
+	"slices"
+	"sort"
+	"time"
+
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
@@ -38,6 +42,48 @@ const (
 	KindQuestions
 	// KindAttachments lists the selected task's stored files.
 	KindAttachments
+)
+
+type controlKind int
+
+const (
+	controlNone controlKind = iota
+	controlFilter
+	controlSort
+)
+
+type questionFilter int
+
+const (
+	questionOpen questionFilter = iota
+	questionResolved
+	questionAll
+)
+
+type questionSort int
+
+const (
+	questionPriority questionSort = iota
+	questionNewest
+	questionOldest
+)
+
+type decisionFilter int
+
+const (
+	decisionAll decisionFilter = iota
+	decisionProposed
+	decisionAccepted
+	decisionRejected
+	decisionSuperseded
+)
+
+type decisionSort int
+
+const (
+	decisionLifecycle decisionSort = iota
+	decisionNewest
+	decisionOldest
 )
 
 // previewState is the attachment reader that replaces the list and detail
@@ -77,6 +123,8 @@ type Model struct {
 	keys   keys.Map
 
 	kind           Kind
+	allDecisions   []decision.Decision
+	allQuestions   []question.Question
 	decisions      []decision.Decision
 	questions      []question.Question
 	attachments    []attachment.Attachment
@@ -85,6 +133,13 @@ type Model struct {
 	index  int
 	offset int
 	detail int
+
+	questionFilter questionFilter
+	questionSort   questionSort
+	decisionFilter decisionFilter
+	decisionSort   decisionSort
+	control        controlKind
+	controlIndex   int
 
 	preview previewState
 	notice  error
@@ -149,6 +204,7 @@ func (m *Model) Toggle(kind Kind) bool {
 	m.index = 0
 	m.offset = 0
 	m.detail = 0
+	m.control = controlNone
 	m.err = nil
 	m.loading = false
 	m.notice = nil
@@ -166,6 +222,7 @@ func (m *Model) Close() {
 	m.index = 0
 	m.offset = 0
 	m.detail = 0
+	m.control = controlNone
 	m.err = nil
 	m.loading = false
 	m.notice = nil
@@ -184,13 +241,14 @@ func (m *Model) Kind() Kind {
 
 // SetRecords replaces the listed records.
 func (m *Model) SetRecords(decisions []decision.Decision, questions []question.Question) {
+	selected := m.selectedID()
 	m.loading = false
 	m.err = nil
 	m.loaded = true
-	m.decisions = decisions
-	m.questions = questions
+	m.allDecisions = slices.Clone(decisions)
+	m.allQuestions = slices.Clone(questions)
+	m.applyRecords(selected)
 	m.detail = 0
-	m.index = clamp(m.index, 0, max(0, m.Len()-1))
 	m.ensureVisible()
 }
 
@@ -207,7 +265,103 @@ func (m *Model) SelectQuestion(id core.QuestionID) bool {
 			return true
 		}
 	}
+	// Queue links can point at a resolved question while the drawer is filtered
+	// to open questions. Reveal it and keep the link useful.
+	if m.questionFilter != questionAll {
+		m.questionFilter = questionAll
+		m.applyRecords(0)
+		for index, item := range m.questions {
+			if item.ID == id {
+				m.index = index
+				m.detail = 0
+				m.ensureVisible()
+				return true
+			}
+		}
+	}
 	return false
+}
+
+// ControlsOpen reports whether the drawer is choosing a filter or sort order.
+func (m *Model) ControlsOpen() bool { return m.control != controlNone }
+
+// CancelControls returns from a drawer filter/sort picker to the record list.
+func (m *Model) CancelControls() bool {
+	if !m.ControlsOpen() {
+		return false
+	}
+	m.control = controlNone
+	return true
+}
+
+// OpenFilter opens the question or decision filter picker.
+func (m *Model) OpenFilter() bool { return m.openControl(controlFilter) }
+
+// OpenSort opens the question or decision sort picker.
+func (m *Model) OpenSort() bool { return m.openControl(controlSort) }
+
+func (m *Model) openControl(kind controlKind) bool {
+	if m.kind != KindQuestions && m.kind != KindDecisions {
+		return false
+	}
+	m.control = kind
+	m.controlIndex = m.activeControlIndex()
+	return true
+}
+
+func (m *Model) activeControlIndex() int {
+	if m.kind == KindQuestions {
+		if m.control == controlFilter {
+			return int(m.questionFilter)
+		}
+		return int(m.questionSort)
+	}
+	if m.control == controlFilter {
+		return int(m.decisionFilter)
+	}
+	return int(m.decisionSort)
+}
+
+// ControlOptions returns the labels shown by the active picker.
+func (m *Model) ControlOptions() []string {
+	if m.kind == KindQuestions {
+		if m.control == controlFilter {
+			return []string{"Open", "Resolved", "All"}
+		}
+		if m.control == controlSort {
+			return []string{"Priority", "Newest", "Oldest"}
+		}
+	}
+	if m.kind == KindDecisions {
+		if m.control == controlFilter {
+			return []string{"All", "Proposed", "Accepted", "Rejected", "Superseded"}
+		}
+		if m.control == controlSort {
+			return []string{"Lifecycle", "Newest", "Oldest"}
+		}
+	}
+	return nil
+}
+
+// ActiveFilter and ActiveSort name the selected choices for the drawer header.
+func (m *Model) ActiveFilter() string {
+	if m.kind == KindQuestions {
+		return []string{"OPEN", "RESOLVED", "ALL"}[m.questionFilter]
+	}
+	if m.kind == KindDecisions {
+		return []string{"ALL", "PROPOSED", "ACCEPTED", "REJECTED", "SUPERSEDED"}[m.decisionFilter]
+	}
+	return ""
+}
+
+func (m *Model) ActiveSort() string {
+	if m.kind == KindQuestions {
+		return []string{"PRIORITY", "NEWEST", "OLDEST"}[m.questionSort]
+	}
+	if m.kind == KindDecisions {
+		return []string{"LIFECYCLE", "NEWEST", "OLDEST"}[m.decisionSort]
+	}
+	return ""
 }
 
 // SelectAttachment moves the attachment drawer's selection to id.
@@ -476,6 +630,136 @@ func (m *Model) Len() int {
 	}
 }
 
+func (m *Model) selectedID() int64 {
+	switch m.kind {
+	case KindDecisions:
+		if m.index >= 0 && m.index < len(m.decisions) {
+			return int64(m.decisions[m.index].ID)
+		}
+	case KindQuestions:
+		if m.index >= 0 && m.index < len(m.questions) {
+			return int64(m.questions[m.index].ID)
+		}
+	}
+	return 0
+}
+
+func (m *Model) applyRecords(selected int64) {
+	m.decisions = m.filterDecisions()
+	m.questions = m.filterQuestions()
+	if m.kind == KindDecisions && selected != 0 {
+		for i := range m.decisions {
+			if int64(m.decisions[i].ID) == selected {
+				m.index = i
+				break
+			}
+		}
+	} else if m.kind == KindQuestions && selected != 0 {
+		for i := range m.questions {
+			if int64(m.questions[i].ID) == selected {
+				m.index = i
+				break
+			}
+		}
+	}
+	m.index = clamp(m.index, 0, max(0, m.Len()-1))
+	m.offset = clamp(m.offset, 0, max(0, m.Len()-1))
+}
+
+func (m *Model) filterQuestions() []question.Question {
+	items := make([]question.Question, 0, len(m.allQuestions))
+	for _, item := range m.allQuestions {
+		if (m.questionFilter == questionOpen && item.Status != question.StatusOpen) ||
+			(m.questionFilter == questionResolved && item.Status != question.StatusResolved) {
+			continue
+		}
+		items = append(items, item)
+	}
+	sort.SliceStable(items, func(i, j int) bool {
+		a, b := items[i], items[j]
+		if m.questionSort == questionPriority && a.Status != b.Status {
+			return a.Status == question.StatusOpen
+		}
+		if m.questionSort == questionPriority && a.Priority != b.Priority {
+			return questionPriorityRank(a.Priority) < questionPriorityRank(b.Priority)
+		}
+		return recordTimeOrder(a.CreatedAt, b.CreatedAt, a.ID, b.ID, m.questionSort == questionOldest)
+	})
+	return items
+}
+
+func (m *Model) filterDecisions() []decision.Decision {
+	items := make([]decision.Decision, 0, len(m.allDecisions))
+	for _, item := range m.allDecisions {
+		if m.decisionFilter != decisionAll && !decisionFilterMatches(m.decisionFilter, item.Status) {
+			continue
+		}
+		items = append(items, item)
+	}
+	sort.SliceStable(items, func(i, j int) bool {
+		a, b := items[i], items[j]
+		if m.decisionSort == decisionLifecycle && a.Status != b.Status {
+			return decisionStatusRank(a.Status) < decisionStatusRank(b.Status)
+		}
+		return recordTimeOrder(a.CreatedAt, b.CreatedAt, a.ID, b.ID, m.decisionSort == decisionOldest)
+	})
+	return items
+}
+
+func recordTimeOrder[T ~int64](a, b time.Time, aid, bid T, oldest bool) bool {
+	if !a.Equal(b) {
+		if oldest {
+			return a.Before(b)
+		}
+		return a.After(b)
+	}
+	if oldest {
+		return aid < bid
+	}
+	return aid > bid
+}
+
+func questionPriorityRank(p question.Priority) int {
+	switch p {
+	case question.PriorityCritical:
+		return 0
+	case question.PriorityHigh:
+		return 1
+	case question.PriorityMedium:
+		return 2
+	default:
+		return 3
+	}
+}
+
+func decisionStatusRank(status decision.Status) int {
+	switch status {
+	case decision.StatusProposed:
+		return 0
+	case decision.StatusAccepted:
+		return 1
+	case decision.StatusRejected:
+		return 2
+	default:
+		return 3
+	}
+}
+
+func decisionFilterMatches(filter decisionFilter, status decision.Status) bool {
+	switch filter {
+	case decisionProposed:
+		return status == decision.StatusProposed
+	case decisionAccepted:
+		return status == decision.StatusAccepted
+	case decisionRejected:
+		return status == decision.StatusRejected
+	case decisionSuperseded:
+		return status == decision.StatusSuperseded
+	default:
+		return true
+	}
+}
+
 // Index is the selected record.
 func (m *Model) Index() int {
 	return m.index
@@ -497,6 +781,32 @@ func (m *Model) Update(msg tea.Msg) tea.Cmd {
 		m.updatePreview(press)
 		return nil
 	}
+	if m.ControlsOpen() {
+		options := m.ControlOptions()
+		switch {
+		case key.Matches(press, m.keys.Up):
+			m.controlIndex = (m.controlIndex - 1 + len(options)) % len(options)
+		case key.Matches(press, m.keys.Down):
+			m.controlIndex = (m.controlIndex + 1) % len(options)
+		case key.Matches(press, m.keys.Top):
+			m.controlIndex = 0
+		case key.Matches(press, m.keys.Bottom):
+			m.controlIndex = len(options) - 1
+		case key.Matches(press, m.keys.Toggle):
+			m.applyControl()
+		}
+		return nil
+	}
+	if m.kind == KindQuestions || m.kind == KindDecisions {
+		switch {
+		case key.Matches(press, m.keys.DrawerFilter):
+			m.OpenFilter()
+			return nil
+		case key.Matches(press, m.keys.DrawerSort):
+			m.OpenSort()
+			return nil
+		}
+	}
 	switch {
 	case key.Matches(press, m.keys.Up):
 		m.Move(-1)
@@ -512,6 +822,26 @@ func (m *Model) Update(msg tea.Msg) tea.Cmd {
 		m.moveTo(m.Len() - 1)
 	}
 	return nil
+}
+
+func (m *Model) applyControl() {
+	selected := m.selectedID()
+	if m.kind == KindQuestions {
+		if m.control == controlFilter {
+			m.questionFilter = questionFilter(m.controlIndex)
+		} else {
+			m.questionSort = questionSort(m.controlIndex)
+		}
+	} else if m.kind == KindDecisions {
+		if m.control == controlFilter {
+			m.decisionFilter = decisionFilter(m.controlIndex)
+		} else {
+			m.decisionSort = decisionSort(m.controlIndex)
+		}
+	}
+	m.control = controlNone
+	m.applyRecords(selected)
+	m.ensureVisible()
 }
 
 // updatePreview owns the keys while the reader is open. Enter and Esc are

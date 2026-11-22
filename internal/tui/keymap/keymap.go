@@ -219,6 +219,8 @@ func Sections() []Section {
 		}},
 		{Title: "DRAWERS", Rows: []Row{
 			{Keys: "space d/q/f", Label: "drawer"},
+			{Keys: "f", Label: "filter questions or decisions"},
+			{Keys: "s", Label: "sort questions or decisions"},
 			{Keys: "enter", Label: "preview or open file"},
 			{Keys: "o", Label: "open in system file manager"},
 			{Keys: "t", Label: "table of contents"},

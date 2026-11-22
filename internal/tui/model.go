@@ -590,6 +590,14 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.page == PageGlance && m.glance.Modal() {
 		return m, m.glance.ModalKey(msg)
 	}
+	if m.drawer.ControlsOpen() && m.drawer.Open() && m.focus == FocusInspector {
+		if key.Matches(msg, m.keys.Back) {
+			m.drawer.CancelControls()
+			return m, nil
+		}
+		_ = m.drawer.Update(msg)
+		return m, nil
+	}
 	if key.Matches(msg, m.keys.Leader) {
 		if menu := m.keyMenu(); len(menu) > 0 {
 			m.keymap.Show(menu)

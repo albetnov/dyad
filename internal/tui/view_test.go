@@ -685,7 +685,7 @@ func TestFooterHints(t *testing.T) {
 	drawer, _ := sizedLoaded(t, baseOptions(), 80, 24)
 	drawer = leader(t, drawer, 'd')
 	line, _ = drawer.footerLayout()
-	if want := " space keys  j/k move  g/G ends  pgup/dn detail  esc close"; line != want {
+	if want := " space keys  f filter  s sort  j/k move  esc close"; line != want {
 		t.Fatalf("drawer footer = %q, want %q", line, want)
 	}
 
@@ -1051,7 +1051,7 @@ func TestNarrowDrawerFollowsFocus(t *testing.T) {
 
 	// The drawer owns the only card, so it is focused and carries the tab.
 	frame := ansi.Strip(m.View().Content)
-	if !strings.Contains(frame, "DECISIONS") || !strings.Contains(frame, "\u258cDEC-1") {
+	if !strings.Contains(frame, "DECISIONS") || !strings.Contains(frame, "\u258cDEC-2") {
 		t.Fatalf("the narrow drawer is not the focused card:\n%s", frame)
 	}
 

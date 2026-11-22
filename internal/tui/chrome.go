@@ -268,6 +268,22 @@ func (m Model) footerHints() []hint {
 		return m.attachmentDrawerHints(true)
 	}
 	if m.drawer.Open() && m.focus == FocusInspector {
+		if m.drawer.ControlsOpen() {
+			return []hint{
+				{keys: "j/k", desc: "move"},
+				{keys: "enter", desc: "apply"},
+				{keys: "esc", desc: "back"},
+			}
+		}
+		if m.drawer.Kind() == drawer.KindQuestions || m.drawer.Kind() == drawer.KindDecisions {
+			return []hint{
+				{keys: "space", desc: "keys"},
+				{keys: "f", desc: "filter"},
+				{keys: "s", desc: "sort"},
+				{keys: "j/k", desc: "move"},
+				{keys: "esc", desc: "close"},
+			}
+		}
 		return []hint{
 			{keys: "space", desc: "keys"},
 			{keys: "j/k", desc: "move"},

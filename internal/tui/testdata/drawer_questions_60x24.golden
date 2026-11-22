@@ -1,5 +1,5 @@
 [1;7m [m[1;7mDyad[m[1;7m  [m[7mmaneku[m[1;7m  [m[7;2mupdated 2m ago[m[1;7m  [m[1;7m 1 in flight [m[1;7m  [m[1;7m 2 held [m[1;7m  [m[7;2mmono[m
-╔═ [1mQUESTIONS[m ══════════════════════════════════════════ 2 ═╗
+╔═ [1mQUESTIONS[m ════════════════════════ OPEN · PRIORITY · 2 ═╗
 ║[1;7m▌[m[1;7;2mQ-1  [m[1;7m HIGH [m[1;7m  Should claims expire?[m[1;7m                      [m ║
 ║ [2mQ-2  [m[1;7m MEDIUM [m  Which cookie flags?                       ║
 ║ [2m────────────────────────────────────────────────────────[m ║
@@ -21,4 +21,4 @@
 ║                                                          ║
 ║                                                          ║
 ╚══════════════════════════════════════════════════════════╝
- [1mspace[m [2mkeys[m  [1mj/k[m [2mmove[m  [1mg/G[m [2mends[m  [1mpgup/dn[m [2mdetail[m  [1mesc[m [2mclose[m  
+ [1mspace[m [2mkeys[m  [1mf[m [2mfilter[m  [1ms[m [2msort[m  [1mj/k[m [2mmove[m  [1mesc[m [2mclose[m          

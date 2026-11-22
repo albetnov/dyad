@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/albetnov/dyad/internal/core"
+	"github.com/albetnov/dyad/internal/question"
 	"github.com/albetnov/dyad/internal/tui/drawer"
 )
 
@@ -146,14 +147,26 @@ func TestDecisionDrawerListsAndNavigates(t *testing.T) {
 	}
 	frame := ansi.Strip(m.View().Content)
 	for _, want := range []string{
-		"DECISIONS", "DEC-1", "accepted", "Use WAL mode",
-		"OPTIONS", "Default rollback journal",
+		"DECISIONS", "DEC-2", "proposed", "Adopt relative path scopes",
 	} {
 		if !strings.Contains(frame, want) {
 			t.Fatalf("decision drawer is missing %q:\n%s", want, frame)
 		}
 	}
 
+	m, _ = send(t, m, keyPress('j'))
+	if m.drawer.Index() != 1 {
+		t.Fatalf("drawerIndex = %d, want 1", m.drawer.Index())
+	}
+	frame = ansi.Strip(m.View().Content)
+	if !strings.Contains(frame, "Defer refresh token rotation") || !strings.Contains(frame, "accepted") {
+		t.Fatalf("drawer did not follow the selection:\n%s", frame)
+	}
+
+	m, _ = send(t, m, keyPress('G'))
+	if m.drawer.Index() != 2 {
+		t.Fatalf("drawerIndex after G = %d, want 2", m.drawer.Index())
+	}
 	for range 4 {
 		m, _ = send(t, m, specialKey(tea.KeyPgDown))
 	}
@@ -163,23 +176,47 @@ func TestDecisionDrawerListsAndNavigates(t *testing.T) {
 			t.Fatalf("scrolling the drawer detail did not reveal %q:\n%s", want, frame)
 		}
 	}
-
-	m, _ = send(t, m, keyPress('j'))
-	if m.drawer.Index() != 1 {
-		t.Fatalf("drawerIndex = %d, want 1", m.drawer.Index())
-	}
-	frame = ansi.Strip(m.View().Content)
-	if !strings.Contains(frame, "Adopt relative path scopes") || !strings.Contains(frame, "proposed") {
-		t.Fatalf("drawer did not follow the selection:\n%s", frame)
-	}
-
-	m, _ = send(t, m, keyPress('G'))
-	if m.drawer.Index() != 2 {
-		t.Fatalf("drawerIndex after G = %d, want 2", m.drawer.Index())
-	}
 	m, _ = send(t, m, keyPress('g'))
 	if m.drawer.Index() != 0 {
 		t.Fatalf("drawerIndex after g = %d, want 0", m.drawer.Index())
+	}
+	m, _ = send(t, m, keyPress('f'))
+	m, _ = send(t, m, keyPress('j'))
+	m, _ = send(t, m, specialKey(tea.KeyEnter))
+	if m.drawer.ActiveFilter() != "PROPOSED" || m.drawer.Len() != 1 {
+		t.Fatalf("decision filter = %s with %d rows, want PROPOSED/1", m.drawer.ActiveFilter(), m.drawer.Len())
+	}
+}
+
+func TestQuestionDrawerFilterAndSort(t *testing.T) {
+	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
+	m, cmd := leaderCmd(t, m, 'q')
+	m, _ = send(t, m, runCmd(t, cmd))
+	questions := fixtureQuestions()
+	questions = append(questions,
+		question.Question{ID: 3, Number: 3, Question: "Resolved critical", Priority: question.PriorityCritical, Status: question.StatusResolved},
+		question.Question{ID: 4, Number: 4, Question: "Open critical", Priority: question.PriorityCritical, Status: question.StatusOpen},
+	)
+	m.drawer.SetRecords(m.decisions, questions)
+	if m.drawer.Len() != 3 || !m.drawer.SelectQuestion(core.QuestionID(4)) || m.drawer.Index() != 0 {
+		t.Fatalf("default open questions = %d at index %d, want critical Q-4 first", m.drawer.Len(), m.drawer.Index())
+	}
+	if !m.drawer.SelectQuestion(core.QuestionID(3)) {
+		t.Fatal("resolved queue question was not revealed")
+	}
+	if m.drawer.ActiveFilter() != "ALL" || m.drawer.Len() != 4 || m.drawer.Index() != 3 {
+		t.Fatalf("filter/count/index = %s/%d/%d, want ALL/4/3", m.drawer.ActiveFilter(), m.drawer.Len(), m.drawer.Index())
+	}
+
+	m, _ = send(t, m, keyPress('s'))
+	m, _ = send(t, m, keyPress('j'))
+	m, _ = send(t, m, specialKey(tea.KeyEnter))
+	if m.drawer.ActiveSort() != "NEWEST" || m.drawer.Len() != 4 {
+		t.Fatalf("sort/count = %s/%d", m.drawer.ActiveSort(), m.drawer.Len())
+	}
+	frame := ansi.Strip(m.View().Content)
+	if !strings.Contains(frame, "ALL") || !strings.Contains(frame, "NEWEST") {
+		t.Fatalf("active controls missing from drawer header:\n%s", frame)
 	}
 }
 

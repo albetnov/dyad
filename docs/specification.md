@@ -719,9 +719,16 @@ Added:
 * `Space d` and `Space q` toggle the decisions and questions drawers. Each drawer shows a
   record list above a hairline and the selected record's full context below it;
   `j`/`k` move the selection, `g`/`G` jump to the ends, `PgUp`/`PgDn` scroll the
-  detail independently, and `Esc` closes the drawer. Drawers are browse-only
-  in this phase. Drawer records come from the project services, not the
-  execution bundle, so proposed and resolved records remain visible.
+  detail independently, and `Esc` closes the drawer. Questions default to open,
+  ordered by critical-to-low priority and newest first within a priority.
+  Decisions default to all statuses, ordered proposed, accepted, rejected, then
+  superseded, newest first within each status. `f` opens status filters and `s`
+  opens sort choices in either drawer; `j`/`k` choose, `Enter` applies, and
+  `Esc` returns to the list. Questions can filter open, resolved, or all and sort
+  by priority, newest, or oldest. Decisions can filter each status or all and
+  sort by lifecycle, newest, or oldest. Drawers are browse-only in this phase.
+  Drawer records come from the project services, not the execution bundle, so
+  proposed and resolved records remain available.
 * A parent whose status is `done` starts folded, so a finished phase does not
   crowd open work. `h`/`l`, `Enter`, and the disclosure marker expand it, and
   that explicit expansion is remembered for the session until the parent is
@@ -769,8 +776,11 @@ Added:
   key index is open the pending row replaces them.
   The tree shows `space keys`, `? all keys`, `/ search`, `tab pane`, and
   `q quit`; the inspector swaps in `j/k scroll`; Glance uses `enter open` and
-  `tab queue`; Releases adds `enter cut` and `esc back`; drawers show
-  `space keys`, `j/k move`, `g/G ends`, `pgup/dn detail`, and `esc close`.
+  `tab queue`; Releases adds `enter cut` and `esc back`; question and decision
+  drawers show `space keys`, `f filter`, `s sort`,
+  `j/k move`, and `esc close`; their pickers show `j/k move`, `enter apply`,
+  `esc back`. Attachment drawers show `space keys`, `j/k move`, `g/G ends`,
+  `pgup/dn detail`, and `esc close`.
   The task modal lists `tab field`, `shift+tab back`, `enter save`, and
   `esc cancel`, swaps `enter save` for `enter newline` and `ctrl+s save` in a
   textarea, adds `ctrl+t check` to the criteria checklist, and lists

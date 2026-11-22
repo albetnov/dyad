@@ -28,6 +28,11 @@ func (m *Model) lines(width, rows int) []string {
 	if m.preview.active {
 		return m.previewLines(width, rows)
 	}
+	if m.ControlsOpen() {
+		lines := append([]string{}, m.banner(width)...)
+		lines = append(lines, m.controlLines(width)...)
+		return m.padLines(lines, rows)
+	}
 	lines := make([]string, 0, rows)
 	lines = append(lines, m.banner(width)...)
 
@@ -67,6 +72,9 @@ func (m *Model) Marker() int {
 				return top + row
 			}
 		}
+		return -1
+	}
+	if m.ControlsOpen() {
 		return -1
 	}
 	if m.Len() == 0 {
@@ -124,9 +132,39 @@ func (m *Model) RightLabel() string {
 		}
 	}
 	if m.loaded {
+		if m.kind == KindQuestions || m.kind == KindDecisions {
+			if m.ControlsOpen() {
+				name := "FILTER"
+				if m.control == controlSort {
+					name = "SORT"
+				}
+				return fmt.Sprintf("%s %d/%d", name, m.controlIndex+1, len(m.ControlOptions()))
+			}
+			return fmt.Sprintf("%s · %s · %d", m.ActiveFilter(), m.ActiveSort(), m.Len())
+		}
 		return fmt.Sprint(m.Len())
 	}
 	return ""
+}
+
+func (m *Model) controlLines(width int) []string {
+	options := m.ControlOptions()
+	lines := make([]string, 0, len(options)+2)
+	name := "FILTER"
+	if m.control == controlSort {
+		name = "SORT"
+	}
+	lines = append(lines, m.styles.Muted.Render("Choose "+strings.ToLower(name)+" · enter apply · esc back"))
+	active := m.activeControlIndex()
+	for i, option := range options {
+		mark := "[ ] "
+		if i == active {
+			mark = "[x] "
+		}
+		spans := []render.Span{{Text: mark, Style: m.styles.Muted}, {Text: option}}
+		lines = append(lines, m.row(width, i == m.controlIndex, spans...))
+	}
+	return lines
 }
 
 // listRows is the number of list lines the card shows above the detail half of
@@ -227,6 +265,12 @@ func (m *Model) listLines(width int) []string {
 // emptyLines teaches the surface when a list holds nothing yet.
 func (m *Model) emptyLines() []string {
 	if m.kind != KindAttachments {
+		if m.kind == KindQuestions && len(m.allQuestions) > 0 {
+			return []string{m.styles.Muted.Render("No questions match " + m.ActiveFilter() + ". Press f to change filter.")}
+		}
+		if m.kind == KindDecisions && len(m.allDecisions) > 0 {
+			return []string{m.styles.Muted.Render("No decisions match " + m.ActiveFilter() + ". Press f to change filter.")}
+		}
 		return []string{m.styles.Muted.Render("No records yet.")}
 	}
 	if !m.attachmentTask.Valid() {
