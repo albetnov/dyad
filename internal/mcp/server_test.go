@@ -318,13 +318,13 @@ func TestV2ListTasksMultipleStatusesAndCursor(t *testing.T) {
 	first := callTool[listTasksV2Output](t, session, "list_tasks", map[string]any{
 		"statuses": []string{"unassigned", "in_progress"}, "limit": 1,
 	})
-	if len(first.Tasks) != 1 || first.Tasks[0].ID != unassigned.Number.String() || first.NextCursor == "" {
+	if len(first.Tasks) != 1 || first.Tasks[0].ID != inProgress.Number.String() || first.NextCursor == "" {
 		t.Fatalf("first multi-status page = %+v", first)
 	}
 	second := callTool[listTasksV2Output](t, session, "list_tasks", map[string]any{
 		"statuses": []string{"in_progress", "unassigned"}, "limit": 1, "cursor": first.NextCursor,
 	})
-	if len(second.Tasks) != 1 || second.Tasks[0].ID != inProgress.Number.String() || second.Tasks[0].Status != string(task.StatusInProgress) {
+	if len(second.Tasks) != 1 || second.Tasks[0].ID != unassigned.Number.String() || second.Tasks[0].Status != string(task.StatusUnassigned) {
 		t.Fatalf("second multi-status page = %+v", second)
 	}
 	conflict, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{Name: "list_tasks", Arguments: map[string]any{
@@ -341,28 +341,102 @@ func TestV2ListTasksMultipleStatusesAndCursor(t *testing.T) {
 func TestV2ListTasksPrioritizesNonDoneTasks(t *testing.T) {
 	server, service := newTestServerVersion(t, "2")
 	session := connectTestClient(t, server)
-	active, err := service.Add(context.Background(), task.AddInput{ProjectID: 1, Title: "active first"})
+	activeOlder, err := service.Add(context.Background(), task.AddInput{ProjectID: 1, Title: "older active"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	completed, err := service.Add(context.Background(), task.AddInput{ProjectID: 1, Title: "done later"})
+	activeNewer, err := service.Add(context.Background(), task.AddInput{ProjectID: 1, Title: "newer active"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.Claim(context.Background(), task.ClaimInput{TaskID: completed.ID}); err != nil {
+	completedOlder, err := service.Add(context.Background(), task.AddInput{ProjectID: 1, Title: "older done"})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.UpdateStatus(context.Background(), task.UpdateStatusInput{TaskID: completed.ID, Status: task.StatusDone}); err != nil {
+	completedNewer, err := service.Add(context.Background(), task.AddInput{ProjectID: 1, Title: "newer done"})
+	if err != nil {
 		t.Fatal(err)
+	}
+	for _, completed := range []task.Task{completedOlder, completedNewer} {
+		if _, err := service.Claim(context.Background(), task.ClaimInput{TaskID: completed.ID}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.UpdateStatus(context.Background(), task.UpdateStatusInput{TaskID: completed.ID, Status: task.StatusDone}); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	page := callTool[listTasksV2Output](t, session, "list_tasks", map[string]any{"limit": 1})
-	if len(page.Tasks) != 1 || page.Tasks[0].ID != active.Number.String() || page.Tasks[0].Status == string(task.StatusDone) || page.NextCursor == "" {
-		t.Fatalf("first task page = %+v, want active task before done task", page)
+	if len(page.Tasks) != 1 || page.Tasks[0].ID != activeNewer.Number.String() || page.NextCursor == "" {
+		t.Fatalf("first task page = %+v, want newest active task", page)
 	}
 	second := callTool[listTasksV2Output](t, session, "list_tasks", map[string]any{"limit": 1, "cursor": page.NextCursor})
-	if len(second.Tasks) != 1 || second.Tasks[0].ID != completed.Number.String() || second.Tasks[0].Status != string(task.StatusDone) {
-		t.Fatalf("second task page = %+v, want done task", second)
+	if len(second.Tasks) != 1 || second.Tasks[0].ID != activeOlder.Number.String() || second.Tasks[0].Status == string(task.StatusDone) {
+		t.Fatalf("second task page = %+v, want older active task before done tasks", second)
+	}
+	third := callTool[listTasksV2Output](t, session, "list_tasks", map[string]any{"limit": 1, "cursor": second.NextCursor})
+	if len(third.Tasks) != 1 || third.Tasks[0].ID != completedNewer.Number.String() || third.Tasks[0].Status != string(task.StatusDone) {
+		t.Fatalf("third task page = %+v, want newest done task", third)
+	}
+	fourth := callTool[listTasksV2Output](t, session, "list_tasks", map[string]any{"limit": 1, "cursor": third.NextCursor})
+	if len(fourth.Tasks) != 1 || fourth.Tasks[0].ID != completedOlder.Number.String() || fourth.Tasks[0].Status != string(task.StatusDone) {
+		t.Fatalf("fourth task page = %+v, want older done task", fourth)
+	}
+	if fourth.NextCursor != "" {
+		t.Fatalf("last task page has unexpected cursor %q", fourth.NextCursor)
+	}
+}
+
+func TestV2ListQuestionsPrioritizesPriorityThenRecency(t *testing.T) {
+	server, _ := newTestServerVersion(t, "2")
+	session := connectTestClient(t, server)
+	createQuestion := func(prompt, priority string) questionView {
+		t.Helper()
+		return callTool[questionView](t, session, "raise_open_question", map[string]any{"question": prompt, "priority": priority})
+	}
+	resolved := createQuestion("resolved critical", "critical")
+	callTool[resolveOpenQuestionOutput](t, session, "resolve_open_question", map[string]any{"question_id": resolved.ID, "decision": "Resolved for ordering test"})
+	createQuestion("older low", "low")
+	createQuestion("older critical", "critical")
+	createQuestion("newer critical", "critical")
+	createQuestion("high", "high")
+
+	listed := callTool[listDomainV2Output](t, session, "list_questions", map[string]any{})
+	wantTitles := []string{"newer critical", "older critical", "high", "older low", "resolved critical"}
+	wantPriorities := []string{"critical", "critical", "high", "low", "critical"}
+	wantStatuses := []string{"open", "open", "open", "open", "resolved"}
+	if len(listed.Records) != len(wantTitles) {
+		t.Fatalf("question summaries = %+v, want %d records", listed.Records, len(wantTitles))
+	}
+	for index, record := range listed.Records {
+		if record.Title != wantTitles[index] || record.Priority != wantPriorities[index] || record.Status != wantStatuses[index] {
+			t.Fatalf("question summary %d = %+v, want title %q priority %q status %q", index, record, wantTitles[index], wantPriorities[index], wantStatuses[index])
+		}
+	}
+}
+
+func TestV2ListDecisionsPrioritizesStatusThenRecency(t *testing.T) {
+	server, _ := newTestServerVersion(t, "2")
+	session := connectTestClient(t, server)
+	createDecision := func(title, status, requestID string) {
+		t.Helper()
+		callTool[decisionView](t, session, "record_decision", map[string]any{"title": title, "decision": title, "status": status, "request_id": requestID})
+	}
+	createDecision("older accepted", "accepted", "accepted-old")
+	createDecision("newer accepted", "accepted", "accepted-new")
+	createDecision("older proposed", "proposed", "proposed-old")
+	createDecision("newer proposed", "proposed", "proposed-new")
+
+	listed := callTool[listDomainV2Output](t, session, "list_decisions", map[string]any{})
+	wantTitles := []string{"newer accepted", "older accepted", "newer proposed", "older proposed"}
+	wantStatuses := []string{"accepted", "accepted", "proposed", "proposed"}
+	if len(listed.Records) != len(wantTitles) {
+		t.Fatalf("decision summaries = %+v, want %d records", listed.Records, len(wantTitles))
+	}
+	for index, record := range listed.Records {
+		if record.Title != wantTitles[index] || record.Status != wantStatuses[index] {
+			t.Fatalf("decision summary %d = %+v, want title %q status %q", index, record, wantTitles[index], wantStatuses[index])
+		}
 	}
 }
 

@@ -2448,7 +2448,7 @@
           "type": "string"
         },
         "status": {
-          "description": "proposed, accepted, rejected, or superseded; use accepted for current guidance, superseded for decision history; omit to see all, accepted first",
+          "description": "proposed, accepted, rejected, or superseded; use accepted for current guidance, proposed for review; omit to see all, accepted first, newest within each status",
           "enum": [
             "proposed",
             "accepted",
@@ -2472,6 +2472,10 @@
             "additionalProperties": false,
             "properties": {
               "id": {
+                "type": "string"
+              },
+              "priority": {
+                "description": "question urgency when this summary is a question",
                 "type": "string"
               },
               "project_id": {
@@ -2546,7 +2550,7 @@
           "type": "string"
         },
         "status": {
-          "description": "open or resolved; omit to see all, with open questions first",
+          "description": "open or resolved; omit to see all, open then resolved; open questions sort critical to low, newest within priority, resolved newest first",
           "enum": [
             "open",
             "resolved"
@@ -2568,6 +2572,10 @@
             "additionalProperties": false,
             "properties": {
               "id": {
+                "type": "string"
+              },
+              "priority": {
+                "description": "question urgency when this summary is a question",
                 "type": "string"
               },
               "project_id": {
@@ -2660,6 +2668,10 @@
             "additionalProperties": false,
             "properties": {
               "id": {
+                "type": "string"
+              },
+              "priority": {
+                "description": "question urgency when this summary is a question",
                 "type": "string"
               },
               "project_id": {
@@ -2757,7 +2769,7 @@
           "type": "string"
         },
         "status": {
-          "description": "one task status: unassigned, in_progress, awaiting_review, blocked, done, or cancelled; omit to see all statuses, with non-done tasks first",
+          "description": "one task status: unassigned, in_progress, awaiting_review, blocked, done, or cancelled; omit to see all statuses, non-done then newest first",
           "enum": [
             "unassigned",
             "in_progress",

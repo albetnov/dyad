@@ -62,7 +62,7 @@ type listTasksOutput struct {
 
 type listTasksV2Input struct {
 	ProjectID string   `json:"project_id,omitempty" jsonschema:"project identifier; defaults to current project"`
-	Status    string   `json:"status,omitempty" jsonschema:"one task status: unassigned, in_progress, awaiting_review, blocked, done, or cancelled; omit to see all statuses, with non-done tasks first"`
+	Status    string   `json:"status,omitempty" jsonschema:"one task status: unassigned, in_progress, awaiting_review, blocked, done, or cancelled; omit to see all statuses, non-done then newest first"`
 	Statuses  []string `json:"statuses,omitempty" jsonschema:"filter by any task statuses; use unassigned, in_progress, awaiting_review, or blocked for active work; cannot be combined with status"`
 	ReleaseID string   `json:"release_id,omitempty" jsonschema:"release identifier or unreleased"`
 	Owner     string   `json:"owner,omitempty" jsonschema:"claim filter: unclaimed, claimed, mine, stale"`
@@ -92,14 +92,14 @@ type listDomainV2Input struct {
 
 type listDecisionV2Input struct {
 	ProjectID string `json:"project_id,omitempty" jsonschema:"project identifier; defaults to current project"`
-	Status    string `json:"status,omitempty" jsonschema:"proposed, accepted, rejected, or superseded; use accepted for current guidance, superseded for decision history; omit to see all, accepted first"`
+	Status    string `json:"status,omitempty" jsonschema:"proposed, accepted, rejected, or superseded; use accepted for current guidance, proposed for review; omit to see all, accepted first, newest within each status"`
 	Limit     int    `json:"limit,omitempty" jsonschema:"page size from 1 to 100; zero or omitted defaults to 10"`
 	Cursor    string `json:"cursor,omitempty" jsonschema:"opaque continuation cursor"`
 	Detail    string `json:"detail,omitempty" jsonschema:"summary or full; defaults to summary"`
 }
 type listQuestionV2Input struct {
 	ProjectID string `json:"project_id,omitempty" jsonschema:"project identifier; defaults to current project"`
-	Status    string `json:"status,omitempty" jsonschema:"open or resolved; omit to see all, with open questions first"`
+	Status    string `json:"status,omitempty" jsonschema:"open or resolved; omit to see all, open then resolved; open questions sort critical to low, newest within priority, resolved newest first"`
 	ReleaseID string `json:"release_id,omitempty" jsonschema:"optional release identifier filter"`
 	Limit     int    `json:"limit,omitempty" jsonschema:"page size from 1 to 100; zero or omitted defaults to 10"`
 	Cursor    string `json:"cursor,omitempty" jsonschema:"opaque continuation cursor"`
@@ -126,6 +126,7 @@ type domainRecordSummary struct {
 	ProjectID    string `json:"project_id"`
 	Title        string `json:"title,omitempty"`
 	Status       string `json:"status,omitempty"`
+	Priority     string `json:"priority,omitempty" jsonschema:"question urgency when this summary is a question"`
 	TaskID       string `json:"task_id,omitempty"`
 	ReleaseID    string `json:"release_id,omitempty"`
 	SupersedesID string `json:"supersedes_id,omitempty"`
@@ -1142,7 +1143,12 @@ func (s *Server) listTasksV2(ctx context.Context, req *mcpgo.CallToolRequest, in
 		return nil, listTasksV2Output{}, err
 	}
 	sort.SliceStable(listed.Tasks, func(i, j int) bool {
-		return listed.Tasks[i].Status != string(task.StatusDone) && listed.Tasks[j].Status == string(task.StatusDone)
+		a, b := listed.Tasks[i], listed.Tasks[j]
+		aDone, bDone := a.Status == string(task.StatusDone), b.Status == string(task.StatusDone)
+		if aDone != bDone {
+			return !aDone
+		}
+		return newerRecord(a.CreatedAt, a.ID, b.CreatedAt, b.ID)
 	})
 	if offset > len(listed.Tasks) {
 		return nil, listTasksV2Output{}, toolError(fmt.Errorf("%w", errInvalidCursor))
@@ -1584,6 +1590,37 @@ func decisionListRank(status string) int {
 	}
 }
 
+func questionPriorityRank(priority string) int {
+	switch priority {
+	case string(question.PriorityCritical):
+		return 0
+	case string(question.PriorityHigh):
+		return 1
+	case string(question.PriorityMedium):
+		return 2
+	case string(question.PriorityLow):
+		return 3
+	default:
+		return 4
+	}
+}
+
+func newerRecord(createdAt, id, otherCreatedAt, otherID string) bool {
+	if createdAt != otherCreatedAt {
+		return createdAt > otherCreatedAt
+	}
+	return recordNumber(id) > recordNumber(otherID)
+}
+
+func recordNumber(id string) int64 {
+	separator := strings.LastIndexByte(id, '-')
+	if separator < 0 {
+		return 0
+	}
+	number, _ := strconv.ParseInt(id[separator+1:], 10, 64)
+	return number
+}
+
 func (s *Server) listDecisionsV2(ctx context.Context, _ *mcpgo.CallToolRequest, in listDecisionV2Input) (*mcpgo.CallToolResult, listDomainV2Output, error) {
 	input := listDomainV2Input{ProjectID: in.ProjectID, Status: in.Status, Limit: in.Limit, Cursor: in.Cursor, Detail: in.Detail}
 	projectID, err := s.readProjectID(ctx, input.ProjectID)
@@ -1595,7 +1632,11 @@ func (s *Server) listDecisionsV2(ctx context.Context, _ *mcpgo.CallToolRequest, 
 		return nil, listDomainV2Output{}, err
 	}
 	sort.SliceStable(listed.Decisions, func(i, j int) bool {
-		return decisionListRank(listed.Decisions[i].Status) < decisionListRank(listed.Decisions[j].Status)
+		a, b := listed.Decisions[i], listed.Decisions[j]
+		if rankA, rankB := decisionListRank(a.Status), decisionListRank(b.Status); rankA != rankB {
+			return rankA < rankB
+		}
+		return newerRecord(a.CreatedAt, a.ID, b.CreatedAt, b.ID)
 	})
 	views, next, err := paginateDomain(listed.Decisions, input, []any{int64(projectID), input.Status})
 	if err != nil {
@@ -1777,7 +1818,17 @@ func (s *Server) listQuestionsV2(ctx context.Context, _ *mcpgo.CallToolRequest, 
 		return nil, listDomainV2Output{}, err
 	}
 	sort.SliceStable(listed.Questions, func(i, j int) bool {
-		return listed.Questions[i].Status == string(question.StatusOpen) && listed.Questions[j].Status != string(question.StatusOpen)
+		a, b := listed.Questions[i], listed.Questions[j]
+		aOpen, bOpen := a.Status == string(question.StatusOpen), b.Status == string(question.StatusOpen)
+		if aOpen != bOpen {
+			return aOpen
+		}
+		if aOpen {
+			if rankA, rankB := questionPriorityRank(a.Priority), questionPriorityRank(b.Priority); rankA != rankB {
+				return rankA < rankB
+			}
+		}
+		return newerRecord(a.CreatedAt, a.ID, b.CreatedAt, b.ID)
 	})
 	views, next, err := paginateDomain(listed.Questions, input, []any{int64(projectID), input.Status, input.ReleaseID})
 	if err != nil {
@@ -1785,7 +1836,7 @@ func (s *Server) listQuestionsV2(ctx context.Context, _ *mcpgo.CallToolRequest, 
 	}
 	out := listDomainV2Output{Records: make([]domainRecordSummary, 0, len(views))}
 	for _, v := range views {
-		out.Records = append(out.Records, domainRecordSummary{ID: v.ID, ProjectID: v.ProjectID, Title: v.Question, Status: v.Status, TaskID: v.TaskID, ReleaseID: v.ReleaseID})
+		out.Records = append(out.Records, domainRecordSummary{ID: v.ID, ProjectID: v.ProjectID, Title: v.Question, Status: v.Status, Priority: v.Priority, TaskID: v.TaskID, ReleaseID: v.ReleaseID})
 	}
 	if input.Detail == "full" {
 		out.Full = views
