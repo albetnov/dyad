@@ -612,7 +612,8 @@ func (m *Model) detailLines(width int) []string {
 }
 
 func (m *Model) decisionDetail(d decision.Decision, width int) []string {
-	lines := []string{m.styles.Ink.Render(d.Number.String() + "  " + d.Title), ""}
+	lines := appendWrappedTitle(nil, d.Number.String()+"  "+d.Title, width, m.styles.Ink)
+	lines = append(lines, "")
 	lines = append(lines, m.detailText("STATUS", d.Status.String(), width)...)
 	lines = append(lines, m.detailText("CONTEXT", d.Context, width)...)
 	lines = append(lines, m.detailText("DECISION", d.Decision, width)...)
@@ -623,7 +624,8 @@ func (m *Model) decisionDetail(d decision.Decision, width int) []string {
 }
 
 func (m *Model) questionDetail(q question.Question, width int) []string {
-	lines := []string{m.styles.Ink.Render(q.Number.String() + "  " + q.Question), ""}
+	lines := appendWrappedTitle(nil, q.Number.String()+"  "+q.Question, width, m.styles.Ink)
+	lines = append(lines, "")
 	lines = append(lines, m.detailText("PRIORITY", q.Priority.String(), width)...)
 	lines = append(lines, m.detailText("STATUS", q.Status.String(), width)...)
 	if q.TaskID != nil {
@@ -631,6 +633,15 @@ func (m *Model) questionDetail(q question.Question, width int) []string {
 	}
 	lines = append(lines, m.detailText("CONTEXT", q.Context, width)...)
 	lines = append(lines, m.detailText("SCOPES", strings.Join(q.PathScopes, "  "), width)...)
+	return lines
+}
+
+// appendWrappedTitle keeps the complete selected record title visible in the
+// detail pane, including when the drawer is narrow.
+func appendWrappedTitle(lines []string, title string, width int, style lipgloss.Style) []string {
+	for _, line := range render.Wrap(title, max(1, width)) {
+		lines = append(lines, style.Render(line))
+	}
 	return lines
 }
 
