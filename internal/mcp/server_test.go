@@ -1,9 +1,7 @@
 package mcp
 
 import (
-	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -35,10 +33,6 @@ func testClock() core.Clock {
 }
 
 func newTestServer(t *testing.T) (*Server, *task.Service) {
-	return newTestServerVersion(t, "1")
-}
-
-func newTestServerVersion(t *testing.T, apiVersion string) (*Server, *task.Service) {
 	t.Helper()
 
 	db, err := sqlite.Open(context.Background(), sqlite.Options{
@@ -75,10 +69,8 @@ func newTestServerVersion(t *testing.T, apiVersion string) (*Server, *task.Servi
 	)
 	searchService := search.NewService(sqlite.NewSearchRepository(db.Gorm))
 	projectService := project.NewService(projectRepo)
-	server := NewVersioned(context.Background(), apiVersion, core.ProjectID(1), projectService, service, decisionService, questionService, releaseService, attachmentService, searchService, nil)
-	if apiVersion == "2" {
-		server.SetWorkflowService(workflow.New(sqlite.NewWorkflowRunner(db.Gorm, testClock())))
-	}
+	server := New(context.Background(), core.ProjectID(1), projectService, service, decisionService, questionService, releaseService, attachmentService, searchService, nil)
+	server.SetWorkflowService(workflow.New(sqlite.NewWorkflowRunner(db.Gorm, testClock())))
 	return server, service
 }
 
@@ -157,14 +149,14 @@ func TestServerListsTools(t *testing.T) {
 		names[tool.Name] = true
 	}
 	for _, name := range []string{
-		"create_task", "create_tasks",
+		"create_task", "complete_task",
 		"list_tasks",
 		"get_task_execution_bundle",
-		"claim_task",
-		"update_task", "update_tasks",
+		"start_task",
+		"update_task",
 		"update_task_status",
-		"delete_task", "delete_tasks",
-		"raise_decision_request", "list_decisions", "get_decision",
+		"delete_task",
+		"record_decision", "list_decisions", "get_decision",
 		"update_decision_status", "supersede_decision",
 		"raise_open_question", "list_questions", "get_question", "resolve_open_question",
 		"search", "attach_file", "list_attachments", "get_attachment",
@@ -178,7 +170,7 @@ func TestServerListsTools(t *testing.T) {
 }
 
 func TestV2CatalogAndCompletionContract(t *testing.T) {
-	server, service := newTestServerVersion(t, "2")
+	server, service := newTestServer(t)
 	session := connectTestClient(t, server)
 	listing, err := session.ListTools(context.Background(), nil)
 	if err != nil {
@@ -202,7 +194,7 @@ func TestV2CatalogAndCompletionContract(t *testing.T) {
 	}
 	for _, name := range []string{"claim_task", "raise_decision_request"} {
 		if names[name] {
-			t.Fatalf("v1 tool %q leaked into v2 catalog", name)
+			t.Fatalf("legacy tool %q is registered", name)
 		}
 	}
 	if tools["get_task"].Annotations == nil || !tools["get_task"].Annotations.ReadOnlyHint {
@@ -278,7 +270,7 @@ func TestV2CatalogAndCompletionContract(t *testing.T) {
 }
 
 func TestV2CompoundCreateAndAcceptedDecision(t *testing.T) {
-	server, _ := newTestServerVersion(t, "2")
+	server, _ := newTestServer(t)
 	session := connectTestClient(t, server)
 	created := callTool[createTaskV2Output](t, session, "create_task", map[string]any{"title": "start in one call", "start": true, "request_id": "create-1"})
 	if created.Task.ID == "" || created.ExecutionContext == nil || created.Task.Status != string(task.StatusInProgress) {
@@ -302,7 +294,7 @@ func TestV2CompoundCreateAndAcceptedDecision(t *testing.T) {
 }
 
 func TestV2ListTasksMultipleStatusesAndCursor(t *testing.T) {
-	server, service := newTestServerVersion(t, "2")
+	server, service := newTestServer(t)
 	session := connectTestClient(t, server)
 	unassigned, err := service.Add(context.Background(), task.AddInput{ProjectID: 1, Title: "unassigned"})
 	if err != nil {
@@ -339,7 +331,7 @@ func TestV2ListTasksMultipleStatusesAndCursor(t *testing.T) {
 }
 
 func TestV2ListTasksPrioritizesNonDoneTasks(t *testing.T) {
-	server, service := newTestServerVersion(t, "2")
+	server, service := newTestServer(t)
 	session := connectTestClient(t, server)
 	activeOlder, err := service.Add(context.Background(), task.AddInput{ProjectID: 1, Title: "older active"})
 	if err != nil {
@@ -388,7 +380,7 @@ func TestV2ListTasksPrioritizesNonDoneTasks(t *testing.T) {
 }
 
 func TestV2ListQuestionsPrioritizesPriorityThenRecency(t *testing.T) {
-	server, _ := newTestServerVersion(t, "2")
+	server, _ := newTestServer(t)
 	session := connectTestClient(t, server)
 	createQuestion := func(prompt, priority string) questionView {
 		t.Helper()
@@ -416,7 +408,7 @@ func TestV2ListQuestionsPrioritizesPriorityThenRecency(t *testing.T) {
 }
 
 func TestV2ListDecisionsPrioritizesStatusThenRecency(t *testing.T) {
-	server, _ := newTestServerVersion(t, "2")
+	server, _ := newTestServer(t)
 	session := connectTestClient(t, server)
 	createDecision := func(title, status, requestID string) {
 		t.Helper()
@@ -441,7 +433,7 @@ func TestV2ListDecisionsPrioritizesStatusThenRecency(t *testing.T) {
 }
 
 func TestV2ListTasksDefaultsToTenResults(t *testing.T) {
-	server, service := newTestServerVersion(t, "2")
+	server, service := newTestServer(t)
 	session := connectTestClient(t, server)
 	for i := 0; i < defaultListPageLimit+1; i++ {
 		if _, err := service.Add(context.Background(), task.AddInput{ProjectID: 1, Title: fmt.Sprintf("task %d", i)}); err != nil {
@@ -455,7 +447,7 @@ func TestV2ListTasksDefaultsToTenResults(t *testing.T) {
 }
 
 func TestV2CompleteTaskSuccessAndReplay(t *testing.T) {
-	server, service := newTestServerVersion(t, "2")
+	server, service := newTestServer(t)
 	session := connectTestClient(t, server)
 	ready, err := service.Add(context.Background(), task.AddInput{ProjectID: 1, Title: "ready"})
 	if err != nil {
@@ -475,39 +467,13 @@ func TestV2CompleteTaskSuccessAndReplay(t *testing.T) {
 	}
 }
 
-func TestV1ListDecisionSchemaRemainsUntouched(t *testing.T) {
-	server, _ := newTestServerVersion(t, "1")
-	session := connectTestClient(t, server)
-	listing, err := session.ListTools(context.Background(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	foundDecisions, foundUpdate := false, false
-	for _, tool := range listing.Tools {
-		if tool.Name == "list_decisions" {
-			foundDecisions = true
-			if got := inputEnum(tool, "status"); len(got) != 0 {
-				t.Fatalf("v1 status schema changed: %v", got)
-			}
-		}
-		if tool.Name == "update_task" {
-			foundUpdate = inputHasProperty(tool, "clear_parent")
-		}
-	}
-	if !foundDecisions || !foundUpdate {
-		t.Fatalf("v1 schemas missing legacy fields: decisions=%t update=%t", foundDecisions, foundUpdate)
-	}
-}
-
 func TestCatalogsMatchCompatibilityFixtures(t *testing.T) {
-	for _, version := range []string{"1", "2"} {
-		t.Run("v"+version, func(t *testing.T) { assertCatalogFixture(t, version) })
-	}
+	assertCatalogFixture(t)
 }
 
-func assertCatalogFixture(t *testing.T, version string) {
+func assertCatalogFixture(t *testing.T) {
 	t.Helper()
-	server, _ := newTestServerVersion(t, version)
+	server, _ := newTestServer(t)
 	session := connectTestClient(t, server)
 	listing, err := session.ListTools(context.Background(), nil)
 	if err != nil {
@@ -538,7 +504,7 @@ func assertCatalogFixture(t *testing.T, version string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fixturePath := filepath.Join("testdata", "v"+version+"_tool_catalog.json")
+	fixturePath := filepath.Join("testdata", "tool_catalog.json")
 	if os.Getenv("UPDATE_MCP_CATALOG_FIXTURES") == "1" {
 		if err := os.MkdirAll(filepath.Dir(fixturePath), 0o755); err != nil {
 			t.Fatal(err)
@@ -549,15 +515,15 @@ func assertCatalogFixture(t *testing.T, version string) {
 	}
 	expected, err := os.ReadFile(fixturePath)
 	if err != nil {
-		t.Fatalf("read v%s catalog fixture: %v", version, err)
+		t.Fatalf("read current catalog fixture: %v", err)
 	}
 	if string(actual)+"\n" != string(expected) {
-		t.Fatalf("v%s catalog changed; update the compatibility fixture only for an intentional contract change", version)
+		t.Fatalf("catalog changed; update the fixture only for an intentional contract change")
 	}
 }
 
 func TestV2MetadataUpdateUsesEmptyValuesForClearing(t *testing.T) {
-	server, _ := newTestServerVersion(t, "2")
+	server, _ := newTestServer(t)
 	session := connectTestClient(t, server)
 	created := callTool[createTaskV2Output](t, session, "create_task", map[string]any{"title": "clearable", "path_scopes": []string{"internal/**"}, "acceptance_criteria": []any{map[string]any{"text": "criterion"}}})
 	updated := callTool[taskView](t, session, "update_task", map[string]any{"task_id": created.Task.ID, "path_scopes": []string{}, "acceptance_criteria": []any{}})
@@ -642,7 +608,7 @@ func inputHasProperty(tool *mcpgo.Tool, field string) bool {
 }
 
 func TestV2TaskPaginationAndProjectQualifiedBatchRead(t *testing.T) {
-	server, service := newTestServerVersion(t, "2")
+	server, service := newTestServer(t)
 	session := connectTestClient(t, server)
 	for _, title := range []string{"first", "second"} {
 		if _, err := service.Add(context.Background(), task.AddInput{ProjectID: 1, Title: title}); err != nil {
@@ -686,7 +652,7 @@ func TestV2TaskPaginationAndProjectQualifiedBatchRead(t *testing.T) {
 }
 
 func TestV2DomainListsPaginateAndHydrate(t *testing.T) {
-	server, _ := newTestServerVersion(t, "2")
+	server, _ := newTestServer(t)
 	session := connectTestClient(t, server)
 	for i, name := range []string{"one", "two"} {
 		callTool[releaseView](t, session, "declare_release", map[string]any{"name": name, "version_tag": fmt.Sprintf("v%d.0.0", i+1)})
@@ -709,75 +675,39 @@ func TestV2DomainListsPaginateAndHydrate(t *testing.T) {
 }
 
 func TestV2CompactTaskAndBundlePayloads(t *testing.T) {
-	v1, tasks1 := newTestServerVersion(t, "1")
-	v2, tasks2 := newTestServerVersion(t, "2")
+	server, tasks := newTestServer(t)
 	longText := strings.Repeat("Detailed implementation context and verification note. ", 40)
 	criteria := []task.AcceptanceCriterion{{Text: longText + " criterion A"}, {Text: longText + " criterion B"}}
-	item1, err := tasks1.Add(context.Background(), task.AddInput{ProjectID: 1, Title: "payload comparison", Description: longText, AcceptanceCriteria: criteria})
+	item, err := tasks.Add(context.Background(), task.AddInput{ProjectID: 1, Title: "payload comparison", Description: longText, AcceptanceCriteria: criteria})
 	if err != nil {
 		t.Fatal(err)
 	}
-	item2, err := tasks2.Add(context.Background(), task.AddInput{ProjectID: 1, Title: "payload comparison", Description: longText, AcceptanceCriteria: criteria})
+	session := connectTestClient(t, server)
+	list, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{Name: "list_tasks", Arguments: map[string]any{}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	session1, session2 := connectTestClient(t, v1), connectTestClient(t, v2)
-	for version, session := range map[string]*mcpgo.ClientSession{"v1": session1, "v2": session2} {
-		catalog, err := session.ListTools(context.Background(), nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		encoded, err := json.Marshal(catalog.Tools)
-		if err != nil {
-			t.Fatal(err)
-		}
-		descriptions := 0
-		for _, tool := range catalog.Tools {
-			descriptions += len(tool.Description)
-		}
-		t.Logf("%s catalog: %d tools, %d description bytes, %d JSON bytes", version, len(catalog.Tools), descriptions, len(encoded))
-	}
-	v1List, err := session1.CallTool(context.Background(), &mcpgo.CallToolParams{Name: "list_tasks", Arguments: map[string]any{}})
+	bundle, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{Name: "get_task_execution_bundle", Arguments: map[string]any{"task_id": item.Number.String()}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	v2List, err := session2.CallTool(context.Background(), &mcpgo.CallToolParams{Name: "list_tasks", Arguments: map[string]any{}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	v1Bundle, err := session1.CallTool(context.Background(), &mcpgo.CallToolParams{Name: "get_task_execution_bundle", Arguments: map[string]any{"task_id": item1.Number.String()}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	v2Bundle, err := session2.CallTool(context.Background(), &mcpgo.CallToolParams{Name: "get_task_execution_bundle", Arguments: map[string]any{"task_id": item2.Number.String()}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	markdown, err := session2.CallTool(context.Background(), &mcpgo.CallToolParams{Name: "get_task_execution_bundle", Arguments: map[string]any{"task_id": item2.Number.String(), "format": "markdown"}})
+	markdown, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{Name: "get_task_execution_bundle", Arguments: map[string]any{"task_id": item.Number.String(), "format": "markdown"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(toolText(t, markdown), "payload comparison") || markdown.StructuredContent != nil {
 		t.Fatalf("explicit Markdown response = %+v", markdown)
 	}
-	for label, pair := range map[string][2]any{"list": {v1List.StructuredContent, v2List.StructuredContent}, "bundle": {v1Bundle.StructuredContent, v2Bundle.StructuredContent}} {
-		before, _ := json.Marshal(pair[0])
-		after, _ := json.Marshal(pair[1])
-		t.Logf("%s structured payload: v1=%d bytes v2=%d bytes", label, len(before), len(after))
-		if len(after)*100 > len(before)*60 {
-			t.Errorf("v2 %s payload is %d bytes vs v1 %d bytes; want at least 40%% smaller", label, len(after), len(before))
-		}
-	}
-	if text := toolText(t, v2List); !json.Valid([]byte(text)) {
+	if text := toolText(t, list); !json.Valid([]byte(text)) {
 		t.Fatalf("structured output text fallback is not JSON: %q", text)
 	}
-	if v1Bundle.StructuredContent == nil || v2Bundle.StructuredContent == nil {
+	if bundle.StructuredContent == nil {
 		t.Fatal("missing structured bundle content")
 	}
 }
 
 func TestV2AttachmentRangesOmitSectionsByDefault(t *testing.T) {
-	server, _ := newTestServerVersion(t, "2")
+	server, _ := newTestServer(t)
 	session := connectTestClient(t, server)
 	path := filepath.Join(t.TempDir(), "spec.md")
 	if err := os.WriteFile(path, []byte("# Overview\nintro\n## Details\nbody\n"), 0o600); err != nil {
@@ -793,648 +723,6 @@ func TestV2AttachmentRangesOmitSectionsByDefault(t *testing.T) {
 	withTOC := callTool[getAttachmentOutput](t, session, "get_attachment", args)
 	if len(withTOC.Sections) == 0 {
 		t.Fatalf("explicit table of contents missing: %+v", withTOC)
-	}
-}
-
-func TestTaskToolsLifecycle(t *testing.T) {
-	server, service := newTestServer(t)
-	created, err := service.Add(context.Background(), task.AddInput{
-		ProjectID:   1,
-		Title:       "Implement MCP",
-		Description: "stdio tools",
-	})
-	if err != nil {
-		t.Fatalf("Add() error = %v", err)
-	}
-	if _, err := service.Add(context.Background(), task.AddInput{
-		ProjectID: 2,
-		Title:     "Other project",
-	}); err != nil {
-		t.Fatalf("Add(other project) error = %v", err)
-	}
-
-	session := connectTestClient(t, server)
-
-	listed := callTool[listTasksOutput](t, session, "list_tasks", map[string]any{})
-	if len(listed.Tasks) != 1 || listed.Tasks[0].ID != created.ID.String() {
-		t.Fatalf("list_tasks = %+v", listed)
-	}
-
-	claimed := callTool[taskView](t, session, "claim_task", map[string]any{
-		"task_id":  created.ID.String(),
-		"agent_id": "agent-a",
-		"model":    "model-x",
-	})
-	if claimed.Status != string(task.StatusInProgress) {
-		t.Fatalf("claim status = %q", claimed.Status)
-	}
-	if claimed.ClaimedBy != "agent-a" {
-		t.Fatalf("claimed_by = %q, want agent-a", claimed.ClaimedBy)
-	}
-	if claimed.ClaimedByModel != "model-x" {
-		t.Fatalf("claimed_by_model = %q, want model-x", claimed.ClaimedByModel)
-	}
-	if claimed.ClaimedByHarness != "test-harness 1.0" {
-		t.Fatalf("claimed_by_harness = %q, want test-harness 1.0", claimed.ClaimedByHarness)
-	}
-	if claimed.ClaimedBySession == "" {
-		t.Fatal("claimed_by_session is empty")
-	}
-	if claimed.ClaimedAt == "" {
-		t.Fatal("claimed_at is empty")
-	}
-
-	reclaimed := callTool[taskView](t, session, "claim_task", map[string]any{
-		"task_id":  created.ID.String(),
-		"agent_id": "agent-b",
-		"takeover": true,
-	})
-	if reclaimed.ClaimedBy != "agent-b" {
-		t.Fatalf("re-claim claimed_by = %q, want agent-b", reclaimed.ClaimedBy)
-	}
-	if reclaimed.Status != string(task.StatusInProgress) {
-		t.Fatalf("re-claim status = %q, want in_progress", reclaimed.Status)
-	}
-
-	updated := callTool[taskView](t, session, "update_task_status", map[string]any{
-		"task_id": created.ID.String(),
-		"status":  string(task.StatusAwaitingReview),
-		"summary": "final pass",
-	})
-	if updated.Status != string(task.StatusAwaitingReview) {
-		t.Fatalf("update status = %q, want awaiting_review", updated.Status)
-	}
-	if updated.LastSummary != "final pass" {
-		t.Fatalf("last_summary = %q, want final pass", updated.LastSummary)
-	}
-
-	filtered := callTool[listTasksOutput](t, session, "list_tasks", map[string]any{
-		"status": string(task.StatusAwaitingReview),
-	})
-	if len(filtered.Tasks) != 1 || filtered.Tasks[0].ID != created.ID.String() {
-		t.Fatalf("filtered list_tasks = %+v", filtered)
-	}
-}
-
-func TestTaskManagementTools(t *testing.T) {
-	server, _ := newTestServer(t)
-	session := connectTestClient(t, server)
-
-	parent := callTool[taskView](t, session, "create_task", map[string]any{
-		"title":       "Parent",
-		"description": "Parent details",
-	})
-	if parent.ID == "" || parent.Status != string(task.StatusUnassigned) {
-		t.Fatalf("create_task parent = %+v", parent)
-	}
-
-	child := callTool[taskView](t, session, "create_task", map[string]any{
-		"title":     "Child",
-		"parent_id": parent.ID,
-	})
-	if child.ParentID != parent.ID {
-		t.Fatalf("child parent_id = %q, want %q", child.ParentID, parent.ID)
-	}
-
-	edited := callTool[taskView](t, session, "update_task", map[string]any{
-		"task_id":     parent.ID,
-		"title":       "Renamed parent",
-		"description": "Updated details",
-	})
-	if edited.Title != "Renamed parent" || edited.Description != "Updated details" {
-		t.Fatalf("update_task = %+v", edited)
-	}
-	if edited.Status != string(task.StatusUnassigned) {
-		t.Fatalf("update_task status = %q, want unassigned", edited.Status)
-	}
-
-	cleared := callTool[taskView](t, session, "update_task", map[string]any{
-		"task_id":   child.ID,
-		"parent_id": "",
-	})
-	if cleared.ParentID != "" {
-		t.Fatalf("cleared parent_id = %q, want empty", cleared.ParentID)
-	}
-
-	reattached := callTool[taskView](t, session, "update_task", map[string]any{
-		"task_id":   child.ID,
-		"parent_id": parent.ID,
-	})
-	if reattached.ParentID != parent.ID {
-		t.Fatalf("reattached parent_id = %q, want %q", reattached.ParentID, parent.ID)
-	}
-
-	conflict, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
-		Name:      "delete_task",
-		Arguments: map[string]any{"task_id": parent.ID},
-	})
-	if err != nil {
-		t.Fatalf("CallTool(delete_task parent) protocol error = %v", err)
-	}
-	if !conflict.IsError {
-		t.Fatal("delete_task parent IsError = false, want true")
-	}
-	if !strings.Contains(toolText(t, conflict), "conflict") {
-		t.Fatalf("delete_task parent error = %q, want conflict", toolText(t, conflict))
-	}
-
-	deletedChild := callTool[deleteTaskOutput](t, session, "delete_task", map[string]any{
-		"task_id": child.ID,
-	})
-	if deletedChild.ID != child.ID || !deletedChild.Deleted {
-		t.Fatalf("delete_task child = %+v", deletedChild)
-	}
-
-	deletedParent := callTool[deleteTaskOutput](t, session, "delete_task", map[string]any{
-		"task_id": parent.ID,
-	})
-	if deletedParent.ID != parent.ID || !deletedParent.Deleted {
-		t.Fatalf("delete_task parent = %+v", deletedParent)
-	}
-
-	listed := callTool[listTasksOutput](t, session, "list_tasks", map[string]any{})
-	if len(listed.Tasks) != 0 {
-		t.Fatalf("list after delete = %+v, want empty", listed.Tasks)
-	}
-
-	missing, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
-		Name:      "delete_task",
-		Arguments: map[string]any{"task_id": parent.ID},
-	})
-	if err != nil {
-		t.Fatalf("CallTool(delete missing) protocol error = %v", err)
-	}
-	if !missing.IsError {
-		t.Fatal("delete missing task IsError = false, want true")
-	}
-	if !strings.Contains(toolText(t, missing), "not found") {
-		t.Fatalf("delete missing task error = %q, want not found", toolText(t, missing))
-	}
-}
-
-func TestStructuredTaskContextTools(t *testing.T) {
-	server, _ := newTestServer(t)
-	session := connectTestClient(t, server)
-
-	created := callTool[taskView](t, session, "create_task", map[string]any{
-		"title":       "Structured context",
-		"path_scopes": []string{"src/**", "tests/*.go"},
-		"acceptance_criteria": []map[string]any{
-			{"text": "Tests pass"},
-			{"text": "Docs updated", "satisfied": true},
-		},
-	})
-	if len(created.PathScopes) != 2 || created.PathScopes[0] != "src/**" || created.PathScopes[1] != "tests/*.go" {
-		t.Fatalf("create path_scopes = %v", created.PathScopes)
-	}
-	if len(created.AcceptanceCriteria) != 2 ||
-		created.AcceptanceCriteria[0].Text != "Tests pass" ||
-		created.AcceptanceCriteria[0].Satisfied ||
-		!created.AcceptanceCriteria[1].Satisfied {
-		t.Fatalf("create acceptance_criteria = %+v", created.AcceptanceCriteria)
-	}
-
-	updated := callTool[taskView](t, session, "update_task", map[string]any{
-		"task_id":     created.ID,
-		"path_scopes": []string{"docs/**"},
-		"acceptance_criteria": []map[string]any{
-			{"text": "New criterion", "satisfied": true},
-		},
-	})
-	if len(updated.PathScopes) != 1 || updated.PathScopes[0] != "docs/**" {
-		t.Fatalf("update path_scopes = %v", updated.PathScopes)
-	}
-	if len(updated.AcceptanceCriteria) != 1 ||
-		updated.AcceptanceCriteria[0].Text != "New criterion" ||
-		!updated.AcceptanceCriteria[0].Satisfied {
-		t.Fatalf("update acceptance_criteria = %+v", updated.AcceptanceCriteria)
-	}
-
-	cleared := callTool[taskView](t, session, "update_task", map[string]any{
-		"task_id":                   created.ID,
-		"clear_path_scopes":         true,
-		"clear_acceptance_criteria": true,
-	})
-	if len(cleared.PathScopes) != 0 || len(cleared.AcceptanceCriteria) != 0 {
-		t.Fatalf("cleared structured context = %+v", cleared)
-	}
-
-	result, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
-		Name: "update_task",
-		Arguments: map[string]any{
-			"task_id":     created.ID,
-			"path_scopes": []string{"/absolute"},
-		},
-	})
-	if err != nil {
-		t.Fatalf("CallTool() protocol error = %v", err)
-	}
-	if !result.IsError {
-		t.Fatal("update_task invalid path scope IsError = false, want true")
-	}
-	if !strings.Contains(toolText(t, result), "invalid input") {
-		t.Fatalf("tool error = %q, want invalid input", toolText(t, result))
-	}
-}
-
-func TestTaskUpdateStatusPartialTracking(t *testing.T) {
-	server, service := newTestServer(t)
-	created, err := service.Add(context.Background(), task.AddInput{
-		ProjectID: 1,
-		Title:     "Partial delivery",
-	})
-	if err != nil {
-		t.Fatalf("Add() error = %v", err)
-	}
-	if _, err := service.Claim(context.Background(), task.ClaimInput{
-		TaskID: created.ID,
-		Agent:  task.AgentInfo{Label: "agent-a"},
-	}); err != nil {
-		t.Fatalf("Claim() error = %v", err)
-	}
-
-	session := connectTestClient(t, server)
-
-	reason := callTool[decisionView](t, session, "raise_decision_request", map[string]any{
-		"title":    "Defer search",
-		"decision": "Ship without FTS",
-	})
-	callTool[decisionView](t, session, "update_decision_status", map[string]any{
-		"decision_id": reason.ID,
-		"status":      "accepted",
-	})
-
-	updated := callTool[taskView](t, session, "update_task_status", map[string]any{
-		"task_id":                    created.ID.String(),
-		"status":                     "awaiting_review",
-		"summary":                    "shipped 60%",
-		"completion_ratio":           0.6,
-		"partial_reason_decision_id": reason.ID,
-	})
-	if updated.CompletionRatio == nil || *updated.CompletionRatio != 0.6 {
-		t.Fatalf("completion_ratio = %v, want 0.6", updated.CompletionRatio)
-	}
-	if updated.PartialReasonDecisionID != reason.ID {
-		t.Fatalf("partial_reason_decision_id = %q, want %q", updated.PartialReasonDecisionID, reason.ID)
-	}
-
-	result, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
-		Name: "update_task_status",
-		Arguments: map[string]any{
-			"task_id":          created.ID.String(),
-			"status":           "blocked",
-			"completion_ratio": 0.5,
-		},
-	})
-	if err != nil {
-		t.Fatalf("CallTool(missing reason) protocol error = %v", err)
-	}
-	if !result.IsError {
-		t.Fatal("update_task_status without reason IsError = false, want true")
-	}
-	if !strings.Contains(toolText(t, result), "requires a remaining-work summary") {
-		t.Fatalf("tool error = %q, want partial reason message", toolText(t, result))
-	}
-
-	withoutDecision := callTool[taskView](t, session, "update_task_status", map[string]any{
-		"task_id": created.ID.String(), "status": "in_progress", "completion_ratio": 0.5,
-		"summary": "Search integration remains",
-	})
-	if withoutDecision.CompletionRatio == nil || *withoutDecision.CompletionRatio != 0.5 || withoutDecision.PartialReasonDecisionID != "" || withoutDecision.LastSummary != "Search integration remains" {
-		t.Fatalf("partial update without decision = %+v", withoutDecision)
-	}
-
-	done := callTool[taskView](t, session, "update_task_status", map[string]any{
-		"task_id": created.ID.String(),
-		"status":  "done",
-	})
-	if done.CompletionRatio != nil || done.PartialReasonDecisionID != "" {
-		t.Fatalf("terminal tracking = (%v, %q), want cleared", done.CompletionRatio, done.PartialReasonDecisionID)
-	}
-}
-
-func TestTaskExecutionBundleTool(t *testing.T) {
-	server, service := newTestServer(t)
-	parent, err := service.Add(context.Background(), task.AddInput{
-		ProjectID: 1,
-		Title:     "Parent",
-	})
-	if err != nil {
-		t.Fatalf("Add(parent) error = %v", err)
-	}
-	child, err := service.Add(context.Background(), task.AddInput{
-		ProjectID:          1,
-		ParentID:           &parent.ID,
-		Title:              "Child",
-		Description:        "Child details",
-		PathScopes:         []string{"src/**"},
-		AcceptanceCriteria: []task.AcceptanceCriterion{{Text: "Tests pass"}},
-	})
-	if err != nil {
-		t.Fatalf("Add(child) error = %v", err)
-	}
-	if _, err := service.Claim(context.Background(), task.ClaimInput{
-		TaskID: child.ID,
-		Agent:  task.AgentInfo{Label: "agent-a", Harness: "OpenCode"},
-	}); err != nil {
-		t.Fatalf("Claim() error = %v", err)
-	}
-
-	session := connectTestClient(t, server)
-
-	matching := callTool[decisionView](t, session, "raise_decision_request", map[string]any{
-		"title":       "Matching decision",
-		"decision":    "Use matching",
-		"path_scopes": []string{"src/**"},
-	})
-	callTool[decisionView](t, session, "update_decision_status", map[string]any{
-		"decision_id": matching.ID,
-		"status":      "accepted",
-	})
-
-	unrelated := callTool[decisionView](t, session, "raise_decision_request", map[string]any{
-		"title":       "Unrelated decision",
-		"decision":    "Docs only",
-		"path_scopes": []string{"docs/**"},
-	})
-	callTool[decisionView](t, session, "update_decision_status", map[string]any{
-		"decision_id": unrelated.ID,
-		"status":      "accepted",
-	})
-
-	projectWide := callTool[decisionView](t, session, "raise_decision_request", map[string]any{
-		"title":    "Project-wide decision",
-		"decision": "Always apply",
-	})
-	callTool[decisionView](t, session, "update_decision_status", map[string]any{
-		"decision_id": projectWide.ID,
-		"status":      "accepted",
-	})
-
-	callTool[questionView](t, session, "raise_open_question", map[string]any{
-		"question": "Matching question?",
-		"task_id":  child.ID.String(),
-		"priority": "high",
-	})
-	callTool[questionView](t, session, "raise_open_question", map[string]any{
-		"question":    "Unrelated question?",
-		"path_scopes": []string{"docs/**"},
-	})
-	callTool[questionView](t, session, "raise_open_question", map[string]any{
-		"question": "Project-wide question?",
-	})
-	callTool[questionView](t, session, "raise_open_question", map[string]any{
-		"question":    "Scoped question?",
-		"path_scopes": []string{"src/*/db.go"},
-	})
-
-	result, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
-		Name:      "get_task_execution_bundle",
-		Arguments: map[string]any{"task_id": child.ID.String()},
-	})
-	if err != nil {
-		t.Fatalf("CallTool() protocol error = %v", err)
-	}
-	if result.IsError {
-		t.Fatalf("get_task_execution_bundle tool error = %s", toolText(t, result))
-	}
-
-	data, err := json.Marshal(result.StructuredContent)
-	if err != nil {
-		t.Fatalf("marshal structured content: %v", err)
-	}
-	var bundle executionBundleView
-	if err := json.Unmarshal(data, &bundle); err != nil {
-		t.Fatalf("unmarshal structured content %s: %v", data, err)
-	}
-	if bundle.Task.ID != child.ID.String() {
-		t.Fatalf("bundle task = %+v", bundle.Task)
-	}
-	if bundle.Parent == nil || bundle.Parent.ID != parent.ID.String() {
-		t.Fatalf("bundle parent = %+v", bundle.Parent)
-	}
-	if len(bundle.Children) != 0 {
-		t.Fatalf("bundle children = %+v, want empty", bundle.Children)
-	}
-	if len(bundle.Task.PathScopes) != 1 || bundle.Task.PathScopes[0] != "src/**" {
-		t.Fatalf("bundle path scopes = %v", bundle.Task.PathScopes)
-	}
-	if len(bundle.Task.AcceptanceCriteria) != 1 || bundle.Task.AcceptanceCriteria[0].Text != "Tests pass" {
-		t.Fatalf("bundle acceptance criteria = %+v", bundle.Task.AcceptanceCriteria)
-	}
-	if bundle.Task.ClaimedBy != "agent-a" {
-		t.Fatalf("bundle claimed_by = %q", bundle.Task.ClaimedBy)
-	}
-	if len(bundle.Decisions) != 0 {
-		t.Fatalf("bundle decisions = %+v, want no project decisions", bundle.Decisions)
-	}
-	if len(bundle.Questions) != 3 || bundle.Questions[0].ID != "Q-1" || bundle.Questions[1].ID != "Q-3" || bundle.Questions[2].ID != "Q-4" {
-		t.Fatalf("bundle questions = %+v, want task-anchored, project-wide, and matching scoped questions", bundle.Questions)
-	}
-	text := toolText(t, result)
-	for _, want := range []string{"## Open questions", "Matching question?", "Project-wide question?", "(high)"} {
-		if !strings.Contains(text, want) {
-			t.Fatalf("bundle markdown = %q, missing %q", text, want)
-		}
-	}
-	for _, unwanted := range []string{"Matching decision", "Unrelated decision", "Docs only"} {
-		if strings.Contains(text, unwanted) {
-			t.Fatalf("bundle markdown = %q, unexpected %q", text, unwanted)
-		}
-	}
-	if !strings.Contains(text, "# "+child.ID.String()) ||
-		!strings.Contains(text, "src/**") ||
-		!strings.Contains(text, "[self-reported]") {
-		t.Fatalf("bundle markdown = %q", text)
-	}
-
-	missing, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
-		Name:      "get_task_execution_bundle",
-		Arguments: map[string]any{"task_id": "TSK-99"},
-	})
-	if err != nil {
-		t.Fatalf("CallTool(missing) protocol error = %v", err)
-	}
-	if !missing.IsError {
-		t.Fatal("get_task_execution_bundle missing IsError = false, want true")
-	}
-	if !strings.Contains(toolText(t, missing), "not found") {
-		t.Fatalf("missing bundle error = %q, want not found", toolText(t, missing))
-	}
-}
-
-func TestDecisionTools(t *testing.T) {
-	server, _ := newTestServer(t)
-	session := connectTestClient(t, server)
-
-	created := callTool[decisionView](t, session, "raise_decision_request", map[string]any{
-		"title":              "Use SQLite",
-		"context":            "Local-first storage",
-		"options_considered": []string{"Postgres", "DuckDB"},
-		"decision":           "Use embedded SQLite",
-		"consequences":       "No database server",
-		"path_scopes":        []string{"internal/store/**"},
-	})
-	if created.ID != "DEC-1" || created.Status != string(decision.StatusProposed) {
-		t.Fatalf("created = %+v", created)
-	}
-	if len(created.OptionsConsidered) != 2 || len(created.PathScopes) != 1 {
-		t.Fatalf("created context = %+v", created)
-	}
-
-	accepted := callTool[decisionView](t, session, "update_decision_status", map[string]any{
-		"decision_id": created.ID,
-		"status":      "accepted",
-	})
-	if accepted.Status != string(decision.StatusAccepted) || accepted.DecidedAt == "" {
-		t.Fatalf("accepted = %+v", accepted)
-	}
-
-	replacement := callTool[decisionView](t, session, "raise_decision_request", map[string]any{
-		"title":       "Use SQLite WAL",
-		"decision":    "Enable WAL",
-		"path_scopes": []string{"internal/store/**"},
-	})
-	replacement = callTool[decisionView](t, session, "update_decision_status", map[string]any{
-		"decision_id": replacement.ID,
-		"status":      "accepted",
-	})
-
-	superseded := callTool[decisionView](t, session, "supersede_decision", map[string]any{
-		"decision_id":   created.ID,
-		"superseded_by": replacement.ID,
-	})
-	if superseded.Status != string(decision.StatusSuperseded) || superseded.SupersededByID != replacement.ID {
-		t.Fatalf("superseded = %+v", superseded)
-	}
-
-	reloaded := callTool[decisionView](t, session, "get_decision", map[string]any{
-		"decision_id": replacement.ID,
-	})
-	if reloaded.SupersedesID != created.ID {
-		t.Fatalf("replacement supersedes = %q, want %q", reloaded.SupersedesID, created.ID)
-	}
-
-	listed := callTool[listDecisionsOutput](t, session, "list_decisions", map[string]any{
-		"status": "accepted",
-	})
-	if len(listed.Decisions) != 1 || listed.Decisions[0].ID != replacement.ID {
-		t.Fatalf("accepted decisions = %+v", listed.Decisions)
-	}
-}
-
-func TestDecisionToolsRejectInvalidInput(t *testing.T) {
-	server, _ := newTestServer(t)
-	session := connectTestClient(t, server)
-
-	result, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
-		Name: "raise_decision_request",
-		Arguments: map[string]any{
-			"title":       "Invalid scope",
-			"decision":    "Decision",
-			"path_scopes": []string{"/absolute"},
-		},
-	})
-	if err != nil {
-		t.Fatalf("CallTool() protocol error = %v", err)
-	}
-	if !result.IsError {
-		t.Fatal("raise_decision_request IsError = false, want true")
-	}
-	if !strings.Contains(toolText(t, result), "invalid input") {
-		t.Fatalf("tool error = %q, want invalid input", toolText(t, result))
-	}
-
-	created := callTool[decisionView](t, session, "raise_decision_request", map[string]any{
-		"title":    "Proposed",
-		"decision": "Decision",
-	})
-	result, err = session.CallTool(context.Background(), &mcpgo.CallToolParams{
-		Name: "update_decision_status",
-		Arguments: map[string]any{
-			"decision_id": created.ID,
-			"status":      "superseded",
-		},
-	})
-	if err != nil {
-		t.Fatalf("CallTool() protocol error = %v", err)
-	}
-	if !result.IsError {
-		t.Fatal("update_decision_status superseded IsError = false, want true")
-	}
-	if !strings.Contains(toolText(t, result), "supersede_decision") {
-		t.Fatalf("tool error = %q, want supersede guidance", toolText(t, result))
-	}
-}
-
-func TestQuestionTools(t *testing.T) {
-	server, service := newTestServer(t)
-	task, err := service.Add(context.Background(), task.AddInput{
-		ProjectID: 1,
-		Title:     "Auth work",
-	})
-	if err != nil {
-		t.Fatalf("Add(task) error = %v", err)
-	}
-	session := connectTestClient(t, server)
-
-	created := callTool[questionView](t, session, "raise_open_question", map[string]any{
-		"question":    "Should tokens rotate?",
-		"context":     "Security review",
-		"task_id":     task.ID.String(),
-		"path_scopes": []string{"src/auth/**"},
-		"priority":    "HIGH",
-	})
-	if created.ID != "Q-1" || created.Status != "open" || created.Priority != "high" {
-		t.Fatalf("created question = %+v", created)
-	}
-	if created.TaskID != task.ID.String() || len(created.PathScopes) != 1 {
-		t.Fatalf("question anchors = %+v", created)
-	}
-
-	listed := callTool[listQuestionsOutput](t, session, "list_questions", map[string]any{"status": "open"})
-	if len(listed.Questions) != 1 || listed.Questions[0].ID != created.ID {
-		t.Fatalf("open questions = %+v", listed.Questions)
-	}
-
-	found := callTool[questionView](t, session, "get_question", map[string]any{"question_id": created.ID})
-	if found.Question != "Should tokens rotate?" {
-		t.Fatalf("get_question = %+v", found)
-	}
-
-	resolved := callTool[resolveOpenQuestionOutput](t, session, "resolve_open_question", map[string]any{
-		"question_id":  created.ID,
-		"decision":     "Rotate refresh tokens",
-		"consequences": "Requires token storage",
-	})
-	if resolved.Question.Status != "resolved" || resolved.Question.ResolutionDecisionID != resolved.Decision.ID {
-		t.Fatalf("resolution = %+v", resolved)
-	}
-	if resolved.Decision.Status != "accepted" || resolved.Decision.Title != "Should tokens rotate?" {
-		t.Fatalf("promoted decision = %+v", resolved.Decision)
-	}
-
-	open := callTool[listQuestionsOutput](t, session, "list_questions", map[string]any{"status": "open"})
-	if len(open.Questions) != 0 {
-		t.Fatalf("open questions after resolve = %+v", open.Questions)
-	}
-	resolvedList := callTool[listQuestionsOutput](t, session, "list_questions", map[string]any{"status": "resolved"})
-	if len(resolvedList.Questions) != 1 || resolvedList.Questions[0].ID != created.ID {
-		t.Fatalf("resolved questions = %+v", resolvedList.Questions)
-	}
-
-	again, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
-		Name: "resolve_open_question",
-		Arguments: map[string]any{
-			"question_id": created.ID,
-			"decision":    "Again",
-		},
-	})
-	if err != nil {
-		t.Fatalf("CallTool() protocol error = %v", err)
-	}
-	if !again.IsError {
-		t.Fatal("second resolve IsError = false, want true")
 	}
 }
 
@@ -1454,113 +742,6 @@ func TestQuestionToolsRejectInvalidPriority(t *testing.T) {
 	}
 	if !result.IsError {
 		t.Fatal("raise_open_question IsError = false, want true")
-	}
-	if !strings.Contains(toolText(t, result), "invalid input") {
-		t.Fatalf("tool error = %q, want invalid input", toolText(t, result))
-	}
-}
-
-func TestBulkTaskTools(t *testing.T) {
-	server, _ := newTestServer(t)
-	session := connectTestClient(t, server)
-
-	created := callTool[bulkTasksOutput](t, session, "create_tasks", map[string]any{
-		"tasks": []map[string]any{
-			{
-				"title":       "Bulk one",
-				"path_scopes": []string{"src/**"},
-				"acceptance_criteria": []map[string]any{
-					{"text": "Tests pass"},
-				},
-			},
-			{"title": "Bulk two", "description": "second"},
-		},
-	})
-	if len(created.Results) != 2 {
-		t.Fatalf("create_tasks results = %+v", created.Results)
-	}
-	if created.Results[0].Task == nil || created.Results[1].Task == nil {
-		t.Fatalf("create_tasks tasks = %+v", created.Results)
-	}
-	if created.Results[0].ID != "TSK-1" || created.Results[1].ID != "TSK-2" {
-		t.Fatalf("create_tasks ids = %+v", created.Results)
-	}
-	if len(created.Results[0].Task.PathScopes) != 1 || created.Results[0].Task.PathScopes[0] != "src/**" {
-		t.Fatalf("create_tasks path scopes = %+v", created.Results[0].Task)
-	}
-	if len(created.Results[0].Task.AcceptanceCriteria) != 1 {
-		t.Fatalf("create_tasks acceptance criteria = %+v", created.Results[0].Task)
-	}
-
-	updated := callTool[bulkTasksOutput](t, session, "update_tasks", map[string]any{
-		"updates": []map[string]any{
-			{
-				"task_id":     "TSK-1",
-				"title":       "Renamed one",
-				"path_scopes": []string{"docs/**"},
-				"acceptance_criteria": []map[string]any{
-					{"text": "Bulk criterion", "satisfied": true},
-				},
-			},
-			{"task_id": "TSK-2", "description": "updated second"},
-		},
-	})
-	if len(updated.Results) != 2 || updated.Results[0].Task == nil || updated.Results[1].Task == nil {
-		t.Fatalf("update_tasks results = %+v", updated.Results)
-	}
-	if updated.Results[0].Task.Title != "Renamed one" {
-		t.Fatalf("first update = %+v", updated.Results[0].Task)
-	}
-	if len(updated.Results[0].Task.PathScopes) != 1 || updated.Results[0].Task.PathScopes[0] != "docs/**" {
-		t.Fatalf("first update path scopes = %+v", updated.Results[0].Task)
-	}
-	if len(updated.Results[0].Task.AcceptanceCriteria) != 1 || !updated.Results[0].Task.AcceptanceCriteria[0].Satisfied {
-		t.Fatalf("first update acceptance criteria = %+v", updated.Results[0].Task)
-	}
-	if updated.Results[1].Task.Description != "updated second" {
-		t.Fatalf("second update = %+v", updated.Results[1].Task)
-	}
-
-	parent := callTool[taskView](t, session, "create_task", map[string]any{"title": "Parent"})
-	child := callTool[taskView](t, session, "create_task", map[string]any{
-		"title":     "Child",
-		"parent_id": parent.ID,
-	})
-
-	deleted := callTool[bulkTasksOutput](t, session, "delete_tasks", map[string]any{
-		"task_ids": []string{parent.ID, child.ID},
-	})
-	if len(deleted.Results) != 2 {
-		t.Fatalf("delete_tasks results = %+v", deleted.Results)
-	}
-	if deleted.Results[0].Error == "" || !strings.Contains(deleted.Results[0].Error, "conflict") {
-		t.Fatalf("parent delete result = %+v, want conflict", deleted.Results[0])
-	}
-	if !deleted.Results[1].Deleted || deleted.Results[1].Error != "" {
-		t.Fatalf("child delete result = %+v, want success", deleted.Results[1])
-	}
-
-	deletedParent := callTool[bulkTasksOutput](t, session, "delete_tasks", map[string]any{
-		"task_ids": []string{parent.ID},
-	})
-	if len(deletedParent.Results) != 1 || !deletedParent.Results[0].Deleted {
-		t.Fatalf("parent delete after child = %+v", deletedParent.Results)
-	}
-}
-
-func TestBulkTaskToolsRequireInput(t *testing.T) {
-	server, _ := newTestServer(t)
-	session := connectTestClient(t, server)
-
-	result, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
-		Name:      "create_tasks",
-		Arguments: map[string]any{"tasks": []map[string]any{}},
-	})
-	if err != nil {
-		t.Fatalf("CallTool() protocol error = %v", err)
-	}
-	if !result.IsError {
-		t.Fatal("create_tasks IsError = false, want true")
 	}
 	if !strings.Contains(toolText(t, result), "invalid input") {
 		t.Fatalf("tool error = %q, want invalid input", toolText(t, result))
@@ -1592,75 +773,6 @@ func TestUpdateTaskRejectsConflictingParentFields(t *testing.T) {
 	}
 }
 
-func TestUpdateFromDifferentClientAllowed(t *testing.T) {
-	server, service := newTestServer(t)
-	created, err := service.Add(context.Background(), task.AddInput{ProjectID: 1, Title: "Final pass"})
-	if err != nil {
-		t.Fatalf("Add() error = %v", err)
-	}
-
-	clientA := connectTestClient(t, server)
-	clientB := connectTestClient(t, server)
-
-	claimed := callTool[taskView](t, clientA, "claim_task", map[string]any{
-		"task_id":  created.ID.String(),
-		"agent_id": "agent-a",
-	})
-	if claimed.ClaimedBy != "agent-a" {
-		t.Fatalf("claimed_by = %q, want agent-a", claimed.ClaimedBy)
-	}
-
-	updated := callTool[taskView](t, clientB, "update_task_status", map[string]any{
-		"task_id": created.ID.String(),
-		"status":  string(task.StatusAwaitingReview),
-		"summary": "finished by another client",
-	})
-	if updated.Status != string(task.StatusAwaitingReview) {
-		t.Fatalf("status = %q, want awaiting_review", updated.Status)
-	}
-	if updated.ClaimedBy != "agent-a" {
-		t.Fatalf("claimed_by = %q, want agent-a preserved", updated.ClaimedBy)
-	}
-}
-
-func TestClaimTerminalTaskReturnsToolError(t *testing.T) {
-	server, service := newTestServer(t)
-	created, err := service.Add(context.Background(), task.AddInput{ProjectID: 1, Title: "Done"})
-	if err != nil {
-		t.Fatalf("Add() error = %v", err)
-	}
-	if _, err := service.Claim(context.Background(), task.ClaimInput{
-		TaskID: created.ID,
-		Agent:  task.AgentInfo{Label: "agent-a"},
-	}); err != nil {
-		t.Fatalf("Claim() error = %v", err)
-	}
-	if _, err := service.UpdateStatus(context.Background(), task.UpdateStatusInput{
-		TaskID: created.ID,
-		Status: task.StatusDone,
-	}); err != nil {
-		t.Fatalf("UpdateStatus() error = %v", err)
-	}
-
-	session := connectTestClient(t, server)
-	result, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
-		Name: "claim_task",
-		Arguments: map[string]any{
-			"task_id":  created.ID.String(),
-			"agent_id": "agent-b",
-		},
-	})
-	if err != nil {
-		t.Fatalf("CallTool() protocol error = %v", err)
-	}
-	if !result.IsError {
-		t.Fatal("claim_task IsError = false, want true")
-	}
-	if !strings.Contains(toolText(t, result), "conflict") {
-		t.Fatalf("tool error = %q, want conflict", toolText(t, result))
-	}
-}
-
 func TestInvalidStatusReturnsToolError(t *testing.T) {
 	server, _ := newTestServer(t)
 	session := connectTestClient(t, server)
@@ -1677,72 +789,6 @@ func TestInvalidStatusReturnsToolError(t *testing.T) {
 	}
 	if !strings.Contains(toolText(t, result), "invalid input") {
 		t.Fatalf("tool error = %q, want invalid input", toolText(t, result))
-	}
-}
-
-func TestListTasksFacets(t *testing.T) {
-	server, _ := newTestServer(t)
-	session := connectTestClient(t, server)
-
-	declared := callTool[releaseView](t, session, "declare_release", map[string]any{
-		"name":        "v1",
-		"version_tag": "v1.0.0",
-	})
-
-	met := callTool[taskView](t, session, "create_task", map[string]any{
-		"title":               "Met",
-		"acceptance_criteria": []map[string]any{{"text": "done", "satisfied": true}},
-	})
-	open := callTool[taskView](t, session, "create_task", map[string]any{"title": "Open"})
-	released := callTool[taskView](t, session, "create_task", map[string]any{
-		"title":      "Released",
-		"release_id": declared.ID,
-	})
-	callTool[taskView](t, session, "claim_task", map[string]any{
-		"task_id":  met.ID,
-		"agent_id": "agent-a",
-	})
-
-	cases := []struct {
-		name      string
-		arguments map[string]any
-		want      []string
-	}{
-		{name: "unclaimed", arguments: map[string]any{"owner": "unclaimed"}, want: []string{open.ID, released.ID}},
-		{name: "claimed", arguments: map[string]any{"owner": "claimed"}, want: []string{met.ID}},
-		{name: "mine", arguments: map[string]any{"owner": "mine", "agent_id": "agent-a"}, want: []string{met.ID}},
-		{name: "mine with another agent", arguments: map[string]any{"owner": "mine", "agent_id": "agent-b"}, want: nil},
-		{name: "criteria met", arguments: map[string]any{"criteria": "met"}, want: []string{met.ID}},
-		{name: "criteria unmet", arguments: map[string]any{"criteria": "unmet"}, want: nil},
-		{name: "criteria partial", arguments: map[string]any{"criteria": "partial"}, want: nil},
-		{name: "unreleased", arguments: map[string]any{"release_id": "unreleased"}, want: []string{met.ID, open.ID}},
-		{name: "release", arguments: map[string]any{"release_id": declared.ID}, want: []string{released.ID}},
-		{name: "combined", arguments: map[string]any{"release_id": "unreleased", "owner": "unclaimed"}, want: []string{open.ID}},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			listed := callTool[listTasksOutput](t, session, "list_tasks", tc.arguments)
-			got := make([]string, 0, len(listed.Tasks))
-			for _, view := range listed.Tasks {
-				got = append(got, view.ID)
-			}
-			if len(got) != len(tc.want) {
-				t.Fatalf("list_tasks = %v, want %v", got, tc.want)
-			}
-			for index := range got {
-				if got[index] != tc.want[index] {
-					t.Fatalf("list_tasks = %v, want %v", got, tc.want)
-				}
-			}
-		})
-	}
-
-	// A claim without agent_id records the MCP client name, so owner=mine with
-	// no agent_id resolves to the same identity claim_task used.
-	callTool[taskView](t, session, "claim_task", map[string]any{"task_id": released.ID})
-	mine := callTool[listTasksOutput](t, session, "list_tasks", map[string]any{"owner": "mine"})
-	if len(mine.Tasks) != 1 || mine.Tasks[0].ID != released.ID {
-		t.Fatalf("list_tasks(owner=mine, default client) = %+v", mine.Tasks)
 	}
 }
 
@@ -1772,508 +818,8 @@ func TestInvalidListTaskFacetsReturnToolError(t *testing.T) {
 	}
 }
 
-func TestSearchAndAttachmentTools(t *testing.T) {
-	server, service := newTestServer(t)
-	created, err := service.Add(context.Background(), task.AddInput{
-		ProjectID:   1,
-		Title:       "Auth work",
-		Description: "Rotate refresh tokens",
-	})
-	if err != nil {
-		t.Fatalf("Add() error = %v", err)
-	}
-
-	source := filepath.Join(t.TempDir(), "spec.md")
-	if err := os.WriteFile(source, []byte("# OAuth discovery\nRefresh tokens rotate."), 0o600); err != nil {
-		t.Fatalf("write attachment source: %v", err)
-	}
-
-	session := connectTestClient(t, server)
-
-	attached := callTool[attachmentView](t, session, "attach_file", map[string]any{
-		"task_id": created.ID.String(),
-		"path":    source,
-		"caption": "Auth specification",
-	})
-	if attached.ID == "" || attached.TaskID != created.ID.String() || attached.URI == "" {
-		t.Fatalf("attach_file = %+v", attached)
-	}
-
-	listed := callTool[listAttachmentsOutput](t, session, "list_attachments", map[string]any{
-		"task_id": created.ID.String(),
-	})
-	if len(listed.Attachments) != 1 || listed.Attachments[0].ID != attached.ID {
-		t.Fatalf("list_attachments = %+v", listed)
-	}
-
-	bundleView := callTool[executionBundleView](t, session, "get_task_execution_bundle", map[string]any{
-		"task_id": created.ID.String(),
-	})
-	if len(bundleView.Attachments) != 1 || bundleView.Attachments[0].URI != attached.URI {
-		t.Fatalf("bundle attachments = %+v", bundleView.Attachments)
-	}
-	if !strings.Contains(bundleView.Markdown, "## Attachments") || !strings.Contains(bundleView.Markdown, attached.URI) {
-		t.Fatalf("bundle markdown = %q", bundleView.Markdown)
-	}
-
-	found := callTool[searchOutput](t, session, "search", map[string]any{
-		"query": "discovery",
-	})
-	if len(found.Results) != 1 || found.Results[0].Kind != string(search.KindAttachment) {
-		t.Fatalf("search = %+v", found)
-	}
-	if found.Results[0].ProjectName == "" || found.Results[0].ID != attached.ID {
-		t.Fatalf("search result = %+v", found.Results[0])
-	}
-
-	tasksOnly := callTool[searchOutput](t, session, "search", map[string]any{
-		"query": "rotate",
-		"kind":  string(search.KindTask),
-		"limit": 5,
-	})
-	if len(tasksOnly.Results) != 1 || tasksOnly.Results[0].ID != created.ID.String() {
-		t.Fatalf("search tasks = %+v", tasksOnly)
-	}
-	if tasksOnly.Results[0].Status != string(task.StatusUnassigned) {
-		t.Fatalf("search task status = %q", tasksOnly.Results[0].Status)
-	}
-}
-
-func TestAttachmentContentSurfaces(t *testing.T) {
-	server, service := newTestServer(t)
-	created, err := service.Add(context.Background(), task.AddInput{ProjectID: 1, Title: "Spec work"})
-	if err != nil {
-		t.Fatalf("Add() error = %v", err)
-	}
-
-	dir := t.TempDir()
-	text := "# OAuth discovery\nRefresh tokens rotate.\n"
-	specPath := filepath.Join(dir, "spec.md")
-	if err := os.WriteFile(specPath, []byte(text), 0o600); err != nil {
-		t.Fatalf("write spec: %v", err)
-	}
-	imagePath := filepath.Join(dir, "mock.png")
-	imageBytes := []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}
-	if err := os.WriteFile(imagePath, imageBytes, 0o600); err != nil {
-		t.Fatalf("write image: %v", err)
-	}
-	pdfPath := filepath.Join(dir, "schema.pdf")
-	pdfBytes := []byte("%PDF-1.7\n")
-	if err := os.WriteFile(pdfPath, pdfBytes, 0o600); err != nil {
-		t.Fatalf("write pdf: %v", err)
-	}
-
-	session := connectTestClient(t, server)
-	taskID := created.ID.String()
-	spec := callTool[attachmentView](t, session, "attach_file", map[string]any{"task_id": taskID, "path": specPath})
-	image := callTool[attachmentView](t, session, "attach_file", map[string]any{"task_id": taskID, "path": imagePath})
-	pdf := callTool[attachmentView](t, session, "attach_file", map[string]any{"task_id": taskID, "path": pdfPath})
-
-	t.Run("lists markdown sections by default", func(t *testing.T) {
-		full := callTool[getAttachmentOutput](t, session, "get_attachment", map[string]any{"attachment_id": spec.URI})
-		if full.Encoding != "utf8" || full.Mode != "sections" || full.Content != "" || full.Truncated || full.Size != int64(len(text)) {
-			t.Fatalf("get_attachment = %+v", full)
-		}
-		if full.URI != spec.URI || full.TaskID != taskID {
-			t.Fatalf("get_attachment metadata = %+v", full)
-		}
-		if len(full.Sections) != 1 {
-			t.Fatalf("sections = %+v", full.Sections)
-		}
-		section := full.Sections[0]
-		if section.ID != "oauth-discovery" || section.Title != "OAuth discovery" ||
-			section.Level != 1 || section.StartLine != 1 || section.EndLine != 2 {
-			t.Fatalf("section = %+v", section)
-		}
-	})
-
-	t.Run("reads markdown sections and line ranges", func(t *testing.T) {
-		ranged := callTool[getAttachmentOutput](t, session, "get_attachment", map[string]any{
-			"attachment_id": spec.ID,
-			"read_in_ranges": []map[string]any{
-				{"section": "oauth-discovery"},
-				{"start_line": 2, "end_line": 2},
-			},
-		})
-		if ranged.Encoding != "utf8" || ranged.Mode != "ranges" || len(ranged.Ranges) != 2 || ranged.Returned != len(text)+len("Refresh tokens rotate.\n") {
-			t.Fatalf("ranged = %+v", ranged)
-		}
-		if ranged.Ranges[0].Section != "oauth-discovery" || ranged.Ranges[0].Content != text {
-			t.Fatalf("section range = %+v", ranged.Ranges[0])
-		}
-		if ranged.Ranges[1].Content != "Refresh tokens rotate.\n" {
-			t.Fatalf("line range = %+v", ranged.Ranges[1])
-		}
-		if len(ranged.Sections) != 1 {
-			t.Fatalf("ranged sections = %+v", ranged.Sections)
-		}
-	})
-
-	t.Run("explicit paging returns markdown content", func(t *testing.T) {
-		full := callTool[getAttachmentOutput](t, session, "get_attachment", map[string]any{
-			"attachment_id": spec.ID,
-			"offset":        0,
-			"limit":         len(text),
-		})
-		if full.Mode != "content" || full.Content != text || full.Truncated {
-			t.Fatalf("get_attachment = %+v", full)
-		}
-	})
-
-	t.Run("pages text by offset", func(t *testing.T) {
-		var assembled strings.Builder
-		offset := int64(0)
-		for range 64 {
-			page := callTool[getAttachmentOutput](t, session, "get_attachment", map[string]any{
-				"attachment_id": spec.ID,
-				"offset":        offset,
-				"limit":         11,
-			})
-			assembled.WriteString(page.Content)
-			if !page.Truncated {
-				if page.Next != nil {
-					t.Fatalf("next_offset on final page = %d", *page.Next)
-				}
-				break
-			}
-			if page.Next == nil || *page.Next <= offset {
-				t.Fatalf("page = %+v", page)
-			}
-			offset = *page.Next
-		}
-		if assembled.String() != text {
-			t.Fatalf("assembled = %q, want %q", assembled.String(), text)
-		}
-	})
-
-	t.Run("serves the dyad URI as a resource", func(t *testing.T) {
-		res, err := session.ReadResource(context.Background(), &mcpgo.ReadResourceParams{URI: spec.URI})
-		if err != nil {
-			t.Fatalf("ReadResource() error = %v", err)
-		}
-		if len(res.Contents) != 1 || res.Contents[0].Text != text || res.Contents[0].MIMEType != "text/markdown" {
-			t.Fatalf("resource = %+v", res.Contents[0])
-		}
-
-		listed, err := session.ListResources(context.Background(), nil)
-		if err != nil {
-			t.Fatalf("ListResources() error = %v", err)
-		}
-		uris := make(map[string]bool)
-		for _, resource := range listed.Resources {
-			uris[resource.URI] = true
-		}
-		for _, want := range []string{spec.URI, image.URI, pdf.URI} {
-			if !uris[want] {
-				t.Fatalf("resource %s not listed; got %v", want, uris)
-			}
-		}
-	})
-
-	t.Run("returns image content", func(t *testing.T) {
-		result, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
-			Name:      "get_attachment",
-			Arguments: map[string]any{"attachment_id": image.ID},
-		})
-		if err != nil {
-			t.Fatalf("CallTool() error = %v", err)
-		}
-		if result.IsError || len(result.Content) != 1 {
-			t.Fatalf("result = %+v", result)
-		}
-		content, ok := result.Content[0].(*mcpgo.ImageContent)
-		if !ok {
-			t.Fatalf("content = %T, want image", result.Content[0])
-		}
-		if !bytes.Equal(content.Data, imageBytes) || content.MIMEType != "image/png" {
-			t.Fatalf("image = %+v", content)
-		}
-		data, err := json.Marshal(result.StructuredContent)
-		if err != nil {
-			t.Fatalf("marshal structured content: %v", err)
-		}
-		var output getAttachmentOutput
-		if err := json.Unmarshal(data, &output); err != nil {
-			t.Fatalf("unmarshal structured content: %v", err)
-		}
-		if output.Encoding != "image" || output.MediaType != "image/png" {
-			t.Fatalf("output = %+v", output)
-		}
-	})
-
-	t.Run("returns binary as base64", func(t *testing.T) {
-		found := callTool[getAttachmentOutput](t, session, "get_attachment", map[string]any{"attachment_id": pdf.ID})
-		if found.Encoding != "base64" || found.Data != base64.StdEncoding.EncodeToString(pdfBytes) {
-			t.Fatalf("output = %+v", found)
-		}
-		if found.Content != "" {
-			t.Fatalf("text content = %q, want empty", found.Content)
-		}
-	})
-
-	t.Run("rejects ranges on binary media", func(t *testing.T) {
-		result, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
-			Name: "get_attachment",
-			Arguments: map[string]any{
-				"attachment_id": pdf.ID,
-				"read_in_ranges": []map[string]any{
-					{"start_line": 1, "end_line": 1},
-				},
-			},
-		})
-		if err != nil {
-			t.Fatalf("CallTool() error = %v", err)
-		}
-		if !result.IsError || !strings.Contains(toolText(t, result), "not text") {
-			t.Fatalf("result = %+v, text = %q", result, toolText(t, result))
-		}
-	})
-
-	t.Run("reports unknown attachments as tool errors", func(t *testing.T) {
-		result, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
-			Name:      "get_attachment",
-			Arguments: map[string]any{"attachment_id": "ATT-999"},
-		})
-		if err != nil {
-			t.Fatalf("CallTool() error = %v", err)
-		}
-		if !result.IsError || !strings.Contains(toolText(t, result), "not found") {
-			t.Fatalf("result = %+v, text = %q", result, toolText(t, result))
-		}
-	})
-}
-
-func TestReleaseToolsGuardCriticalQuestions(t *testing.T) {
-	server, _ := newTestServer(t)
-	session := connectTestClient(t, server)
-
-	declared := callTool[releaseView](t, session, "declare_release", map[string]any{
-		"name":           "First release",
-		"version_tag":    "v1.0.0-beta",
-		"git_commit":     "abc123",
-		"git_tag":        "v1.0.0-beta",
-		"git_remote_url": "https://example.com/team/repo.git",
-	})
-	if declared.Status != "planned" || declared.ID == "" {
-		t.Fatalf("declared = %+v", declared)
-	}
-	if declared.GitCommit != "abc123" || declared.GitTag != "v1.0.0-beta" {
-		t.Fatalf("declared Git metadata = %+v", declared)
-	}
-
-	task := callTool[taskView](t, session, "create_task", map[string]any{
-		"title":      "Ship release",
-		"release_id": declared.ID,
-	})
-	if task.ReleaseID != declared.ID {
-		t.Fatalf("task release_id = %q, want %q", task.ReleaseID, declared.ID)
-	}
-
-	question := callTool[questionView](t, session, "raise_open_question", map[string]any{
-		"question":   "Ship with the known auth gap?",
-		"release_id": declared.ID,
-		"priority":   "critical",
-	})
-	if question.ReleaseID != declared.ID {
-		t.Fatalf("question release_id = %q, want %q", question.ReleaseID, declared.ID)
-	}
-
-	shown := callTool[releaseView](t, session, "get_release", map[string]any{"release_id": declared.ID})
-	if len(shown.Blockers) != 1 || shown.Blockers[0].QuestionID != question.ID {
-		t.Fatalf("blockers = %+v, want question %s", shown.Blockers, question.ID)
-	}
-
-	result, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
-		Name:      "cut_release",
-		Arguments: map[string]any{"release_id": declared.ID},
-	})
-	if err != nil {
-		t.Fatalf("CallTool(cut_release) protocol error = %v", err)
-	}
-	if !result.IsError || !strings.Contains(toolText(t, result), "conflict") {
-		t.Fatalf("cut_release error = %q, want conflict", toolText(t, result))
-	}
-
-	cut := callTool[releaseView](t, session, "cut_release", map[string]any{
-		"release_id": declared.ID,
-		"force":      true,
-		"git_commit": "new-sha",
-	})
-	if cut.Status != "cut" || !cut.Forced {
-		t.Fatalf("cut = %+v", cut)
-	}
-	if cut.GitCommit != "new-sha" || cut.CutAt == "" {
-		t.Fatalf("cut Git metadata = %+v", cut)
-	}
-	if len(cut.Blockers) != 1 || cut.Blockers[0].QuestionID != question.ID {
-		t.Fatalf("cut blockers = %+v", cut.Blockers)
-	}
-
-	listed := callTool[listReleasesOutput](t, session, "list_releases", map[string]any{"status": "cut"})
-	if len(listed.Releases) != 1 || listed.Releases[0].ID != declared.ID {
-		t.Fatalf("list_releases = %+v", listed.Releases)
-	}
-
-	tasks := callTool[listTasksOutput](t, session, "list_tasks", map[string]any{"release_id": declared.ID})
-	if len(tasks.Tasks) != 1 || tasks.Tasks[0].ID != task.ID {
-		t.Fatalf("list_tasks release filter = %+v", tasks.Tasks)
-	}
-
-	questions := callTool[listQuestionsOutput](t, session, "list_questions", map[string]any{"release_id": declared.ID})
-	if len(questions.Questions) != 1 || questions.Questions[0].ID != question.ID {
-		t.Fatalf("list_questions release filter = %+v", questions.Questions)
-	}
-}
-
-func TestProjectProfileTools(t *testing.T) {
-	server, _ := newTestServer(t)
-	session := connectTestClient(t, server)
-
-	empty := callTool[projectView](t, session, "get_project", map[string]any{})
-	if empty.ID != "PROJ-1" || empty.Name == "" {
-		t.Fatalf("get_project = %+v", empty)
-	}
-	if empty.Description != "" {
-		t.Fatalf("initial description = %q", empty.Description)
-	}
-
-	updated := callTool[projectView](t, session, "update_project", map[string]any{
-		"description": "## Cover\n\nLocal-first ledger.",
-	})
-	if updated.Description != "## Cover\n\nLocal-first ledger." {
-		t.Fatalf("update_project = %+v", updated)
-	}
-
-	source := filepath.Join(t.TempDir(), "cover.md")
-	if err := os.WriteFile(source, []byte("# Cover"), 0o600); err != nil {
-		t.Fatalf("write cover: %v", err)
-	}
-	attached := callTool[attachmentView](t, session, "attach_file", map[string]any{
-		"path":    source,
-		"caption": "Project cover",
-	})
-	if attached.TaskID != "" {
-		t.Fatalf("project attachment task = %q, want empty", attached.TaskID)
-	}
-
-	listed := callTool[listAttachmentsOutput](t, session, "list_attachments", map[string]any{})
-	if len(listed.Attachments) != 1 || listed.Attachments[0].TaskID != "" {
-		t.Fatalf("list_attachments = %+v", listed)
-	}
-
-	cleared := callTool[projectView](t, session, "update_project", map[string]any{"description": ""})
-	if cleared.Description != "" {
-		t.Fatalf("cleared description = %q", cleared.Description)
-	}
-}
-
-func TestAttachmentRevisionTools(t *testing.T) {
-	server, service := newTestServer(t)
-	created, err := service.Add(context.Background(), task.AddInput{ProjectID: 1, Title: "Spec work"})
-	if err != nil {
-		t.Fatalf("Add() error = %v", err)
-	}
-	taskID := created.ID.String()
-
-	dir := t.TempDir()
-	base := strings.Repeat("stable line for the delta codec\n", 40)
-	write := func(name, content string) string {
-		t.Helper()
-		path := filepath.Join(dir, name)
-		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-			t.Fatalf("write %s: %v", name, err)
-		}
-		return path
-	}
-	v1 := base
-	v2 := strings.Replace(base, "stable line", "revised line", 1)
-	v3 := strings.Replace(v2, "stable line", "third line", 1)
-
-	session := connectTestClient(t, server)
-
-	first := callTool[attachmentView](t, session, "attach_file", map[string]any{
-		"task_id": taskID,
-		"path":    write("spec.md", v1),
-	})
-	second := callTool[attachmentView](t, session, "update_attachment", map[string]any{
-		"attachment_id": first.URI,
-		"path":          write("spec-v2.md", v2),
-		"caption":       "second revision",
-	})
-	if second.ID == first.ID || second.SupersededBy != "" || second.Caption != "second revision" {
-		t.Fatalf("update_attachment = %+v", second)
-	}
-
-	previous := callTool[listAttachmentsOutput](t, session, "list_attachments", map[string]any{
-		"task_id":            taskID,
-		"include_superseded": true,
-	})
-	if len(previous.Attachments) != 2 {
-		t.Fatalf("include_superseded = %+v", previous)
-	}
-	superseded := ""
-	for _, item := range previous.Attachments {
-		if item.ID == first.ID {
-			superseded = item.SupersededBy
-		}
-	}
-	if superseded != second.ID {
-		t.Fatalf("previous successor = %q, want %q", superseded, second.ID)
-	}
-
-	current := callTool[listAttachmentsOutput](t, session, "list_attachments", map[string]any{"task_id": taskID})
-	if len(current.Attachments) != 1 || current.Attachments[0].ID != second.ID {
-		t.Fatalf("current attachments = %+v", current)
-	}
-
-	bundle := callTool[executionBundleView](t, session, "get_task_execution_bundle", map[string]any{"task_id": taskID})
-	if len(bundle.Attachments) != 1 || bundle.Attachments[0].ID != second.ID {
-		t.Fatalf("bundle attachments = %+v", bundle.Attachments)
-	}
-	if strings.Contains(bundle.Markdown, first.URI) || !strings.Contains(bundle.Markdown, second.URI) {
-		t.Fatalf("bundle markdown = %q", bundle.Markdown)
-	}
-
-	oldContent := callTool[getAttachmentOutput](t, session, "get_attachment", map[string]any{"attachment_id": first.ID})
-	if oldContent.Content != v1 {
-		t.Fatalf("old revision content = %q", oldContent.Content)
-	}
-	newContent := callTool[getAttachmentOutput](t, session, "get_attachment", map[string]any{"attachment_id": second.URI})
-	if newContent.Content != v2 || !newContent.Truncated && newContent.Content == "" {
-		t.Fatalf("new revision content = %+v", newContent)
-	}
-
-	third := callTool[attachmentView](t, session, "attach_file", map[string]any{
-		"task_id": taskID,
-		"path":    write("spec-v3.md", v3),
-	})
-	linked := callTool[attachmentView](t, session, "supersede_attachment", map[string]any{
-		"attachment_id": second.ID,
-		"superseded_by": third.ID,
-	})
-	if linked.ID != third.ID {
-		t.Fatalf("supersede_attachment = %+v", linked)
-	}
-
-	final := callTool[listAttachmentsOutput](t, session, "list_attachments", map[string]any{"task_id": taskID})
-	if len(final.Attachments) != 1 || final.Attachments[0].ID != third.ID {
-		t.Fatalf("final attachments = %+v", final)
-	}
-
-	result, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
-		Name:      "update_attachment",
-		Arguments: map[string]any{"attachment_id": "ATT-999", "path": write("nope.md", "x")},
-	})
-	if err != nil {
-		t.Fatalf("CallTool() error = %v", err)
-	}
-	if !result.IsError {
-		t.Fatalf("update_attachment(missing) = %+v", result)
-	}
-}
-
 func TestAttachmentMutationsAreScopedToCurrentProject(t *testing.T) {
-	server, _ := newTestServerVersion(t, "2")
+	server, _ := newTestServer(t)
 	session := connectTestClient(t, server)
 	ctx := context.Background()
 	write := func(name, content string) string {
@@ -2346,7 +892,7 @@ func TestAttachmentMutationsAreScopedToCurrentProject(t *testing.T) {
 }
 
 func TestListAttachmentsV2SummaryIncludesDiscoveryMetadata(t *testing.T) {
-	server, _ := newTestServerVersion(t, "2")
+	server, _ := newTestServer(t)
 	session := connectTestClient(t, server)
 	path := filepath.Join(t.TempDir(), "diagram.svg")
 	content := "<svg>diagram</svg>"
@@ -2571,7 +1117,7 @@ func TestAttachmentDeleteTool(t *testing.T) {
 }
 
 func TestStartTaskRequiresExplicitTakeover(t *testing.T) {
-	server, service := newTestServerVersion(t, "2")
+	server, service := newTestServer(t)
 	ctx := context.Background()
 	created, err := service.Add(ctx, task.AddInput{ProjectID: 1, Title: "shared"})
 	if err != nil {
@@ -2604,7 +1150,7 @@ func TestStartTaskRequiresExplicitTakeover(t *testing.T) {
 }
 
 func TestExplicitTaskDecisionsResolveSupersession(t *testing.T) {
-	server, _ := newTestServerVersion(t, "2")
+	server, _ := newTestServer(t)
 	session := connectTestClient(t, server)
 	created := callTool[createTaskV2Output](t, session, "create_task", map[string]any{"title": "Auth"})
 	decision1 := callTool[decisionView](t, session, "record_decision", map[string]any{"request_id": "decision-1", "title": "Original", "decision": "Original rule", "status": "accepted"})

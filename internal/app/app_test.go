@@ -578,14 +578,14 @@ func TestRunMCPWiring(t *testing.T) {
 		names[tool.Name] = true
 	}
 	for _, name := range []string{
-		"create_task", "create_tasks",
+		"create_task", "complete_task",
 		"list_tasks",
 		"get_task_execution_bundle",
-		"claim_task",
-		"update_task", "update_tasks",
+		"start_task",
+		"update_task",
 		"update_task_status",
-		"delete_task", "delete_tasks",
-		"raise_decision_request", "list_decisions", "get_decision",
+		"delete_task",
+		"record_decision", "list_decisions", "get_decision",
 		"update_decision_status", "supersede_decision",
 		"raise_open_question", "list_questions", "get_question", "resolve_open_question",
 	} {
@@ -595,17 +595,18 @@ func TestRunMCPWiring(t *testing.T) {
 	}
 
 	claim, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
-		Name: "claim_task",
+		Name: "start_task",
 		Arguments: map[string]any{
-			"task_id":  "TSK-1",
-			"agent_id": "agent-a",
+			"task_id":    "TSK-1",
+			"agent_id":   "agent-a",
+			"request_id": "start-mcp-task",
 		},
 	})
 	if err != nil {
-		t.Fatalf("claim_task() error = %v", err)
+		t.Fatalf("start_task() error = %v", err)
 	}
 	if claim.IsError {
-		t.Fatalf("claim_task() tool error = %v", claim.Content)
+		t.Fatalf("start_task() tool error = %v", claim.Content)
 	}
 
 	update, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{

@@ -328,7 +328,7 @@ dyad setup</code></pre>
                     dyad: {
                       type: "stdio",
                       command: "/absolute/path/to/dyad",
-                      args: ["mcp", "--api-version=2"],
+                      args: ["mcp"],
                     },
                   },
                 },
@@ -339,7 +339,7 @@ dyad setup</code></pre>
             <p>
               Keep the <code>mcpServers</code> wrapper only when the client’s format uses it; some
               clients use TOML or a different server-list key. The server must use stdio, and the
-              arguments must include <code>mcp --api-version=2</code>. Configure the client to
+              arguments must include <code>mcp</code>. Configure the client to
               launch it with the tracked repository as its working directory so Dyad resolves the
               right project. Restart or reload the agent after saving its configuration.
             </p>
@@ -427,7 +427,7 @@ dyad setup</code></pre>
 dyad setup [--yes]           # Register and configure integrations
 dyad register                # Register this repository
 dyad global                  # Open Global Glance
-dyad mcp --api-version=2     # Run MCP server (stdio)</code></pre>
+dyad mcp     # Run MCP server (stdio)</code></pre>
             <h3>Work with records</h3>
             <pre><code>dyad task list
 dyad task add "Title"

@@ -10,7 +10,7 @@ import (
 )
 
 func TestV2ContractReviewCatalogAndDescriptions(t *testing.T) {
-	server, _ := newTestServerVersion(t, "2")
+	server, _ := newTestServer(t)
 	session := connectTestClient(t, server)
 	listing, err := session.ListTools(context.Background(), nil)
 	if err != nil {
@@ -66,7 +66,7 @@ func TestV2ContractReviewCatalogAndDescriptions(t *testing.T) {
 }
 
 func TestV2SchemaConstraintsMatchDocumentedRanges(t *testing.T) {
-	server, _ := newTestServerVersion(t, "2")
+	server, _ := newTestServer(t)
 	session := connectTestClient(t, server)
 	listing, err := session.ListTools(context.Background(), nil)
 	if err != nil {
@@ -109,22 +109,8 @@ func TestV2SchemaConstraintsMatchDocumentedRanges(t *testing.T) {
 	}
 }
 
-func TestV1DescriptionsRemainOnLegacyContract(t *testing.T) {
-	server, _ := newTestServerVersion(t, "1")
-	session := connectTestClient(t, server)
-	listing, err := session.ListTools(context.Background(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, tool := range listing.Tools {
-		if tool.Name == "update_project" && tool.Description != "Replace the current project's Markdown cover description. An empty description clears it." {
-			t.Fatalf("v1 update_project description changed: %q", tool.Description)
-		}
-	}
-}
-
 func TestV2ErrorsAddRecoveryGuidanceWithoutChangingCodes(t *testing.T) {
-	server2, _ := newTestServerVersion(t, "2")
+	server2, _ := newTestServer(t)
 	v2 := connectTestClient(t, server2)
 	missing, err := v2.CallTool(context.Background(), &mcpgo.CallToolParams{Name: "get_task", Arguments: map[string]any{"task_id": "TSK-999"}})
 	if err != nil {
@@ -139,16 +125,6 @@ func TestV2ErrorsAddRecoveryGuidanceWithoutChangingCodes(t *testing.T) {
 		t.Fatalf("v2 not-found recovery guidance = %q", message)
 	}
 
-	server1, _ := newTestServerVersion(t, "1")
-	v1 := connectTestClient(t, server1)
-	legacy, err := v1.CallTool(context.Background(), &mcpgo.CallToolParams{Name: "get_task_execution_bundle", Arguments: map[string]any{"task_id": "TSK-999"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	legacyMessage := toolText(t, legacy)
-	if !legacy.IsError || strings.Contains(legacyMessage, "Next:") {
-		t.Fatalf("v1 error contract changed: %+v", legacy)
-	}
 }
 
 func inputNumberBounds(tool *mcpgo.Tool, field string) (minimum, maximum float64) {

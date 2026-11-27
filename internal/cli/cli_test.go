@@ -163,21 +163,21 @@ func TestMCPCommandErrorPropagates(t *testing.T) {
 	}
 }
 
-func TestMCPAPIVersionSelectionAndValidation(t *testing.T) {
-	selected := ""
-	deps := Deps{MCPVersion: func(_ context.Context, version string) error { selected = version; return nil }}
-	if _, _, err := execute(t, deps, "mcp", "--api-version=2"); err != nil {
+func TestMCPUsesDefaultContractAndIgnoresVersionFlag(t *testing.T) {
+	started := false
+	deps := Deps{MCP: func(context.Context) error { started = true; return nil }}
+	if _, _, err := execute(t, deps, "mcp"); err != nil {
 		t.Fatal(err)
 	}
-	if selected != "2" {
-		t.Fatalf("selected version = %q", selected)
+	if !started {
+		t.Fatal("MCP server did not start")
 	}
-	selected = ""
-	if _, _, err := execute(t, deps, "mcp", "--api-version=3"); err == nil {
-		t.Fatal("unsupported version accepted")
+	started = false
+	if _, _, err := execute(t, deps, "mcp", "--api-version=1"); err != nil {
+		t.Fatal(err)
 	}
-	if selected != "" {
-		t.Fatalf("unsupported version started server with %q", selected)
+	if !started {
+		t.Fatal("MCP server did not start with ignored version flag")
 	}
 }
 

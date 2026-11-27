@@ -7,7 +7,7 @@ description: Port existing Markdown specs, task lists, flow docs, and decision l
 
 Move a project's written plan into the ledger. Source files are evidence; the ledger becomes the place work is read and changed.
 
-For MCP v2 `record_decision`, `start_task`, and `complete_task`, supply a unique
+For MCP `record_decision`, `start_task`, and `complete_task`, supply a unique
 request_id for each logical operation and reuse it when retrying.
 
 ## 1. Inventory the sources
@@ -43,8 +43,7 @@ Completion: each source file has one current ATT-n and the cover points at it wh
 
 Port consequential architectural decisions and standing architectural constraints from settled decisions or decision logs. Preserve ordinary deferrals and remaining work in the relevant task or source attachment; raise an open question for an unresolved product requirement. A dropped task row becomes a cancelled task in step 5.
 
-Under MCP v2, call record_decision with status proposed or accepted. Under v1,
-call raise_decision_request and accept settled decisions with update_decision_status.
+Call record_decision with status proposed or accepted.
 Supply:
 
 - title: the choice in one sentence. Use the bold lead when the source has one, Defer: plus the item for a deferral, otherwise the full decision cell.
@@ -89,16 +88,16 @@ For each row:
 | parent_id | the imported enclosing task |
 | release_id | the milestone imported in step 4; otherwise empty |
 
-Create parents before children. Create sibling tasks one at a time with `create_task`, then feed their returned IDs into the next level. Read records with named get tools and make metadata or deletion changes one record at a time; v2 has no batch task tools. V1 keeps its existing batch tools and semantics. A summary row and a detailed entry that share a legacy ID are one task: create the detailed entry and fold the summary line into its description. A summary row whose title matches a detailed entry after removing the legacy ID and status words is also the same task; fold it into the detailed entry. A row with no ID is its own task and uses its title alone.
+Create parents before children. Create sibling tasks one at a time with `create_task`, then feed their returned IDs into the next level. Read records with named get tools and make metadata or deletion changes one record at a time; use the single-record tools. A summary row and a detailed entry that share a legacy ID are one task: create the detailed entry and fold the summary line into its description. A summary row whose title matches a detailed entry after removing the legacy ID and status words is also the same task; fold it into the detailed entry. A row with no ID is its own task and uses its title alone.
 
 Map the source mark:
 
 | Source | Dyad | Apply |
 | --- | --- | --- |
 | [ ], no mark | unassigned | leave it |
-| [~], active | in_progress | start_task (v2) or claim_task (v1); the claim sets the status |
-| [x], done, shipped | done | complete_task (v2) or claim_task then update_task_status (v1); every criterion satisfied |
-| [!], blocked | blocked | start_task (v2) or claim_task (v1), then update_task_status |
+| [~], active | in_progress | start_task; the claim sets the status |
+| [x], done, shipped | done | complete_task; every criterion satisfied |
+| [!], blocked | blocked | start_task, then update_task_status |
 | [-], dropped | cancelled | update_task_status |
 | [>], moved | follows the destination | when the destination names a legacy ID in the source, fold the row into that task's description; otherwise create it under the destination heading when that heading exists in the same source; otherwise cancelled with the destination in the summary |
 | unknown mark | unassigned | report it |

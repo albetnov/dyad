@@ -144,15 +144,14 @@ func (a *App) Run(ctx context.Context, args []string) error {
 			Question: a.resolveQuestionNumber,
 			Release:  a.resolveReleaseNumber,
 		},
-		MCP:        a.runMCP,
-		MCPVersion: a.runMCPVersion,
-		TUI:        a.runTUI,
-		GlobalTUI:  a.runGlobalTUI,
-		Setup:      a.runSetup,
-		Uninstall:  a.uninstall,
-		In:         a.in,
-		Out:        a.out,
-		Err:        a.errOut,
+		MCP:       a.runMCP,
+		TUI:       a.runTUI,
+		GlobalTUI: a.runGlobalTUI,
+		Setup:     a.runSetup,
+		Uninstall: a.uninstall,
+		In:        a.in,
+		Out:       a.out,
+		Err:       a.errOut,
 	})
 	root.SetArgs(args)
 	return root.ExecuteContext(ctx)
@@ -875,18 +874,7 @@ func (a *App) runMCP(ctx context.Context) error {
 	return a.runMCPTransport(ctx, &mcpgo.StdioTransport{})
 }
 
-func (a *App) runMCPVersion(ctx context.Context, apiVersion string) error {
-	return a.runMCPVersionTransport(ctx, apiVersion, &mcpgo.StdioTransport{})
-}
-
 func (a *App) runMCPTransport(ctx context.Context, transport mcpgo.Transport) error {
-	return a.runMCPVersionTransport(ctx, "1", transport)
-}
-
-func (a *App) runMCPVersionTransport(ctx context.Context, apiVersion string, transport mcpgo.Transport) error {
-	if apiVersion != "1" && apiVersion != "2" {
-		return fmt.Errorf("unsupported MCP API version %q", apiVersion)
-	}
 	db, err := a.openDB(ctx)
 	if err != nil {
 		return err
@@ -906,9 +894,8 @@ func (a *App) runMCPVersionTransport(ctx context.Context, apiVersion string, tra
 		Level: slog.LevelInfo,
 	}))
 
-	server := dyadmcp.NewVersioned(
+	server := dyadmcp.New(
 		ctx,
-		apiVersion,
 		currentProject.ID,
 		projectService,
 		taskService,

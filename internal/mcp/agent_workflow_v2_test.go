@@ -11,7 +11,7 @@ import (
 // surface and resolve uncertainty, recover from a rejected completion, and
 // search the resulting ledger with a continuation cursor.
 func TestV2AgentWorkflowSearchQuestionLifecycleAndRecovery(t *testing.T) {
-	server, _ := newTestServerVersion(t, "2")
+	server, _ := newTestServer(t)
 	session := connectTestClient(t, server)
 
 	created := callTool[createTaskV2Output](t, session, "create_task", map[string]any{

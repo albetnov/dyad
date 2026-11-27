@@ -87,7 +87,7 @@ func TestLegacyStructuredErrorsDoNotReceiveV2RecoveryText(t *testing.T) {
 }
 
 func TestV2ToolCallAddsRecoveryToSchemaError(t *testing.T) {
-	server, _ := newTestServerVersion(t, "2")
+	server, _ := newTestServer(t)
 	session := connectTestClient(t, server)
 	result, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
 		Name:      "list_tasks",

@@ -14,7 +14,7 @@ import (
 // same in-memory MCP client interface available to an agent. It does not model
 // or claim to observe an LLM choosing tools.
 func TestV2AgentAuditScenarios(t *testing.T) {
-	server, _ := newTestServerVersion(t, "2")
+	server, _ := newTestServer(t)
 	session := connectTestClient(t, server)
 	workflowCalls := 0
 

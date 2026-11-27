@@ -38,7 +38,7 @@ type listTasksInput struct {
 	Statuses  []string `json:"-"`
 	ReleaseID string   `json:"release_id,omitempty" jsonschema:"optional release filter: a release identifier such as REL-1, or unreleased for tasks without a milestone"`
 	Owner     string   `json:"owner,omitempty" jsonschema:"optional claim filter: unclaimed, claimed, mine, stale"`
-	AgentID   string   `json:"agent_id,omitempty" jsonschema:"optional claim label used by owner=mine; defaults to the MCP client name, matching claim_task"`
+	AgentID   string   `json:"agent_id,omitempty" jsonschema:"optional claim label used by owner=mine; defaults to the MCP client name, matching start_task"`
 	Criteria  string   `json:"criteria,omitempty" jsonschema:"optional acceptance-criteria filter: unmet, met, partial"`
 }
 
@@ -1398,9 +1398,6 @@ func firstNonEmpty(values ...string) string {
 }
 
 func (s *Server) completeTask(ctx context.Context, _ *mcpgo.CallToolRequest, input completeTaskInput) (*mcpgo.CallToolResult, taskView, error) {
-	if s.apiVersion != "2" {
-		return nil, taskView{}, toolError(fmt.Errorf("%w: complete_task requires MCP API v2", core.ErrInvalidInput))
-	}
 	if s.workflows == nil {
 		return nil, taskView{}, errors.New("workflow service is required for task completion")
 	}
@@ -1467,7 +1464,7 @@ func (s *Server) updateTaskStatus(ctx context.Context, _ *mcpgo.CallToolRequest,
 	if err != nil {
 		return nil, taskView{}, toolError(err)
 	}
-	if s.apiVersion == "2" && status == task.StatusDone {
+	if status == task.StatusDone {
 		if s.workflows == nil {
 			return nil, taskView{}, errors.New("workflow service is required for task completion")
 		}

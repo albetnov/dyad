@@ -300,8 +300,8 @@ func TestConfigureMCPWritesOMPJSONAndIsIdempotent(t *testing.T) {
 		t.Fatalf("entry = %+v", entry)
 	}
 	args, ok := entry["args"].([]any)
-	if !ok || len(args) != 2 || args[0] != "mcp" || args[1] != "--api-version=2" {
-		t.Fatalf("args = %v, want [mcp --api-version=2]", entry["args"])
+	if !ok || len(args) != 1 || args[0] != "mcp" {
+		t.Fatalf("args = %v, want [mcp]", entry["args"])
 	}
 
 	first := h.read(t, want)
@@ -432,7 +432,7 @@ func TestConfigureMCPRunsExactCLI(t *testing.T) {
 	if results[0].Action != ActionConfigured {
 		t.Fatalf("action = %q, want %q (err %v)", results[0].Action, ActionConfigured, results[0].Err)
 	}
-	want := "claude mcp add --scope project --transport stdio dyad -- /usr/local/bin/dyad mcp --api-version=2 [dir=" + h.root + "]"
+	want := "claude mcp add --scope project --transport stdio dyad -- /usr/local/bin/dyad mcp [dir=" + h.root + "]"
 	if len(calls) != 1 || calls[0] != want {
 		t.Fatalf("calls = %v, want [%q]", calls, want)
 	}

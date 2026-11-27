@@ -14,17 +14,15 @@ Create additional tasks only when work needs independent ownership, persistent v
 
 ## Use the ledger
 
-For MCP v2 `start_task`, `record_decision`, and `complete_task`, supply a
+For MCP `start_task`, `record_decision`, and `complete_task`, supply a
 unique request_id for each logical operation and reuse it when retrying.
 
 1. `search` for prior decisions and open questions before planning.
-2. Under MCP v2, `start_task` to claim the task and use its returned execution
-   context; under v1, call `claim_task` then `get_task_execution_bundle`.
+2. Call `start_task` to claim the task and use its returned execution context.
 3. Turn an ambiguity into `raise_open_question`; move the task to `blocked`
    until it is answered.
-4. Record consequential architectural decisions with `record_decision` under
-   MCP v2 (`raise_decision_request` under v1). Routine implementation choices
+4. Record consequential architectural decisions with `record_decision`. Routine implementation choices
    and deferrals need no ADR; summarize remaining work on the task.
 5. Report progress with `update_task_status`. Once every acceptance criterion
-   is satisfied, use `complete_task` under v2 or `update_task_status` under v1,
+   is satisfied, use `complete_task`,
    with a summary of decisions, verification, and any deferred scope.

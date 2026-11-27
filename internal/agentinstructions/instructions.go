@@ -1,9 +1,9 @@
-// Package agentinstructions defines the canonical MCP v2 agent workflow.
+// Package agentinstructions defines the canonical MCP agent workflow.
 package agentinstructions
 
-// V2 is shared by setup and the MCP server. Backticks identify MCP tool names.
-const V2 = "Dyad is a local project task ledger using MCP contract v2.\n" +
-	"V2 no longer exposes create_tasks, update_tasks, delete_tasks, complete_tasks, or get_records; use the single-record tools instead.\n" +
+// MCP is shared by setup and the MCP server. Backticks identify MCP tool names.
+const MCP = "Dyad is a local project task ledger.\n" +
+	"Use the single-record tools for task operations and named reads for individual records.\n" +
 	"1. Use `search` for prior decisions and open questions.\n" +
 	"   For lists, use the narrowest lifecycle filters: `list_tasks` with statuses for active work (unassigned, in_progress, awaiting_review, blocked) or status for one state; completed tasks require status=done. Results put non-done and newer tasks first. List pages default to 10 (max 100); follow next_cursor only when more results are needed.\n" +
 	"   Use `list_decisions` with status=accepted for current guidance or status=proposed to review pending ADRs; results order accepted, proposed, rejected, superseded, newest first within each status. Use `list_questions` with status=open for unresolved questions; unfiltered results put open before resolved, and open questions sort critical to low priority, newest first within priority. Use `list_releases` with status=planned for upcoming milestones, and `list_attachments` with include_superseded=true only for revision history.\n" +

@@ -19,7 +19,7 @@ const (
 )
 
 // instructionsSection is appended to AGENTS.md exactly once.
-const instructionsSection = instructionsBegin + "\n" + instructionsHeading + "\n\n" + agentinstructions.V2 + "<!-- dyad:end -->\n"
+const instructionsSection = instructionsBegin + "\n" + instructionsHeading + "\n\n" + agentinstructions.MCP + "<!-- dyad:end -->\n"
 
 // instructionsPath is the AGENTS.md location in the project root.
 func (s *Service) instructionsPath() string {

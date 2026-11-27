@@ -19,7 +19,7 @@ import (
 )
 
 func TestServerRunStreamProtocolAndTextFallback(t *testing.T) {
-	server, _ := newTestServerVersion(t, "2")
+	server, _ := newTestServer(t)
 	session := connectRunClient(t, server)
 	negotiated := session.InitializeResult()
 	if negotiated == nil || negotiated.ProtocolVersion == "" {
@@ -91,7 +91,7 @@ func connectRunClient(t *testing.T, server *Server) *mcpgo.ClientSession {
 }
 
 func TestServerRunStreamHandlesConcurrentToolRequests(t *testing.T) {
-	server, _ := newTestServerVersion(t, "2")
+	server, _ := newTestServer(t)
 	session := connectRunClient(t, server)
 
 	const requests = 24
@@ -122,7 +122,7 @@ func TestServerRunStreamHandlesConcurrentToolRequests(t *testing.T) {
 }
 
 func TestServerRunStreamPropagatesRequestCancellation(t *testing.T) {
-	server, _ := newTestServerVersion(t, "2")
+	server, _ := newTestServer(t)
 	started := make(chan struct{})
 	cancelObserved := make(chan struct{})
 	mcpgo.AddTool(server.SDK(), &mcpgo.Tool{Name: "wait_for_cancel"},
@@ -167,7 +167,7 @@ func TestServerRunStreamPropagatesRequestCancellation(t *testing.T) {
 }
 
 func TestServerRunStreamPropagatesRequestDeadline(t *testing.T) {
-	server, _ := newTestServerVersion(t, "2")
+	server, _ := newTestServer(t)
 	started := make(chan struct{})
 	deadlineObserved := make(chan error, 1)
 	mcpgo.AddTool(server.SDK(), &mcpgo.Tool{Name: "wait_for_deadline"},
@@ -275,7 +275,7 @@ func TestMCPStdioSubprocessHelper(t *testing.T) {
 	if os.Getenv("DYAD_MCP_STDIO_SUBPROCESS_HELPER") != "1" {
 		return
 	}
-	server, _ := newTestServerVersion(t, "2")
+	server, _ := newTestServer(t)
 	err := server.Run(context.Background(), &mcpgo.IOTransport{Reader: os.Stdin, Writer: os.Stdout})
 	if err != nil && !errors.Is(err, io.EOF) {
 		fmt.Fprintln(os.Stderr, err)

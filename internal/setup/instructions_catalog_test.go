@@ -19,7 +19,7 @@ func TestGeneratedInstructionsMatchV2Catalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	catalog, err := os.ReadFile(filepath.Join("..", "mcp", "testdata", "v2_tool_catalog.json"))
+	catalog, err := os.ReadFile(filepath.Join("..", "mcp", "testdata", "tool_catalog.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestGeneratedInstructionsMatchV2Catalog(t *testing.T) {
 	}
 	for _, ref := range refs {
 		if !names[ref[1]] {
-			t.Errorf("instruction references unavailable v2 tool %q", ref[1])
+			t.Errorf("instruction references unavailable MCP tool %q", ref[1])
 		}
 	}
 	for _, required := range []string{"`start_task`", "`record_decision`", "`complete_task`", "request_id", "acceptance criterion"} {

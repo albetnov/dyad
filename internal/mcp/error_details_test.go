@@ -28,7 +28,7 @@ func TestStructuredErrorsUseTypedTaskDetails(t *testing.T) {
 }
 
 func TestV2CompoundWritesRequireWorkflowService(t *testing.T) {
-	server, _ := newTestServerVersion(t, "2")
+	server, _ := newTestServer(t)
 	server.SetWorkflowService(nil)
 	session := connectTestClient(t, server)
 	for _, tc := range []struct {
@@ -55,7 +55,7 @@ func TestV2CompoundWritesRequireWorkflowService(t *testing.T) {
 }
 
 func TestInternalRecordHydrationProjectErrorsAreStructured(t *testing.T) {
-	server, _ := newTestServerVersion(t, "2")
+	server, _ := newTestServer(t)
 	_, result, err := server.getRecords(context.Background(), nil, getRecordsInput{Records: []recordReference{{Kind: "task", ID: "TSK-1", ProjectID: "bad"}}})
 	if err != nil {
 		t.Fatalf("internal record hydration error = %v", err)
@@ -66,7 +66,7 @@ func TestInternalRecordHydrationProjectErrorsAreStructured(t *testing.T) {
 }
 
 func TestV2SchemaRejectsInvalidBounds(t *testing.T) {
-	server, _ := newTestServerVersion(t, "2")
+	server, _ := newTestServer(t)
 	session := connectTestClient(t, server)
 	for _, tc := range []struct {
 		name string
