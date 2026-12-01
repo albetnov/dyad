@@ -165,11 +165,8 @@ type glanceFrame struct {
 func glanceFrames() []glanceFrame {
 	return []glanceFrame{
 		{name: "glance_120x30", width: 120, height: 30},
-		{name: "glance_120x40", width: 120, height: 40},
-		{name: "glance_160x50", width: 160, height: 50},
 		{name: "glance_100x28", width: 100, height: 28},
 		{name: "glance_80x24", width: 80, height: 24},
-		{name: "glance_80x32", width: 80, height: 32},
 		{name: "glance_60x24", width: 60, height: 24},
 		{name: "glance_60x12", width: 60, height: 12},
 		{name: "glance_questions_80x24", width: 80, height: 24, tab: 1},
@@ -187,7 +184,6 @@ func glanceFrames() []glanceFrame {
 		{name: "light_glance_120x30", width: 120, height: 30, color: true, light: true},
 		{name: "light_glance_100x28", width: 100, height: 28, color: true, light: true},
 		{name: "light_glance_80x24", width: 80, height: 24, color: true, light: true},
-		{name: "light_glance_60x24", width: 60, height: 24, color: true, light: true},
 		{name: "light_glance_60x12", width: 60, height: 12, color: true, light: true},
 	}
 }

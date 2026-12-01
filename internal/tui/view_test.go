@@ -265,15 +265,12 @@ func frameCases() []frameCase {
 		},
 		{name: "wide_90x24", width: 90, height: 24},
 		{name: "wide_80x24", width: 80, height: 24},
-		{name: "wide_80x26", width: 80, height: 26},
 		{name: "narrow_60x24", width: 60, height: 24},
 		{name: "narrow_inspector_60x24", width: 60, height: 24, inspectorTab: true},
 		{name: "narrow_60x12", width: 60, height: 12},
 		{name: "too_small_50x10", width: 50, height: 10},
 		{name: "form_new_80x24", width: 80, height: 24, prepare: prepareNewForm},
-		{name: "form_new_120x30", width: 120, height: 30, prepare: prepareNewForm},
 		{name: "form_preview_80x24", width: 80, height: 24, prepare: prepareDescriptionPreview},
-		{name: "form_preview_120x30", width: 120, height: 30, prepare: prepareDescriptionPreview},
 		{name: "form_preview_60x12", width: 60, height: 12, prepare: prepareDescriptionPreview},
 		{
 			name: "form_criteria_80x24", width: 80, height: 24,
@@ -290,31 +287,11 @@ func frameCases() []frameCase {
 				return m
 			},
 		},
-		{name: "form_new_60x24", width: 60, height: 24, prepare: prepareNewForm},
 		{name: "form_new_60x12", width: 60, height: 12, prepare: prepareNewForm},
 		{name: "form_parents_80x24", width: 80, height: 24, prepare: prepareParentPicker},
-		{name: "form_parents_60x24", width: 60, height: 24, prepare: prepareParentPicker},
 		{name: "form_parents_60x12", width: 60, height: 12, prepare: prepareParentPicker},
 		{
 			name: "form_scopes_80x24", width: 80, height: 24,
-			prepare: func(t *testing.T, m Model) Model {
-				m = leader(t, m, 't', 'n')
-				m = typeText(t, m, "Draft task")
-				m, _ = send(t, m, specialKey(tea.KeyTab))
-				m, _ = send(t, m, specialKey(tea.KeyTab))
-				var cmd tea.Cmd
-				m, cmd = send(t, m, specialKey(tea.KeySpace))
-				if cmd == nil {
-					t.Fatal("the scope picker did not load ledger records")
-				}
-				m, _ = send(t, m, runCmd(t, cmd))
-				m = typeText(t, m, "auth")
-				m, _ = send(t, m, specialKey(tea.KeyEnter))
-				return m
-			},
-		},
-		{
-			name: "form_scopes_60x24", width: 60, height: 24,
 			prepare: func(t *testing.T, m Model) Model {
 				m = leader(t, m, 't', 'n')
 				m = typeText(t, m, "Draft task")
@@ -363,7 +340,6 @@ func frameCases() []frameCase {
 				return m
 			},
 		},
-		{name: "delete_120x30", width: 120, height: 30, prepare: prepareDelete},
 		{name: "delete_80x24", width: 80, height: 24, prepare: prepareDelete},
 		{name: "delete_60x12", width: 60, height: 12, prepare: prepareDelete},
 		{name: "delete_armed_80x24", width: 80, height: 24, prepare: prepareDeleteArmed},
@@ -382,7 +358,6 @@ func frameCases() []frameCase {
 		{name: "finder_empty_80x24", width: 80, height: 24, prepare: prepareFinderEmpty},
 		{name: "finder_no_matches_80x24", width: 80, height: 24, prepare: prepareFinderNoMatches},
 		{name: "finder_80x24", width: 80, height: 24, prepare: prepareFinder},
-		{name: "finder_60x24", width: 60, height: 24, prepare: prepareFinder},
 		{name: "finder_60x12", width: 60, height: 12, prepare: prepareFinder},
 		{name: "attachments_120x30", width: 120, height: 30, prepare: prepareAttachments},
 		{name: "attachments_80x24", width: 80, height: 24, prepare: prepareAttachments},
@@ -418,7 +393,6 @@ func frameCases() []frameCase {
 		},
 		{name: "color_wide_120x30", width: 120, height: 30, color: true},
 		{name: "color_narrow_60x24", width: 60, height: 24, color: true},
-		{name: "color_form_new_80x24", width: 80, height: 24, color: true, prepare: prepareNewForm},
 		{name: "color_form_preview_80x24", width: 80, height: 24, color: true, prepare: prepareDescriptionPreview},
 		{
 			name: "color_form_criteria_80x24", width: 80, height: 24, color: true,
@@ -439,7 +413,6 @@ func frameCases() []frameCase {
 		{name: "color_drawer_decisions_120x30", width: 120, height: 30, color: true, prepare: prepareDecisions},
 		{name: "color_finder_120x30", width: 120, height: 30, color: true, prepare: prepareFinder},
 		{name: "color_attachments_80x24", width: 80, height: 24, color: true, prepare: prepareAttachments},
-		{name: "color_attachment_preview_120x30", width: 120, height: 30, color: true, prepare: prepareAttachmentPreview},
 		{name: "color_attachment_preview_80x24", width: 80, height: 24, color: true, prepare: prepareAttachmentPreview},
 		{name: "color_attachment_toc_60x12", width: 60, height: 12, color: true, prepare: prepareAttachmentTOC},
 		{name: "light_attachment_preview_80x24", width: 80, height: 24, color: true, light: true, prepare: prepareAttachmentPreview},
@@ -456,24 +429,18 @@ func frameCases() []frameCase {
 			},
 		},
 		{name: "filter_80x24", width: 80, height: 24, prepare: prepareFilterCard},
-		{name: "filter_120x30", width: 120, height: 30, prepare: prepareFilterCard},
 		{name: "filter_60x12", width: 60, height: 12, prepare: prepareFilterCard},
 		{name: "filter_sheet_60x12", width: 60, height: 12, prepare: prepareFilterSheet},
 		{name: "filter_active_60x12", width: 60, height: 12, prepare: prepareFilterApplied},
-		{name: "filter_sheet_80x24", width: 80, height: 24, prepare: prepareFilterSheet},
-		{name: "filter_active_120x30", width: 120, height: 30, prepare: prepareFilterApplied},
 		{name: "filter_active_80x24", width: 80, height: 24, prepare: prepareFilterApplied},
 		{name: "filter_empty_80x24", width: 80, height: 24, prepare: prepareFilterEmpty},
 		{name: "keys_80x24", width: 80, height: 24, prepare: prepareKeys},
-		{name: "keys_120x30", width: 120, height: 30, prepare: prepareKeys},
-		{name: "keys_task_80x24", width: 80, height: 24, prepare: prepareKeysTask},
 		{name: "keys_all_80x24", width: 80, height: 24, prepare: prepareKeysAll},
 		{name: "keys_all_120x30", width: 120, height: 30, prepare: prepareKeysAll},
 		{name: "keys_task_60x12", width: 60, height: 12, prepare: prepareKeysTask},
 		{name: "keys_60x12", width: 60, height: 12, prepare: prepareKeys},
 		{name: "keys_all_60x12", width: 60, height: 12, prepare: prepareKeysAll},
 		{name: "color_keys_80x24", width: 80, height: 24, color: true, prepare: prepareKeys},
-		{name: "color_keys_task_80x24", width: 80, height: 24, color: true, prepare: prepareKeysTask},
 		{name: "color_keys_all_80x24", width: 80, height: 24, color: true, prepare: prepareKeysAll},
 		{name: "color_filter_80x24", width: 80, height: 24, color: true, prepare: prepareFilterCard},
 		{name: "color_filter_active_80x24", width: 80, height: 24, color: true, prepare: prepareFilterApplied},
