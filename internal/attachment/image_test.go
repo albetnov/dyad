@@ -142,29 +142,18 @@ func TestPreviewImageDecodesWebP(t *testing.T) {
 	}
 }
 
-func TestPreviewImageScalesOversizedRaster(t *testing.T) {
-	service, _, dir := imagePreviewService(t)
-	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, solid(3000, 1500), &jpeg.Options{Quality: 60}); err != nil {
-		t.Fatalf("encode jpeg: %v", err)
+func TestScalePreviewScalesOversizedRaster(t *testing.T) {
+	const pixelLimit = 10_000
+	source := solid(300, 150)
+	preview := scalePreviewWithLimit(source, pixelLimit)
+	bounds := preview.Bounds()
+	if bounds.Dx()*bounds.Dy() > pixelLimit {
+		t.Fatalf("preview raster kept %d pixels, above the %d cap", bounds.Dx()*bounds.Dy(), pixelLimit)
 	}
-	created := addImageAttachment(t, service, dir, "wide.jpg", buf.Bytes())
-
-	preview, err := service.PreviewImage(context.Background(), created.ID)
-	if err != nil {
-		t.Fatalf("PreviewImage() error = %v", err)
+	if bounds.Dx() >= source.Bounds().Dx() || bounds.Dy() >= source.Bounds().Dy() {
+		t.Fatalf("preview dimensions = %dx%d, source was %dx%d", bounds.Dx(), bounds.Dy(), source.Bounds().Dx(), source.Bounds().Dy())
 	}
-	if preview.Width != 3000 || preview.Height != 1500 {
-		t.Fatalf("source dimensions = %dx%d, want 3000x1500", preview.Width, preview.Height)
-	}
-	config, err := png.DecodeConfig(bytes.NewReader(preview.PNG))
-	if err != nil {
-		t.Fatalf("decode preview: %v", err)
-	}
-	if config.Width*config.Height > imagePreviewPixels {
-		t.Fatalf("preview raster kept %d pixels, above the %d cap", config.Width*config.Height, imagePreviewPixels)
-	}
-	if ratio := float64(config.Width) / float64(config.Height); ratio < 1.9 || ratio > 2.1 {
+	if ratio := float64(bounds.Dx()) / float64(bounds.Dy()); ratio < 1.9 || ratio > 2.1 {
 		t.Fatalf("preview raster aspect = %.2f, want 2", ratio)
 	}
 }

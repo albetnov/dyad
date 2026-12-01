@@ -154,10 +154,14 @@ func decodeImage(data []byte, format string) (image.Image, error) {
 // scalePreview fits a decoded image inside the preview pixel cap without
 // changing its aspect ratio. Small images keep their pixels.
 func scalePreview(source image.Image) *image.NRGBA {
+	return scalePreviewWithLimit(source, imagePreviewPixels)
+}
+
+func scalePreviewWithLimit(source image.Image, pixelLimit int) *image.NRGBA {
 	bounds := source.Bounds()
 	width, height := bounds.Dx(), bounds.Dy()
-	if width*height > imagePreviewPixels {
-		factor := math.Sqrt(float64(imagePreviewPixels) / float64(width*height))
+	if width*height > pixelLimit {
+		factor := math.Sqrt(float64(pixelLimit) / float64(width*height))
 		width = max(1, int(math.Floor(float64(width)*factor)))
 		height = max(1, int(math.Floor(float64(height)*factor)))
 	}
