@@ -639,8 +639,27 @@ func (m *Model) questionDetail(q question.Question, width int) []string {
 // appendWrappedTitle keeps the complete selected record title visible in the
 // detail pane, including when the drawer is narrow.
 func appendWrappedTitle(lines []string, title string, width int, style lipgloss.Style) []string {
-	for _, line := range render.Wrap(title, max(1, width)) {
-		lines = append(lines, style.Render(line))
+	width = max(1, width)
+	prefix, body, hasSeparator := strings.Cut(title, "  ")
+	if !hasSeparator {
+		for _, line := range render.Wrap(title, width) {
+			lines = append(lines, style.Render(line))
+		}
+		return lines
+	}
+
+	words := strings.Fields(body)
+	firstWidth := max(1, width-lipgloss.Width(prefix)-2)
+	firstLines := render.Wrap(strings.Join(words, " "), firstWidth)
+	if len(firstLines) == 0 {
+		return append(lines, style.Render(prefix))
+	}
+	lines = append(lines, style.Render(prefix+"  "+firstLines[0]))
+	consumed := len(strings.Fields(firstLines[0]))
+	if consumed < len(words) {
+		for _, line := range render.Wrap(strings.Join(words[consumed:], " "), width) {
+			lines = append(lines, style.Render(line))
+		}
 	}
 	return lines
 }

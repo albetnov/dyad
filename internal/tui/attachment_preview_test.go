@@ -1,12 +1,9 @@
 package tui
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"image"
-	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -269,14 +266,10 @@ func imageReaderModel(t *testing.T, width, height int) (Model, *fakeLoader) {
 	t.Helper()
 	loader := newFakeLoader()
 	item := fixtureAttachments()[1]
-	var pngData bytes.Buffer
-	if err := png.Encode(&pngData, image.NewNRGBA(image.Rect(0, 0, 640, 480))); err != nil {
-		t.Fatalf("encode fixture png: %v", err)
-	}
 	loader.imagePreviews = map[core.AttachmentID]attachment.ImagePreview{
 		item.ID: {
 			Attachment: item,
-			PNG:        pngData.Bytes(),
+			PNG:        fixtureImagePNG(),
 			Width:      640,
 			Height:     480,
 			Size:       item.Size,

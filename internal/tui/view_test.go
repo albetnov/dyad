@@ -568,10 +568,14 @@ func buildFrameCase(t *testing.T, c frameCase) Model {
 }
 
 func TestFrames(t *testing.T) {
-	for _, c := range frameCases() {
+	cases := frameCases()
+	rendered := make(map[string]string, len(cases))
+	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			m := buildFrameCase(t, c)
 			got := m.View().Content
+			rendered[c.name] = got
+			assertFrameDimensions(t, got, c.width, c.height)
 			path := filepath.Join("testdata", c.name+".golden")
 
 			if *updateGolden {
@@ -593,22 +597,19 @@ func TestFrames(t *testing.T) {
 			}
 		})
 	}
+	assertColorFramesMatchMonoLayout(t, cases, rendered)
 }
 
-func TestFrameWidths(t *testing.T) {
-	for _, c := range frameCases() {
-		t.Run(c.name, func(t *testing.T) {
-			m := buildFrameCase(t, c)
-			lines := strings.Split(m.View().Content, "\n")
-			if len(lines) != c.height {
-				t.Fatalf("frame has %d lines, want %d", len(lines), c.height)
-			}
-			for i, line := range lines {
-				if width := lipgloss.Width(line); width != c.width {
-					t.Fatalf("line %d is %d cells wide, want exactly %d: %q", i, width, c.width, line)
-				}
-			}
-		})
+func assertFrameDimensions(t *testing.T, frame string, width, height int) {
+	t.Helper()
+	lines := strings.Split(frame, "\n")
+	if len(lines) != height {
+		t.Fatalf("frame has %d lines, want %d", len(lines), height)
+	}
+	for i, line := range lines {
+		if got := lipgloss.Width(line); got != width {
+			t.Fatalf("line %d is %d cells wide, want exactly %d: %q", i, got, width, line)
+		}
 	}
 }
 
@@ -711,21 +712,25 @@ func monoCompanion(name string) string {
 	return strings.TrimPrefix(companion, "light_")
 }
 
-func TestColorFramesMatchMonoLayout(t *testing.T) {
-	cases := map[string]frameCase{}
-	for _, c := range frameCases() {
-		cases[c.name] = c
+func assertColorFramesMatchMonoLayout(t *testing.T, cases []frameCase, rendered map[string]string) {
+	t.Helper()
+	caseByName := make(map[string]frameCase, len(cases))
+	for _, c := range cases {
+		caseByName[c.name] = c
 	}
 
-	for _, c := range frameCases() {
+	for _, c := range cases {
 		if !c.color {
 			continue
 		}
-		match, ok := cases[monoCompanion(c.name)]
+		match, ok := caseByName[monoCompanion(c.name)]
 		if !ok {
 			t.Fatalf("colour case %q has no mono companion", c.name)
 		}
-		colorFrame := buildFrameCase(t, c).View().Content
+		colorFrame, ok := rendered[c.name]
+		if !ok {
+			t.Fatalf("colour case %q was not rendered", c.name)
+		}
 		stripped := ansi.Strip(colorFrame)
 		if strings.Contains(stripped, "\x1b") {
 			t.Fatalf("colour case %q leaves ANSI codes behind: %q", c.name, stripped)
@@ -734,7 +739,11 @@ func TestColorFramesMatchMonoLayout(t *testing.T) {
 		// Row 0 is the header: the mono tag only exists when colour is off, so
 		// the deck and the footer are what has to stay cell-identical.
 		colorLines := strings.Split(stripped, "\n")
-		monoLines := strings.Split(ansi.Strip(buildFrameCase(t, match).View().Content), "\n")
+		monoFrame, ok := rendered[match.name]
+		if !ok {
+			t.Fatalf("mono case %q was not rendered", match.name)
+		}
+		monoLines := strings.Split(ansi.Strip(monoFrame), "\n")
 		if len(colorLines) != len(monoLines) {
 			t.Fatalf("colour case %q has %d lines, want %d", c.name, len(colorLines), len(monoLines))
 		}

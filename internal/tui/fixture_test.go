@@ -29,6 +29,11 @@ import (
 // baseTime anchors every claim window so frames and durations are stable.
 var baseTime = time.Date(2026, 10, 31, 14, 0, 0, 0, time.UTC)
 
+var (
+	fixtureImagePNGOnce sync.Once
+	fixtureImagePNGData []byte
+)
+
 // fixedNow is 42 minutes after baseTime: the newest movement on the fixture.
 func fixedNow() time.Time {
 	return baseTime.Add(42 * time.Minute)
@@ -614,19 +619,29 @@ Run the smoke check.`
 
 func fixtureImagePreviews() map[core.AttachmentID]attachment.ImagePreview {
 	item := fixtureAttachments()[1]
-	var data bytes.Buffer
-	if err := png.Encode(&data, image.NewNRGBA(image.Rect(0, 0, 640, 480))); err != nil {
-		panic(err)
-	}
 	return map[core.AttachmentID]attachment.ImagePreview{
 		item.ID: {
 			Attachment: item,
-			PNG:        data.Bytes(),
+			PNG:        fixtureImagePNG(),
 			Width:      640,
 			Height:     480,
 			Size:       item.Size,
 		},
 	}
+}
+
+// fixtureImagePNG returns shared immutable PNG bytes for the image preview
+// fixture. Encoding the same 640x480 test image for every fake loader is slow
+// under the race detector.
+func fixtureImagePNG() []byte {
+	fixtureImagePNGOnce.Do(func() {
+		var data bytes.Buffer
+		if err := png.Encode(&data, image.NewNRGBA(image.Rect(0, 0, 640, 480))); err != nil {
+			panic(err)
+		}
+		fixtureImagePNGData = bytes.Clone(data.Bytes())
+	})
+	return fixtureImagePNGData
 }
 
 func fixtureSearchResults() []search.Result {

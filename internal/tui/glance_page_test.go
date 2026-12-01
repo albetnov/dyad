@@ -31,23 +31,6 @@ func TestInitialPageIsGlance(t *testing.T) {
 	}
 }
 
-func TestGlanceFrameDimensions(t *testing.T) {
-	for _, size := range []struct{ width, height int }{
-		{120, 30}, {120, 40}, {160, 50}, {100, 28}, {80, 24}, {80, 32}, {60, 24}, {60, 12},
-	} {
-		m, _ := glanceModel(t, baseOptions(), size.width, size.height)
-		lines := strings.Split(m.View().Content, "\n")
-		if len(lines) != size.height {
-			t.Fatalf("%dx%d frame has %d lines", size.width, size.height, len(lines))
-		}
-		for index, line := range lines {
-			if width := ansi.StringWidth(line); width != size.width {
-				t.Fatalf("%dx%d line %d width = %d", size.width, size.height, index, width)
-			}
-		}
-	}
-}
-
 func TestGlanceShowsQueuesAndBand(t *testing.T) {
 	m, _ := glanceModel(t, baseOptions(), 120, 30)
 	frame := ansi.Strip(m.View().Content)
@@ -254,6 +237,7 @@ func TestGlanceFrames(t *testing.T) {
 		t.Run(frame.name, func(t *testing.T) {
 			m := buildGlanceFrame(t, frame)
 			got := m.View().Content
+			assertFrameDimensions(t, got, frame.width, frame.height)
 			path := filepath.Join("testdata", frame.name+".golden")
 			if *updateGolden {
 				if err := os.MkdirAll("testdata", 0o755); err != nil {
