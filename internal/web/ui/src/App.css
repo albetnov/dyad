@@ -32,6 +32,7 @@
 .access-card p { margin: 0 0 24px; color: var(--muted); line-height: 1.55; }
 .access-card label, .task-compose label, .edit-task-form label { display: grid; gap: 7px; margin: 14px 0; font-size: 13px; font-weight: 600; }
 .access-card input, .task-compose input, .task-compose textarea, .task-compose select, .edit-task-form input, .edit-task-form textarea, .status-change select { width: 100%; min-height: 44px; border: 1px solid var(--line); border-radius: 3px; padding: 10px 12px; color: var(--ink); background: var(--paper); font: 500 14px/1.45 var(--font-ui), sans-serif; }
+.access-card .primary-action { margin-top: 10px; }
 .task-compose textarea, .edit-task-form textarea { resize: vertical; }
 .form-error, .error-state p { color: var(--coral) !important; }
 .primary-action { display: inline-flex; justify-content: center; align-items: center; min-height: 42px; border: 1px solid var(--ink); border-radius: 3px; padding: 0 16px; color: var(--paper); background: var(--ink); font: 600 13px var(--font-ui), sans-serif; cursor: pointer; transition: background-color 160ms ease-out, transform 160ms ease-out; }
@@ -53,6 +54,13 @@
 .record-library .data-row { padding-inline: 0; }
 .record-library .data-row p, .data-row p { color: var(--muted); line-height: 1.5; }
 .record-library .task-compose { margin-inline: 0; }
+@media (max-width: 719px) {
+  .page-heading { min-width: 0; flex-wrap: wrap; gap: 12px; }
+  .page-heading > * { min-width: 0; }
+  .page-heading .project-filter { width: 100%; }
+  .record-library, .data-list, .data-row, .data-row > div { min-width: 0; }
+  .data-row h2, .data-row p { overflow-wrap: anywhere; }
+}
 .resolve-details { min-width: min(100%, 260px); font-size: 13px; }
 .resolve-details summary { color: var(--amber-ink); font-weight: 700; cursor: pointer; }
 .resolve-details label { display: grid; gap: 6px; margin: 12px 0; }

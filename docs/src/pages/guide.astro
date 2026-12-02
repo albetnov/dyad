@@ -479,14 +479,14 @@ go build -tags dyad_web -o /tmp/dyad-web ./cmd/dyad</code></pre>
             <pre><code>cd /path/to/my-app
 /tmp/dyad-web serve</code></pre>
             <p>
-              By default, the server listens on port <code>8080</code> on the local network. It
+              By default, the server listens on port <code>3923</code> (<code>DYAD</code> on a phone keypad) on the local network. It
               prints browser URLs and a random access code for this run. Open a printed URL on your
               computer or phone and enter the code. The code expires when the server exits; start a
               new server to get a new one.
             </p>
             <div class="note">
               <strong>Local computer only?</strong> Bind to loopback with{" "}
-              <code>/tmp/dyad-web serve --listen 127.0.0.1:8080</code>. The default listener is
+              <code>/tmp/dyad-web serve --listen 127.0.0.1:3923</code>. The default listener is
               reachable by other devices on your local network, so keep the access code private.
             </div>
             <h3>What you can do</h3>

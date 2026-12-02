@@ -19,6 +19,6 @@ func newServeCommand(deps Deps) *cobra.Command {
 			return deps.WebServe(cmd.Context(), listen)
 		},
 	}
-	command.Flags().StringVar(&listen, "listen", "0.0.0.0:8080", "network address to serve on")
+	command.Flags().StringVar(&listen, "listen", "0.0.0.0:3923", "network address to serve on")
 	return command
 }
