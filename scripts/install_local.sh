@@ -1,6 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+usage() {
+	printf 'usage: %s [--no-web]\n' "${0##*/}" >&2
+}
+
+if [[ $# -gt 1 || ( $# -eq 1 && "$1" != "--no-web" ) ]]; then
+	usage
+	exit 2
+fi
+with_web=1
+if [[ ${1:-} == "--no-web" ]]; then
+	with_web=0
+fi
+
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$script_dir"
 while [[ ! -f "$repo_root/go.mod" && "$repo_root" != "/" ]]; do
@@ -29,11 +42,20 @@ trap 'rm -f "$staging"' EXIT
 
 (
 	cd "$repo_root"
-	CGO_ENABLED=0 go build \
-		-trimpath \
-		-ldflags="$ldflags" \
-		-o "$staging" \
-		./cmd/dyad
+	go_build_args=(-trimpath -ldflags="$ldflags" -o "$staging")
+	if ((with_web)); then
+		if ! command -v bun >/dev/null 2>&1; then
+			printf 'error: bun is required to build the web client (use --no-web to skip it)\n' >&2
+			exit 1
+		fi
+		(
+			cd internal/web/ui
+			bun install --frozen-lockfile
+			bun run build
+		)
+		go_build_args=(-tags dyad_web "${go_build_args[@]}")
+	fi
+	CGO_ENABLED=0 go build "${go_build_args[@]}" ./cmd/dyad
 )
 
 chmod 0755 "$staging"

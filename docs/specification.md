@@ -1787,9 +1787,12 @@ obsolete guidance. Open question scope and anchor matching remain as in DEC-97.
 
 ## P3.20 — Optional Dyad web server
 
-The web interface is an optional build feature. Build the Solid 2 + TypeScript
-client in `internal/web/ui`, then compile Go with `-tags dyad_web`; ordinary
-builds do not embed the web assets or register `dyad serve`.
+The web interface is an optional build feature. `scripts/install_local.sh`
+builds and installs it by default, first building the Solid 2 + TypeScript
+client in `internal/web/ui`, then compiling Go with `-tags dyad_web`. Pass
+`--no-web` to install a CLI-only binary. Other ordinary builds remain web-free
+unless they explicitly use the `dyad_web` build tag; they do not embed the web
+assets or register `dyad serve`.
 
 `dyad serve` listens on `0.0.0.0:8080` by default so a phone or laptop on the
 same network can reach it. `--listen` changes the bind address. Startup prints
