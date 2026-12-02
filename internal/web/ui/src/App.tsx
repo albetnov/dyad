@@ -28,6 +28,15 @@ function PrimaryNavigation(props: { compact?: boolean }) {
 }
 
 export default function App() {
+  const savedTheme = typeof localStorage === 'undefined' ? null : localStorage.getItem('dyad-theme');
+  const [theme, setTheme] = createSignal<'system' | 'light' | 'dark'>(savedTheme === 'light' || savedTheme === 'dark' ? savedTheme : 'system');
+  createEffect(() => {
+    document.documentElement.dataset.theme = theme();
+    if (theme() === 'system') localStorage.removeItem('dyad-theme');
+    else localStorage.setItem('dyad-theme', theme());
+  });
+  const cycleTheme = () => setTheme((current) => current === 'system' ? 'dark' : current === 'dark' ? 'light' : 'system');
+  const themeControl = () => <button class="theme-control" type="button" onClick={cycleTheme} aria-label={`Theme: ${theme()}. Activate to change theme.`}>Theme · {theme()}</button>;
   const [authenticated, setAuthenticated] = createSignal(false);
   const [checking, setChecking] = createSignal(true);
   const [code, setCode] = createSignal('');
@@ -66,11 +75,11 @@ export default function App() {
           <div class="application-column">
             <header class="mobile-topbar">
               <a class="wordmark" href="/" aria-label="Dyad home">DYAD<span aria-hidden="true">.</span></a>
-              <span class="sample-indicator"><span class="connection-dot" aria-hidden="true" />Live ledger</span>
+              <div class="topbar-tools">{themeControl()}<span class="sample-indicator"><span class="connection-dot" aria-hidden="true" />Live ledger</span></div>
             </header>
             <header class="desktop-topbar">
               <div class="breadcrumbs"><span>Dyad</span><span aria-hidden="true">/</span><span>All projects</span></div>
-              <span class="sample-indicator"><span class="connection-dot" aria-hidden="true" />All projects</span>
+              <div class="topbar-tools">{themeControl()}<span class="sample-indicator"><span class="connection-dot" aria-hidden="true" />All projects</span></div>
             </header>
             <div class="route-outlet">
               <Loading fallback={<div class="route-loading" role="status">Opening the ledger…</div>}>

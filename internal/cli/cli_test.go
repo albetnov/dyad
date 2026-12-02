@@ -161,6 +161,28 @@ func TestServeCommandIsOptInAndPassesListenAddress(t *testing.T) {
 	}
 }
 
+func TestServePortOverridesDefaultAndListenPorts(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{name: "default host", args: []string{"serve", "--port", "9000"}, want: "0.0.0.0:9000"},
+		{name: "custom listen host", args: []string{"serve", "--listen", "127.0.0.1:8000", "--port", "9000"}, want: "127.0.0.1:9000"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var address string
+			_, _, err := execute(t, Deps{WebServe: func(_ context.Context, listen string) error { address = listen; return nil }}, tc.args...)
+			if err != nil {
+				t.Fatalf("serve: %v", err)
+			}
+			if address != tc.want {
+				t.Fatalf("listen = %q, want %q", address, tc.want)
+			}
+		})
+	}
+}
+
 func TestMCPCommandErrorPropagates(t *testing.T) {
 	deps := Deps{
 		MCP: func(_ context.Context) error {
