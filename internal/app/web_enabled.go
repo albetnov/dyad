@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -50,7 +51,7 @@ func (a *App) runWeb(ctx context.Context, address string) error {
 	server := &http.Server{Handler: web.NewServer(web.Config{Ledger: ledger, Assets: web.StaticAssets(), AccessCode: code}), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 2 * time.Minute}
 	urls := webURLs(listener.Addr())
 	for _, url := range urls {
-		_, _ = fmt.Fprintf(a.out, "Dyad web: %s\n", url)
+		_, _ = fmt.Fprintf(a.out, "Dyad web: %s\n", withAccessCode(url, code))
 	}
 	_, _ = fmt.Fprintf(a.out, "Access code (valid for this run): %s\n", code)
 	go func() {
@@ -63,6 +64,17 @@ func (a *App) runWeb(ctx context.Context, address string) error {
 		return fmt.Errorf("serve web UI: %w", err)
 	}
 	return nil
+}
+
+func withAccessCode(rawURL, code string) string {
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		return rawURL
+	}
+	query := parsed.Query()
+	query.Set("access_code", code)
+	parsed.RawQuery = query.Encode()
+	return parsed.String()
 }
 
 func webURLs(address net.Addr) []string {

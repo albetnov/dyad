@@ -39,7 +39,7 @@ export default function App() {
   const themeControl = () => <button class="theme-control" type="button" onClick={cycleTheme} aria-label={`Theme: ${theme()}. Activate to change theme.`}>Theme · {theme()}</button>;
   const [authenticated, setAuthenticated] = createSignal(false);
   const [checking, setChecking] = createSignal(true);
-  const [code, setCode] = createSignal('');
+  const [code, setCode] = createSignal(typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('access_code') ?? '');
   const [loginError, setLoginError] = createSignal('');
   const [submitting, setSubmitting] = createSignal(false);
   createEffect(() => undefined, () => { void checkSession().then(() => setAuthenticated(true)).catch(() => {}).finally(() => setChecking(false)); });

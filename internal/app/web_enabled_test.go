@@ -39,6 +39,14 @@ func TestWebURLsRespectSpecificBindAddresses(t *testing.T) {
 	}
 }
 
+func TestWebURLPrefillsAccessCode(t *testing.T) {
+	got := withAccessCode("http://localhost:3923", "code with+symbols")
+	want := "http://localhost:3923?access_code=code+with%2Bsymbols"
+	if got != want {
+		t.Fatalf("withAccessCode() = %q, want %q", got, want)
+	}
+}
+
 func TestWebAPIServesAndWritesProjectTaskRecords(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	repo := t.TempDir()
