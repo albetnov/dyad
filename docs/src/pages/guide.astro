@@ -5,6 +5,7 @@ const sections = [
   ["skills", "Skills"],
   ["concepts", "Concepts"],
   ["cli", "CLI reference"],
+  ["web", "Web interface"],
   ["tui", "Terminal dashboard"],
 ];
 ---
@@ -339,9 +340,9 @@ dyad setup</code></pre>
             <p>
               Keep the <code>mcpServers</code> wrapper only when the client’s format uses it; some
               clients use TOML or a different server-list key. The server must use stdio, and the
-              arguments must include <code>mcp</code>. Configure the client to
-              launch it with the tracked repository as its working directory so Dyad resolves the
-              right project. Restart or reload the agent after saving its configuration.
+              arguments must include <code>mcp</code>. Configure the client to launch it with the
+              tracked repository as its working directory so Dyad resolves the right project.
+              Restart or reload the agent after saving its configuration.
             </p>
             <div class="note">
               <strong>Already registered?</strong> Run <code>dyad</code> to open the current project
@@ -450,6 +451,50 @@ dyad search "query"</code></pre>
               and <code>dyad attachment</code> with <code>--help</code> to see each record’s create,
               inspect, and lifecycle commands. Most list and show commands support{" "}
               <code>--json</code> for scripts.
+            </p>
+          </section>
+          <section id="web">
+            <h2>Web interface</h2>
+            <p>
+              The browser interface is an optional build of Dyad for viewing and editing the same
+              central ledger from a desktop or phone. It can show every project registered on this
+              machine. Build it from a Dyad source checkout; the standard <code>dyad</code> build
+              does not include the web command or client assets.
+            </p>
+            <h3>Build the optional server</h3>
+            <p>
+              Build the Solid client first, then compile Dyad with the <code>dyad_web</code> build
+              tag. Replace <code>/path/to/dyad</code> with your source checkout:
+            </p>
+            <pre><code># From the Dyad source checkout
+cd /path/to/dyad
+(cd internal/web/ui && bun install --frozen-lockfile && bun run build)
+go build -tags dyad_web -o /tmp/dyad-web ./cmd/dyad</code></pre>
+            <h3>Start it for a registered project</h3>
+            <p>
+              Run the built executable from a registered application repository. The server uses
+              that working directory to resolve the project, then makes all registered projects
+              available in the web interface:
+            </p>
+            <pre><code>cd /path/to/my-app
+/tmp/dyad-web serve</code></pre>
+            <p>
+              By default, the server listens on port <code>8080</code> on the local network. It
+              prints browser URLs and a random access code for this run. Open a printed URL on your
+              computer or phone and enter the code. The code expires when the server exits; start a
+              new server to get a new one.
+            </p>
+            <div class="note">
+              <strong>Local computer only?</strong> Bind to loopback with{" "}
+              <code>/tmp/dyad-web serve --listen 127.0.0.1:8080</code>. The default listener is
+              reachable by other devices on your local network, so keep the access code private.
+            </div>
+            <h3>What you can do</h3>
+            <p>
+              The web interface supports task triage and editing, decisions and questions, releases,
+              attachments, and search across registered projects. Changes go through Dyad’s feature
+              services and appear in the same ledger used by the CLI, terminal dashboard, and MCP.
+              Browser writes require the session created with the access code.
             </p>
           </section>
           <section id="tui">
