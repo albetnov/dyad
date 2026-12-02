@@ -76,7 +76,7 @@ func New(out, errOut io.Writer) (*App, error) {
 
 // Run executes the CLI with the supplied arguments.
 func (a *App) Run(ctx context.Context, args []string) error {
-	root := cli.NewRootCommand(cli.Deps{
+	deps := cli.Deps{
 		Version:  version.Current(),
 		Register: a.register,
 		Projects: cli.ProjectDeps{
@@ -152,7 +152,9 @@ func (a *App) Run(ctx context.Context, args []string) error {
 		In:        a.in,
 		Out:       a.out,
 		Err:       a.errOut,
-	})
+	}
+	a.configureWeb(&deps)
+	root := cli.NewRootCommand(deps)
 	root.SetArgs(args)
 	return root.ExecuteContext(ctx)
 }

@@ -59,6 +59,12 @@ declare module "virtual:file-routes" {
       $$route?: undefined;
     },
     {
+      path: "/records";
+      page: true;
+      $component: FileRouteEagerRef<Pick<typeof import("./src/routes/records"), Extract<"default", keyof typeof import("./src/routes/records")>>>;
+      $$route?: undefined;
+    },
+    {
       path: "/releases";
       page: true;
       $component: FileRouteEagerRef<Pick<typeof import("./src/routes/releases"), Extract<"default", keyof typeof import("./src/routes/releases")>>>;
@@ -98,6 +104,14 @@ declare module "virtual:file-routes" {
       id: "/glance";
       page: true;
       $component: FileRouteEagerRef<Pick<typeof import("./src/routes/glance"), Extract<"default", keyof typeof import("./src/routes/glance")>>>;
+      $$route?: undefined;
+      children?: undefined;
+    },
+    {
+      path: "/records";
+      id: "/records";
+      page: true;
+      $component: FileRouteEagerRef<Pick<typeof import("./src/routes/records"), Extract<"default", keyof typeof import("./src/routes/records")>>>;
       $$route?: undefined;
       children?: undefined;
     },

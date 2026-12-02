@@ -54,6 +54,28 @@ dyad                # open the dashboard
 
 Bare `dyad` opens the dashboard for the project resolved from the current directory. It has three pages: **Glance** (project status and ranked queues), the **Docket** (task tree and case file), and **Releases**. Press `?` for the full key reference, or `Space` for the key index.
 
+### Optional: Use the web interface
+
+To open the same ledger in a browser on this computer or a phone on your local
+network, build the optional Solid 2 client and server from a Dyad source
+checkout. Replace `/path/to/dyad` with that checkout's path. This separate
+binary leaves the normal `dyad` command unchanged:
+
+```bash
+cd /path/to/dyad
+(cd internal/web/ui && bun install --frozen-lockfile && bun run build)
+go build -tags dyad_web -o /tmp/dyad-web ./cmd/dyad
+
+# Run from your registered application directory
+/tmp/dyad-web serve
+```
+
+`dyad serve` listens on the local network at port 8080 by default. It prints
+reachable addresses and a per-run access code; enter that code in the browser
+on your phone or computer. Writes apply to the same central ledger as the CLI
+and MCP. Use `dyad serve --listen 127.0.0.1:8080` to restrict access to this
+computer. The standard build has no `serve` command or embedded web UI.
+
 ## Use it with your agents
 
 Run the setup wizard once per repository:

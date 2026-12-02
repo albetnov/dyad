@@ -23,6 +23,67 @@
   --coral-wash: #f9e9e5;
   --rail: #262626;
   --rail-muted: #c3c0b8;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.access-screen { min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: var(--paper); }
+.access-card { width: min(100%, 420px); padding: clamp(24px, 6vw, 40px); border: 1px solid var(--line); border-top: 4px solid var(--amber-ink); background: var(--surface); box-shadow: 0 16px 48px rgb(34 30 23 / 9%); }
+.access-card h1 { margin: 10px 0 8px; font: 700 32px/1.1 var(--font-display), sans-serif; }
+.access-card p { margin: 0 0 24px; color: var(--muted); line-height: 1.55; }
+.access-card label, .task-compose label, .edit-task-form label { display: grid; gap: 7px; margin: 14px 0; font-size: 13px; font-weight: 600; }
+.access-card input, .task-compose input, .task-compose textarea, .task-compose select, .edit-task-form input, .edit-task-form textarea, .status-change select { width: 100%; min-height: 44px; border: 1px solid var(--line); border-radius: 3px; padding: 10px 12px; color: var(--ink); background: var(--paper); font: 500 14px/1.45 var(--font-ui), sans-serif; }
+.task-compose textarea, .edit-task-form textarea { resize: vertical; }
+.form-error, .error-state p { color: var(--coral) !important; }
+.primary-action { display: inline-flex; justify-content: center; align-items: center; min-height: 42px; border: 1px solid var(--ink); border-radius: 3px; padding: 0 16px; color: var(--paper); background: var(--ink); font: 600 13px var(--font-ui), sans-serif; cursor: pointer; transition: background-color 160ms ease-out, transform 160ms ease-out; }
+.primary-action:hover { background: var(--amber-ink); }
+.primary-action:disabled { opacity: .55; cursor: wait; transform: none; }
+.task-compose { margin: 20px 0; padding: 22px; border: 1px solid #d8c28e; background: var(--surface); }
+.compose-heading { display: flex; justify-content: space-between; align-items: center; }
+.compose-heading h2 { margin: 4px 0 12px; font: 700 21px var(--font-display), sans-serif; }
+.new-task-button { flex: none; }
+.edit-task-form { margin: 14px 0 20px; }
+.inline-actions { display: flex; gap: 10px; align-items: center; }
+.status-change { display: grid; gap: 5px; font-size: 12px; color: var(--muted); }
+.status-change select { width: auto; min-width: 150px; }
+.status-tag.done { color: var(--teal); }
+.status-tag.cancelled { color: var(--muted); }
+.record-library { margin: 18px 0 26px; padding: 18px; border: 1px solid var(--line); background: var(--surface); }
+.record-library > .pane-heading h2 { margin: 4px 0 0; font: 700 20px var(--font-display), sans-serif; }
+.record-library > .pane-heading h2 small { color: var(--muted); font: 500 11px var(--mono); }
+.record-library .data-row { padding-inline: 0; }
+.record-library .data-row p, .data-row p { color: var(--muted); line-height: 1.5; }
+.record-library .task-compose { margin-inline: 0; }
+.resolve-details { min-width: min(100%, 260px); font-size: 13px; }
+.resolve-details summary { color: var(--amber-ink); font-weight: 700; cursor: pointer; }
+.resolve-details label { display: grid; gap: 6px; margin: 12px 0; }
+.resolve-details input, .project-edit textarea { width: 100%; min-height: 40px; border: 1px solid var(--line); padding: 9px; color: var(--ink); background: var(--paper); font: 13px/1.5 var(--font-ui), sans-serif; }
+.attachment-upload { display: grid; grid-template-columns: 1fr 1fr auto; gap: 12px; align-items: end; padding: 16px 0; border-bottom: 1px solid var(--line); }
+.attachment-upload label { display: grid; gap: 7px; font-size: 12px; font-weight: 600; }
+.attachment-upload input:not([type="file"]) { min-height: 40px; border: 1px solid var(--line); padding: 8px; background: var(--paper); }
+.attachment-upload input[type="file"] { width: 100%; font-size: 12px; }
+.project-description { max-width: 70ch; white-space: pre-wrap; }
+.project-edit { margin-top: 10px; }
+.project-edit textarea { display: block; min-height: 110px; resize: vertical; }
+.release-toolbar { display: flex; justify-content: flex-end; margin-bottom: 14px; }
+.release-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.destructive-action { color: var(--coral) !important; }
+.data-row { gap: 14px; }
+@media (max-width: 719px) { .record-library { margin-inline: -2px; padding: 14px; } .record-library > .pane-heading { align-items: end; } .release-actions { align-items: flex-end; flex-direction: column; } .attachment-upload { grid-template-columns: 1fr; } }
+.access-screen[role="status"] { font: 600 14px var(--font-ui), sans-serif; color: var(--muted); }
+@keyframes case-file-reveal { from { opacity: .8; transform: translateX(12px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes case-file-fade { from { opacity: .8; } to { opacity: 1; } }
+
+@media (max-width: 719px) {
+  .page-heading { align-items: end; gap: 12px; }
+  .new-task-button { min-height: 40px; padding-inline: 11px; font-size: 12px; }
+  .task-compose { margin-inline: -2px; padding: 16px; }
+  .record-pane.is-open { animation: case-file-reveal 200ms var(--ease-out) both; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto !important; }
+  .record-pane.is-open { animation: case-file-fade 160ms var(--ease-out) both; }
+  .skeleton-line { animation: none; }
+  .primary-action, .navigation-link, .filter-button, .queue-item { transition: none; }
 }
 
 * { box-sizing: border-box; }
@@ -132,10 +193,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   padding: 6px 8px 5px;
 }
 .mobile-navigation-wrap .navigation-link {
+	flex: 1 1 0;
   min-width: 0;
   min-height: 48px;
   justify-content: center;
-  padding: 0 10px;
+  padding: 0 4px;
   border-radius: 5px;
   color: var(--muted);
   font-size: 12px;
@@ -467,5 +529,5 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+  html { scroll-behavior: auto !important; }
 }

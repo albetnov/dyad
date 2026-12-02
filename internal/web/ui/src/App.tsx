@@ -1,12 +1,14 @@
 import { useLocation } from '@solidjs/router';
-import { For, Loading } from 'solid-js';
+import { For, Loading, Show, createEffect, createSignal } from 'solid-js';
 import { Router } from './router';
+import { checkSession, projects, signIn } from './data/api';
 import './App.css';
 
 const destinations = [
   { label: 'Work', href: '/' },
   { label: 'Glance', href: '/glance' },
   { label: 'Find', href: '/find' },
+  { label: 'Records', href: '/records' },
   { label: 'Releases', href: '/releases' },
 ];
 
@@ -26,24 +28,49 @@ function PrimaryNavigation(props: { compact?: boolean }) {
 }
 
 export default function App() {
+  const [authenticated, setAuthenticated] = createSignal(false);
+  const [checking, setChecking] = createSignal(true);
+  const [code, setCode] = createSignal('');
+  const [loginError, setLoginError] = createSignal('');
+  const [submitting, setSubmitting] = createSignal(false);
+  createEffect(() => undefined, () => { void checkSession().then(() => setAuthenticated(true)).catch(() => {}).finally(() => setChecking(false)); });
+  const login = async (event: SubmitEvent) => {
+    event.preventDefault(); setSubmitting(true); setLoginError('');
+    try { await signIn(code()); await projects(); setAuthenticated(true); }
+    catch { setLoginError('That code did not open this Dyad session. Check the terminal and try again.'); }
+    finally { setSubmitting(false); }
+  };
   return (
     <Router>
       {(props) => (
+        <Show when={!checking()} fallback={<main class="access-screen" role="status">Opening your ledger…</main>}>
+        <Show when={authenticated()} fallback={
+          <main class="access-screen">
+            <form class="access-card" onSubmit={login}>
+              <h1>Open Dyad</h1>
+              <p>Enter the one-run access code printed in the terminal that started this server.</p>
+              <label for="access-code">Access code</label>
+              <input id="access-code" type="password" autocomplete="current-password" required value={code()} onInput={(event) => setCode(event.currentTarget.value)} />
+              <Show when={loginError()}><p class="form-error" role="alert">{loginError()}</p></Show>
+              <button class="primary-action" type="submit" disabled={submitting()}>{submitting() ? 'Opening…' : 'Open ledger'}</button>
+            </form>
+          </main>
+        }>
         <div class="application-shell">
           <aside class="desktop-rail">
             <a class="wordmark" href="/" aria-label="Dyad home">DYAD<span aria-hidden="true">.</span></a>
             <p class="rail-caption">Work ledger</p>
             <PrimaryNavigation />
-            <div class="rail-footer"><span class="connection-dot" aria-hidden="true" /><span>Sample ledger</span></div>
+            <div class="rail-footer"><span class="connection-dot" aria-hidden="true" /><span>Live ledger · this device</span></div>
           </aside>
           <div class="application-column">
             <header class="mobile-topbar">
               <a class="wordmark" href="/" aria-label="Dyad home">DYAD<span aria-hidden="true">.</span></a>
-              <span class="sample-indicator"><span class="connection-dot" aria-hidden="true" />Sample data</span>
+              <span class="sample-indicator"><span class="connection-dot" aria-hidden="true" />Live ledger</span>
             </header>
             <header class="desktop-topbar">
               <div class="breadcrumbs"><span>Dyad</span><span aria-hidden="true">/</span><span>All projects</span></div>
-              <span class="sample-indicator"><span class="connection-dot" aria-hidden="true" />Illustrative data</span>
+              <span class="sample-indicator"><span class="connection-dot" aria-hidden="true" />All projects</span>
             </header>
             <div class="route-outlet">
               <Loading fallback={<div class="route-loading" role="status">Opening the ledger…</div>}>
@@ -53,6 +80,8 @@ export default function App() {
           </div>
           <div class="mobile-navigation-wrap"><PrimaryNavigation compact /></div>
         </div>
+        </Show>
+        </Show>
       )}
     </Router>
   );

@@ -19,6 +19,9 @@ type RegisterFunc func(context.Context, project.RegisterInput) (project.Project,
 // MCPFunc runs the MCP stdio server.
 type MCPFunc func(context.Context) error
 
+// WebServeFunc launches the optional browser server.
+type WebServeFunc func(context.Context, string) error
+
 // UninstallOptions selects what an uninstall removes.
 type UninstallOptions struct {
 	RemoveBinary bool
@@ -43,6 +46,7 @@ type Deps struct {
 	Resolve     ResolveDeps
 	Version     version.Info
 	MCP         MCPFunc
+	WebServe    WebServeFunc
 	TUI         TUIFunc
 	GlobalTUI   TUIFunc
 	Setup       SetupFunc
@@ -118,6 +122,9 @@ func NewRootCommand(deps Deps) *cobra.Command {
 	root.AddCommand(newImportCommand(deps))
 	root.AddCommand(newSyncCommand(deps))
 	root.AddCommand(newMCPCommand(deps))
+	if deps.WebServe != nil {
+		root.AddCommand(newServeCommand(deps))
+	}
 	root.AddCommand(newTUICommand(deps))
 	root.AddCommand(newGlobalCommand(deps))
 	root.AddCommand(newSetupCommand(deps))

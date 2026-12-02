@@ -55,6 +55,21 @@ snapshots support moving project context between installations. Repository
 specifications are canonical files; ledger attachments may capture snapshots
 when traceability is useful.
 
+The optional browser surface follows the same boundary. `dyad serve` is added
+only to builds made with `-tags dyad_web`; that build embeds the Solid 2 client
+from `internal/web/ui/dist/client`. The standard-library HTTP adapter in
+`internal/web` owns session authentication, same-origin write checks, JSON
+transport views, and SPA delivery. `internal/app` injects the existing project,
+task, decision, question, release, and attachment services. The adapter never
+opens SQLite or constructs domain services. Web mutations therefore keep the
+same validation and change-hook synchronization as CLI writes. At startup,
+`internal/app` opens the central database and composes those services once for the server lifetime;
+request handlers reuse the same one-connection SQLite pool instead of running
+schema migrations on each request. The listener
+defaults to all interfaces for local network use; each process prints one
+random access code and stores only its digest while issuing in-memory,
+HTTP-only, same-site session cookies.
+
 ## Agent context
 
 MCP v2 `start_task` claims work and returns its execution bundle in one call.

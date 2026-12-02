@@ -1784,3 +1784,41 @@ following supersession links. Markdown shows both identifiers when they differ.
 Bundles with no explicit references remain valid and do not infer decisions
 from path scopes. Broken or cyclic chains fail the bundle rather than returning
 obsolete guidance. Open question scope and anchor matching remain as in DEC-97.
+
+## P3.20 — Optional Dyad web server
+
+The web interface is an optional build feature. Build the Solid 2 + TypeScript
+client in `internal/web/ui`, then compile Go with `-tags dyad_web`; ordinary
+builds do not embed the web assets or register `dyad serve`.
+
+`dyad serve` listens on `0.0.0.0:8080` by default so a phone or laptop on the
+same network can reach it. `--listen` changes the bind address. Startup prints
+usable local URLs and a random access code valid only for that process. The
+browser exchanges the code for an in-memory session cookie. API writes require
+that cookie, an exact same-origin `Origin`, and the `X-Dyad-Request` header.
+The access code is a gate for that run, not a durable user identity. The server
+opens the central XDG database and constructs its shared feature-service graph
+once per run; all requests reuse that database pool and graph.
+
+The UI shows all registered projects and supports task creation, editing,
+acceptance criteria and scope updates, status transitions, claims, unclaims,
+and deletion; project description updates; decision creation and acceptance or
+rejection; question creation and resolution into an accepted decision; release
+declaration and guarded or forced cuts; and attachment upload, read, revision,
+and deletion. Cross-project search covers task, decision, question, release,
+and attachment metadata. Project-owned record identifiers are qualified by
+project in API paths; attachment IDs remain global. All writes pass through
+feature services.
+
+Build and run the optional variant:
+
+```sh
+cd internal/web/ui
+bun install --frozen-lockfile
+bun run build
+cd ../../..
+go build -tags dyad_web -o /tmp/dyad-web ./cmd/dyad
+/tmp/dyad-web serve
+```
+
+DEC-103 records the build boundary, authentication, and service wiring.

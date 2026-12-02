@@ -147,6 +147,20 @@ func TestMCPCommandDispatches(t *testing.T) {
 	}
 }
 
+func TestServeCommandIsOptInAndPassesListenAddress(t *testing.T) {
+	if _, _, err := execute(t, Deps{}, "serve"); err == nil {
+		t.Fatal("default command tree unexpectedly includes serve")
+	}
+	var address string
+	_, _, err := execute(t, Deps{WebServe: func(_ context.Context, listen string) error { address = listen; return nil }}, "serve", "--listen", "127.0.0.1:9000")
+	if err != nil {
+		t.Fatalf("serve: %v", err)
+	}
+	if address != "127.0.0.1:9000" {
+		t.Fatalf("listen = %q", address)
+	}
+}
+
 func TestMCPCommandErrorPropagates(t *testing.T) {
 	deps := Deps{
 		MCP: func(_ context.Context) error {
