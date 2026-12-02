@@ -30,10 +30,10 @@ function PrimaryNavigation(props: { compact?: boolean }) {
 export default function App() {
   const savedTheme = typeof localStorage === 'undefined' ? null : localStorage.getItem('dyad-theme');
   const [theme, setTheme] = createSignal<'system' | 'light' | 'dark'>(savedTheme === 'light' || savedTheme === 'dark' ? savedTheme : 'system');
-  createEffect(() => {
-    document.documentElement.dataset.theme = theme();
-    if (theme() === 'system') localStorage.removeItem('dyad-theme');
-    else localStorage.setItem('dyad-theme', theme());
+  createEffect(() => theme(), (selectedTheme) => {
+    document.documentElement.dataset.theme = selectedTheme;
+    if (selectedTheme === 'system') localStorage.removeItem('dyad-theme');
+    else localStorage.setItem('dyad-theme', selectedTheme);
   });
   const cycleTheme = () => setTheme((current) => current === 'system' ? 'dark' : current === 'dark' ? 'light' : 'system');
   const themeControl = () => <button class="theme-control" type="button" onClick={cycleTheme} aria-label={`Theme: ${theme()}. Activate to change theme.`}>Theme · {theme()}</button>;
