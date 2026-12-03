@@ -70,7 +70,7 @@ go build -tags dyad_web -o /tmp/dyad-web ./cmd/dyad
 /tmp/dyad-web serve
 ```
 
-`dyad serve` listens on the local network at port 3923 by default (`DYAD` on a phone keypad). It prints
+`dyad serve` listens on the local network at port 3923 by default: `DYAD` maps to 3-9-2-3 on a phone keypad. It prints
 reachable addresses and a per-run access code; enter that code in the browser
 on your phone or computer. Writes apply to the same central ledger as the CLI
 and MCP. Use `dyad serve --port 9000` to choose another port, or `dyad serve --listen 127.0.0.1:3923` to restrict access to this

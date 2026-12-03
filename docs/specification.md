@@ -1794,7 +1794,7 @@ client in `internal/web/ui`, then compiling Go with `-tags dyad_web`. Pass
 unless they explicitly use the `dyad_web` build tag; they do not embed the web
 assets or register `dyad serve`.
 
-`dyad serve` listens on `0.0.0.0:3923` by default (`DYAD` on a phone keypad) so a phone or laptop on the
+`dyad serve` listens on `0.0.0.0:3923` by default; `DYAD` maps to 3-9-2-3 on a phone keypad. A phone or laptop on the
 same network can reach it. `--port` changes the port while preserving the selected bind host; `--listen` sets the full bind address. Startup prints
 usable local URLs and a random access code valid only for that process. The
 browser exchanges the code for an in-memory session cookie. API writes require

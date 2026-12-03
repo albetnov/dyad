@@ -33,11 +33,13 @@ type Task struct {
 	ProjectID   string       `json:"projectId"`
 	Project     string       `json:"project"`
 	Title       string       `json:"title"`
+	ParentID    string       `json:"parentId,omitempty"`
 	Description string       `json:"description"`
 	PathScopes  []string     `json:"pathScopes"`
 	Status      string       `json:"status"`
 	LastSummary string       `json:"lastSummary"`
 	ClaimedBy   string       `json:"claimedBy"`
+	CreatedAt   time.Time    `json:"createdAt"`
 	UpdatedAt   time.Time    `json:"updatedAt"`
 	Criteria    []Criterion  `json:"criteria"`
 	Decisions   []RecordLink `json:"decisions"`

@@ -1,8 +1,8 @@
 export type Project = { id: string; name: string; rootPath: string; description: string };
 export type TaskStatus = 'in_progress' | 'awaiting_review' | 'blocked' | 'unassigned' | 'done' | 'cancelled';
 export type TaskRecord = {
-  id: string; projectId: string; title: string; project: string; status: TaskStatus;
-  summary: string; claimedBy: string; updated: string; updatedAt: string; description: string;
+  id: string; projectId: string; title: string; project: string; parentId: string; status: TaskStatus;
+  summary: string; claimedBy: string; createdAt: string; updated: string; updatedAt: string; description: string;
   pathScopes: string[];
   criteria: { text: string; done: boolean }[];
   decisions: { id: string; title: string; status: string }[];
@@ -34,7 +34,7 @@ export const checkSession = () => request<Project[]>('/api/projects', {}, false)
 export const tasks = async (project: Project): Promise<TaskRecord[]> => {
   const rows = await request<any[]>(`/api/projects/${encodeURIComponent(project.id)}/tasks`);
   return rows.map((row) => ({
-    id: row.id, projectId: row.projectId, title: row.title, project: row.project,
+    id: row.id, projectId: row.projectId, title: row.title, project: row.project, parentId: row.parentId ?? '', createdAt: row.createdAt,
     status: row.status, summary: row.lastSummary || row.description || 'No status summary yet.',
     description: row.description, pathScopes: row.pathScopes ?? [], claimedBy: row.claimedBy, updatedAt: row.updatedAt, updated: new Date(row.updatedAt).toLocaleString(),
     criteria: (row.criteria ?? []).map((criterion: any) => ({ text: criterion.text, done: criterion.satisfied })),

@@ -12,6 +12,29 @@ const nextStatus: Partial<Record<TaskStatus, TaskStatus[]>> = {
   unassigned: ['cancelled'], in_progress: ['awaiting_review', 'blocked', 'done', 'cancelled'],
   awaiting_review: ['in_progress', 'blocked', 'done', 'cancelled'], blocked: ['in_progress', 'cancelled'],
 };
+type QueueRow = { task: TaskRecord; depth: number; hasChildren: boolean; collapsed: boolean };
+const taskKey = (task: TaskRecord) => `${task.projectId}:${task.id}`;
+const parentKey = (task: TaskRecord) => task.parentId ? `${task.projectId}:${task.parentId}` : '';
+function newestFirst(a: TaskRecord, b: TaskRecord) {
+  const byCreatedAt = Date.parse(b.createdAt) - Date.parse(a.createdAt);
+  if (Number.isFinite(byCreatedAt) && byCreatedAt !== 0) return byCreatedAt;
+  const byProject = a.projectId.localeCompare(b.projectId);
+  if (byProject !== 0) return byProject;
+  const aNumber = Number(a.id.match(/\d+$/)?.[0] ?? 0);
+  const bNumber = Number(b.id.match(/\d+$/)?.[0] ?? 0);
+  return aNumber - bNumber;
+}
+function isDescendantOf(task: TaskRecord, ancestorKey: string, byKey: Map<string, TaskRecord>) {
+  let parent = parentKey(task);
+  const seen = new Set<string>();
+  while (parent && !seen.has(parent)) {
+    if (parent === ancestorKey) return true;
+    seen.add(parent);
+    const parentTask = byKey.get(parent);
+    parent = parentTask ? parentKey(parentTask) : '';
+  }
+  return false;
+}
 
 export default function Home() {
   const [projectList, setProjectList] = createSignal<Project[]>([]);
@@ -19,6 +42,7 @@ export default function Home() {
   const [filter, setFilter] = createSignal<QueueFilter>('all');
   const [projectID, setProjectID] = createSignal('all');
   const [selectedID, setSelectedID] = createSignal('');
+  const [collapsedGroups, setCollapsedGroups] = createSignal<Record<string, boolean>>({});
   const [mobileDetailOpen, setMobileDetailOpen] = createSignal(false);
   const [loading, setLoading] = createSignal(true);
   const [error, setError] = createSignal('');
@@ -47,7 +71,59 @@ export default function Home() {
     (projectID() === 'all' || task.projectId === projectID()) &&
     (filter() === 'all' ? task.status !== 'done' && task.status !== 'cancelled' : task.status === filter()),
   ));
+  const queueRows = createMemo<QueueRow[]>(() => {
+    const matchingTasks = visibleTasks();
+    if (!matchingTasks.length) return [];
+
+    const inProject = records().filter((task) => projectID() === 'all' || task.projectId === projectID());
+    const byKey = new Map(inProject.map((task) => [taskKey(task), task]));
+    const included = new Set<string>();
+    for (const task of matchingTasks) {
+      let current: TaskRecord | undefined = task;
+      for (let depth = 0; current && depth <= inProject.length; depth += 1) {
+        included.add(taskKey(current));
+        current = byKey.get(parentKey(current));
+      }
+    }
+
+    const children = new Map<string, TaskRecord[]>();
+    const roots: TaskRecord[] = [];
+    for (const task of inProject) {
+      if (!included.has(taskKey(task))) continue;
+      const parent = parentKey(task);
+      if (parent && included.has(parent)) children.set(parent, [...(children.get(parent) ?? []), task]);
+      else roots.push(task);
+    }
+    roots.sort(newestFirst);
+    for (const siblings of children.values()) siblings.sort(newestFirst);
+
+    const filtered = filter() !== 'all';
+    const collapsed = collapsedGroups();
+    const rows: QueueRow[] = [];
+    const walk = (task: TaskRecord, depth: number) => {
+      const key = taskKey(task);
+      const descendants = children.get(key) ?? [];
+      const isCollapsed = !filtered && descendants.length > 0 && (collapsed[key] ?? task.status === 'done');
+      rows.push({ task, depth, hasChildren: descendants.length > 0, collapsed: isCollapsed });
+      if (!isCollapsed) for (const child of descendants) walk(child, depth + 1);
+    };
+    for (const root of roots) walk(root, 0);
+    return rows;
+  });
   const selectedTask = createMemo(() => records().find((task) => `${task.projectId}:${task.id}` === selectedID()));
+  createEffect(() => ({ rows: queueRows(), selected: selectedID() }), ({ rows, selected }) => {
+    if (rows.length && !rows.some((row) => taskKey(row.task) === selected)) setSelectedID(taskKey(rows[0].task));
+  });
+  const toggleGroup = (row: QueueRow) => {
+    const key = taskKey(row.task);
+    const nextCollapsed = !row.collapsed;
+    if (nextCollapsed) {
+      const byKey = new Map(records().map((task) => [taskKey(task), task]));
+      const selected = byKey.get(selectedID());
+      if (selected && isDescendantOf(selected, key, byKey)) setSelectedID(key);
+    }
+    setCollapsedGroups((current) => ({ ...current, [key]: nextCollapsed }));
+  };
   const clearFilters = () => { setFilter('all'); setProjectID('all'); };
   const saveNew = async (event: SubmitEvent) => {
     event.preventDefault(); const project = projectList().find((item) => item.id === projectID()) ?? projectList()[0];
@@ -103,10 +179,13 @@ export default function Home() {
         <header class="pane-heading"><h2 id="queue-heading">Active queue</h2><span class="record-count" aria-live="polite">{loading() ? 'Loading…' : `${visibleTasks().length} tasks`}</span></header>
         <Show when={loading()}><div class="skeleton-list" role="status" aria-label="Loading tasks"><For each={[1, 2, 3]}>{() => <div class="skeleton-row"><span class="skeleton-line short"/><span class="skeleton-line long"/><span class="skeleton-line medium"/></div>}</For></div></Show>
         <Show when={!loading() && !error() && visibleTasks().length === 0}><div class="queue-state"><h3>Queue clear</h3><p>There are no tasks in this view. Try another filter or add a task.</p><button class="text-action" type="button" onClick={clearFilters}>Show all open tasks</button></div></Show>
-        <Show when={!loading() && visibleTasks().length > 0}><div class="queue-list" role="list" aria-label="Open tasks"><For each={visibleTasks()}>{(task) => <button type="button" role="listitem" class={['queue-item', { selected: selectedID() === `${task.projectId}:${task.id}` }]} aria-pressed={selectedID() === `${task.projectId}:${task.id}` ? 'true' : 'false'} onClick={() => { setSelectedID(`${task.projectId}:${task.id}`); setMobileDetailOpen(true); setEditing(false); }}>
-          <span class="queue-item-top"><span class="record-id">{task.id}</span><span class={`status-tag ${task.status.replace('_', '-')}`}>{labels[task.status]}</span></span>
-          <span class="queue-item-title">{task.title}</span><span class="queue-item-meta"><span>{task.project}</span><span>{task.updated}</span></span>
-        </button>}</For></div></Show>
+        <Show when={!loading() && visibleTasks().length > 0}><div class="queue-list" role="list" aria-label="Open tasks"><For each={queueRows()}>{(row) => <div role="listitem" class={['queue-item', { selected: selectedID() === taskKey(row.task) }]} style={{ 'padding-left': `${14 + Math.min(row.depth, 6) * 18}px` }}>
+          <Show when={row.hasChildren && filter() === 'all'} fallback={<span class="queue-tree-space" aria-hidden="true"/>}><button type="button" class="queue-tree-toggle" aria-expanded={row.collapsed ? 'false' : 'true'} aria-label={`${row.collapsed ? 'Expand' : 'Collapse'} ${row.task.title}`} onClick={() => toggleGroup(row)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d={row.collapsed ? 'm6 3 5 5-5 5' : 'm3 6 5 5 5-5'}/></svg></button></Show>
+          <button type="button" class="queue-item-main" aria-pressed={selectedID() === taskKey(row.task) ? 'true' : 'false'} onClick={() => { setSelectedID(taskKey(row.task)); setMobileDetailOpen(true); setEditing(false); }}>
+            <span class="queue-item-top"><span class="record-id">{row.task.id}</span><span class={`status-tag ${row.task.status.replace('_', '-')}`}>{labels[row.task.status]}</span></span>
+            <span class="queue-item-title">{row.task.title}</span><span class="queue-item-meta"><span>{row.task.project}</span><span>{row.task.updated}</span></span>
+          </button>
+        </div>}</For></div></Show>
       </section>
       <aside class={['record-pane', { 'is-open': mobileDetailOpen() }]} aria-label="Selected task details">
         <Show when={selectedTask()} fallback={<div class="empty-detail"><h2>Select a task</h2><p>Choose a row to review its summary and execution context.</p></div>}>

@@ -55,9 +55,27 @@
 .record-library { margin: 18px 0 26px; padding: 18px; border: 1px solid var(--line); background: var(--surface); }
 .record-library > .pane-heading h2 { margin: 4px 0 0; font: 700 20px var(--font-display), sans-serif; }
 .record-library > .pane-heading h2 small { color: var(--muted); font: 500 11px var(--mono); }
-.record-library .data-row { padding-inline: 0; }
+.record-library .data-list { border: 0; border-radius: 0; background: transparent; }
+.record-library .data-row { padding-inline: 16px; }
 .record-library .data-row p, .data-row p { color: var(--muted); line-height: 1.5; }
 .record-library .task-compose { margin-inline: 0; }
+.record-library .decision-row { align-items: flex-start; gap: 24px; padding: 17px 16px; }
+.decision-copy { min-width: 0; flex: 1 1 auto; }
+.decision-meta { display: flex; align-items: center; gap: 9px; margin-bottom: 8px; }
+.decision-meta .record-id { color: var(--muted); }
+.record-library .decision-row h2 { overflow-wrap: anywhere; font-size: 16px; line-height: 1.35; }
+.decision-status.accepted { border-color: #8ac3b4; color: var(--teal); background: var(--teal-wash); }
+.decision-status.proposed { border-color: #dcc88e; color: var(--amber-ink); background: var(--amber-wash); }
+.decision-status.rejected { border-color: #dcaaa3; color: var(--coral); background: var(--coral-wash); }
+.decision-status.superseded { border-color: var(--line-strong); color: var(--muted); background: var(--paper); }
+.decision-outcome, .decision-context { display: grid; grid-template-columns: 68px minmax(0, 1fr); align-items: baseline; gap: 10px; }
+.decision-outcome { margin-top: 12px; padding: 11px 13px; border-radius: 4px; background: var(--amber-wash); }
+.record-library .decision-outcome p { margin: 0; color: var(--ink); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.decision-field-label { color: var(--amber-ink); font-size: 10px; font-weight: 700; letter-spacing: .045em; text-transform: uppercase; }
+.decision-context { margin-top: 10px; padding-inline: 13px; }
+.decision-context .decision-field-label { color: var(--muted); }
+.record-library .decision-context p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.decision-actions { flex: 0 0 auto; padding-top: 26px; }
 @media (max-width: 719px) {
   .page-heading { min-width: 0; flex-wrap: wrap; gap: 12px; }
   .page-heading > * { min-width: 0; }
@@ -69,7 +87,7 @@
 .resolve-details summary { color: var(--amber-ink); font-weight: 700; cursor: pointer; }
 .resolve-details label { display: grid; gap: 6px; margin: 12px 0; }
 .resolve-details input, .project-edit textarea { width: 100%; min-height: 40px; border: 1px solid var(--line); padding: 9px; color: var(--ink); background: var(--paper); font: 13px/1.5 var(--font-ui), sans-serif; }
-.attachment-upload { display: grid; grid-template-columns: 1fr 1fr auto; gap: 12px; align-items: end; padding: 16px 0; border-bottom: 1px solid var(--line); }
+.attachment-upload { display: grid; grid-template-columns: 1fr 1fr auto; gap: 12px; align-items: end; padding: 16px 14px; border-bottom: 1px solid var(--line); }
 .attachment-upload label { display: grid; gap: 7px; font-size: 12px; font-weight: 600; }
 .attachment-upload input:not([type="file"]) { min-height: 40px; border: 1px solid var(--line); padding: 8px; background: var(--paper); }
 .attachment-upload input[type="file"] { width: 100%; font-size: 12px; }
@@ -80,7 +98,7 @@
 .release-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 .destructive-action { color: var(--coral) !important; }
 .data-row { gap: 14px; }
-@media (max-width: 719px) { .record-library { margin-inline: -2px; padding: 14px; } .record-library > .pane-heading { align-items: end; } .release-actions { align-items: flex-end; flex-direction: column; } .attachment-upload { grid-template-columns: 1fr; } }
+@media (max-width: 719px) { .record-library { margin-inline: -2px; padding: 14px; } .record-library > .pane-heading { align-items: end; } .release-actions { align-items: flex-end; flex-direction: column; } .attachment-upload { grid-template-columns: 1fr; } .record-library .decision-row { flex-direction: column; gap: 8px; } .decision-actions { padding-top: 0; } }
 .access-screen[role="status"] { font: 600 14px var(--font-ui), sans-serif; color: var(--muted); }
 @keyframes case-file-reveal { from { opacity: .8; transform: translateX(12px); } to { opacity: 1; transform: translateX(0); } }
 @keyframes case-file-fade { from { opacity: .8; } to { opacity: 1; } }
@@ -342,19 +360,49 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .record-count { color: var(--muted); font-size: 11px; }
 .queue-list { display: grid; }
 .queue-item {
-  display: grid;
+  display: flex;
   width: 100%;
+  min-width: 0;
   min-height: 102px;
-  gap: 6px;
-  padding: 13px 14px 12px;
+  align-items: stretch;
+  gap: 8px;
+  padding-right: 14px;
   border: 0;
   border-bottom: 1px solid #e7e4dc;
   color: var(--ink);
   background: transparent;
-  text-align: left;
-  cursor: pointer;
   transition: background-color 180ms ease-out;
 }
+.queue-item-main {
+  display: grid;
+  min-width: 0;
+  flex: 1 1 auto;
+  align-content: center;
+  gap: 6px;
+  padding: 13px 0 12px;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.queue-tree-toggle, .queue-tree-space { width: 24px; flex: 0 0 24px; }
+.queue-tree-toggle {
+  display: grid;
+  height: 28px;
+  flex: 0 0 24px;
+  align-self: flex-start;
+  place-items: center;
+  margin-top: 12px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: var(--amber-ink);
+  background: transparent;
+  cursor: pointer;
+}
+.queue-tree-toggle svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7; }
+.queue-tree-toggle:hover { border-color: var(--line); background: var(--surface); }
 .queue-item:last-child { border-bottom: 0; }
 .queue-item:hover { background: #f7f5ef; }
 .queue-item.selected {

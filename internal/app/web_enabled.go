@@ -666,5 +666,9 @@ func webTask(projectName string, t task.Task) web.Task {
 	if t.ClaimedBy != nil {
 		claim = *t.ClaimedBy
 	}
-	return web.Task{ID: t.Number.String(), ProjectID: t.ProjectID.String(), Project: projectName, Title: t.Title, Description: t.Description, PathScopes: t.PathScopes, Status: t.Status.String(), LastSummary: t.LastSummary, ClaimedBy: claim, UpdatedAt: t.UpdatedAt, Criteria: criteria}
+	parentID := ""
+	if t.ParentNumber != nil {
+		parentID = t.ParentNumber.String()
+	}
+	return web.Task{ID: t.Number.String(), ProjectID: t.ProjectID.String(), Project: projectName, Title: t.Title, ParentID: parentID, Description: t.Description, PathScopes: t.PathScopes, Status: t.Status.String(), LastSummary: t.LastSummary, ClaimedBy: claim, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt, Criteria: criteria}
 }
