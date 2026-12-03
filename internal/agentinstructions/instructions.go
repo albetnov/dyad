@@ -12,4 +12,4 @@ const MCP = "Dyad is a local project task ledger.\n" +
 	"4. Use `raise_open_question` for ambiguity and `update_task_status` to block work when an answer is required.\n" +
 	"5. Use `record_decision` with a stable request_id for consequential architectural decisions and supersede stale constraints when appropriate. Routine implementation choices and deferrals need no ADR; use task summaries for remaining work.\n" +
 	"6. Use `attach_file` for evidence and `get_attachment` to read it.\n" +
-	"7. Use `update_task_status` to report progress. Once every acceptance criterion is satisfied, use `complete_task` with a stable request_id and a summary naming decisions, verification, and deferred scope.\n"
+	"7. Use `update_task_status` to report progress. Once every acceptance criterion is satisfied, use `complete_task` with a stable request_id and a summary naming decisions, verification, and deferred scope. If a done task's original outcome needs more work, use `reopen_task` with a reason; never move done back to active with `update_task_status`.\n"

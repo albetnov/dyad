@@ -145,6 +145,29 @@ func (r *fakeRepository) UpdateStatus(_ context.Context, id core.TaskID, from St
 	return r.decorate(task), nil
 }
 
+func (r *fakeRepository) Reopen(_ context.Context, id core.TaskID, reason string, criteria []AcceptanceCriterion, at time.Time) (Task, error) {
+	item, ok := r.tasks[id]
+	if !ok {
+		return Task{}, core.ErrNotFound
+	}
+	if item.Status != StatusDone {
+		return Task{}, core.ErrConflict
+	}
+	item.Status = StatusUnassigned
+	item.LastSummary = reason
+	item.AcceptanceCriteria = append([]AcceptanceCriterion(nil), criteria...)
+	item.ClaimedBy = nil
+	item.ClaimedByHarness = nil
+	item.ClaimedByModel = nil
+	item.ClaimedBySession = nil
+	item.ClaimedAt = nil
+	item.CompletionRatio = nil
+	item.PartialReasonDecisionID = nil
+	item.UpdatedAt = at
+	r.tasks[id] = item
+	return r.decorate(item), nil
+}
+
 func (r *fakeRepository) UpdateInfo(_ context.Context, id core.TaskID, update InfoUpdate, at time.Time) (Task, error) {
 	task, ok := r.tasks[id]
 	if !ok {
@@ -699,6 +722,39 @@ func TestUpdateStatus(t *testing.T) {
 	}
 	if !updated.UpdatedAt.Equal(testNow) {
 		t.Fatalf("UpdatedAt = %v, want %v", updated.UpdatedAt, testNow)
+	}
+}
+
+func TestReopenResetsCriteriaAndRequiresReason(t *testing.T) {
+	service, repo := newTestService()
+	created, err := service.Add(context.Background(), AddInput{
+		ProjectID:          1,
+		Title:              "Verify outcome",
+		AcceptanceCriteria: []AcceptanceCriterion{{Text: "Original criterion", Satisfied: true}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := repo.tasks[created.ID]
+	done.Status = StatusDone
+	done.LastSummary = "Previously completed"
+	repo.tasks[created.ID] = done
+	if _, err := service.Reopen(context.Background(), ReopenInput{TaskID: created.ID}); !errors.Is(err, core.ErrInvalidInput) {
+		t.Fatalf("Reopen(without reason) error = %v, want invalid input", err)
+	}
+	updated, err := service.Reopen(context.Background(), ReopenInput{
+		TaskID:                created.ID,
+		Reason:                "A required edge case failed",
+		NewAcceptanceCriteria: []AcceptanceCriterion{{Text: "Edge case passes", Satisfied: true}},
+	})
+	if err != nil {
+		t.Fatalf("Reopen() error = %v", err)
+	}
+	if updated.Status != StatusUnassigned || updated.LastSummary != "A required edge case failed" {
+		t.Fatalf("reopened task = %+v", updated)
+	}
+	if len(updated.AcceptanceCriteria) != 2 || updated.AcceptanceCriteria[0].Satisfied || updated.AcceptanceCriteria[1].Satisfied {
+		t.Fatalf("reopened criteria = %+v, want both unverified", updated.AcceptanceCriteria)
 	}
 }
 

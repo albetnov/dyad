@@ -21,7 +21,7 @@ func TestV2ContractReviewCatalogAndDescriptions(t *testing.T) {
 		"attach_file", "complete_task", "create_task", "cut_release", "declare_release", "delete_attachment", "delete_task",
 		"download_attachment", "get_attachment", "get_decision", "get_project", "get_question", "get_release", "get_task", "get_task_execution_bundle",
 		"list_attachments", "list_decisions", "list_questions", "list_releases", "list_tasks", "raise_open_question", "record_decision", "resolve_open_question", "search",
-		"start_task", "supersede_attachment", "supersede_decision", "update_attachment", "update_decision_status", "update_project", "update_task", "update_task_status",
+		"reopen_task", "start_task", "supersede_attachment", "supersede_decision", "update_attachment", "update_decision_status", "update_project", "update_task", "update_task_status",
 	}
 	got := make([]string, 0, len(listing.Tools))
 	byName := make(map[string]*mcpgo.Tool, len(listing.Tools))
@@ -51,6 +51,7 @@ func TestV2ContractReviewCatalogAndDescriptions(t *testing.T) {
 	for name, fragment := range map[string]string{
 		"start_task":                "claims are self-reported coordination metadata",
 		"complete_task":             "does not verify code",
+		"reopen_task":               "corrective child",
 		"record_decision":           "not routine implementation choices",
 		"supersede_decision":        "accepted replacement first",
 		"raise_open_question":       "do not use for routine planning",
@@ -91,7 +92,7 @@ func TestV2SchemaConstraintsMatchDocumentedRanges(t *testing.T) {
 		t.Errorf("get_attachment.offset minimum = %v, want 0", min)
 	}
 	for _, pair := range []struct{ name, field string }{
-		{"start_task", "request_id"}, {"complete_task", "request_id"}, {"record_decision", "request_id"},
+		{"start_task", "request_id"}, {"complete_task", "request_id"}, {"reopen_task", "request_id"}, {"record_decision", "request_id"},
 		{"get_task", "task_id"}, {"get_decision", "decision_id"}, {"supersede_decision", "superseded_by"},
 		{"get_question", "question_id"}, {"get_release", "release_id"}, {"get_attachment", "attachment_id"},
 	} {

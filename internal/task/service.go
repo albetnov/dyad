@@ -89,6 +89,13 @@ type UpdateStatusInput struct {
 	PartialReasonDecisionID *core.DecisionID
 }
 
+// ReopenInput describes reopening completed work for another verification cycle.
+type ReopenInput struct {
+	TaskID                core.TaskID
+	Reason                string
+	NewAcceptanceCriteria []AcceptanceCriterion
+}
+
 // UpdateInfoInput describes editable task metadata. Nil fields are unchanged.
 type UpdateInfoInput struct {
 	TaskID             core.TaskID
@@ -237,6 +244,18 @@ func (s *Service) Get(ctx context.Context, id core.TaskID) (Task, error) {
 	return found, nil
 }
 
+// HasChildren reports whether a task currently has child tasks.
+func (s *Service) HasChildren(ctx context.Context, id core.TaskID) (bool, error) {
+	if !id.Valid() {
+		return false, fmt.Errorf("%w: task id is required", core.ErrInvalidInput)
+	}
+	hasChildren, err := s.repo.HasChildren(ctx, id)
+	if err != nil {
+		return false, fmt.Errorf("check task children: %w", err)
+	}
+	return hasChildren, nil
+}
+
 // GetByNumber resolves a project-local task number.
 func (s *Service) GetByNumber(ctx context.Context, projectID core.ProjectID, number core.TaskNumber) (Task, error) {
 	if !projectID.Valid() {
@@ -338,6 +357,41 @@ func (s *Service) UpdateStatus(ctx context.Context, input UpdateStatusInput) (Ta
 	)
 	if err != nil {
 		return Task{}, fmt.Errorf("update task status: %w", err)
+	}
+	s.onChange.Notify(ctx, updated.ProjectID)
+	return updated, nil
+}
+
+// Reopen returns a done task to the active queue and resets its criteria so
+// they must be verified again. New criteria are appended as unverified.
+func (s *Service) Reopen(ctx context.Context, input ReopenInput) (Task, error) {
+	if !input.TaskID.Valid() {
+		return Task{}, fmt.Errorf("%w: task id is required", core.ErrInvalidInput)
+	}
+	reason := strings.TrimSpace(input.Reason)
+	if reason == "" {
+		return Task{}, fmt.Errorf("%w: reopen reason is required", core.ErrInvalidInput)
+	}
+	current, err := s.repo.Get(ctx, input.TaskID)
+	if err != nil {
+		return Task{}, fmt.Errorf("load task: %w", err)
+	}
+	if current.Status != StatusDone {
+		return Task{}, fmt.Errorf("%w: only done tasks can be reopened", core.ErrConflict)
+	}
+	if len(input.NewAcceptanceCriteria) > 0 {
+		added, err := normalizeAcceptanceCriteria(input.NewAcceptanceCriteria)
+		if err != nil {
+			return Task{}, err
+		}
+		current.AcceptanceCriteria = append(current.AcceptanceCriteria, added...)
+	}
+	for i := range current.AcceptanceCriteria {
+		current.AcceptanceCriteria[i].Satisfied = false
+	}
+	updated, err := s.repo.Reopen(ctx, input.TaskID, reason, current.AcceptanceCriteria, s.clock.Now())
+	if err != nil {
+		return Task{}, fmt.Errorf("reopen task: %w", err)
 	}
 	s.onChange.Notify(ctx, updated.ProjectID)
 	return updated, nil

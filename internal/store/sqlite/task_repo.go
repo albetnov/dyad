@@ -200,6 +200,41 @@ func (r *TaskRepository) UpdateStatus(ctx context.Context, id core.TaskID, from 
 	return r.Get(ctx, id)
 }
 
+// Reopen returns a completed task to unassigned, clearing stale claims and
+// partial-delivery metadata in one guarded write.
+func (r *TaskRepository) Reopen(ctx context.Context, id core.TaskID, reason string, criteria []task.AcceptanceCriterion, at time.Time) (task.Task, error) {
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&taskRow{}).
+			Where("id = ? AND status = ?", int64(id), string(task.StatusDone)).
+			UpdateColumns(map[string]any{
+				"status":                     string(task.StatusUnassigned),
+				"claimed_by":                 nil,
+				"claimed_by_harness":         nil,
+				"claimed_by_model":           nil,
+				"claimed_by_session":         nil,
+				"claimed_at":                 nil,
+				"last_summary":               reason,
+				"completion_ratio":           nil,
+				"partial_reason_decision_id": nil,
+				"updated_at":                 at,
+			})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			if _, err := gorm.G[taskRow](tx).Where("id = ?", int64(id)).First(ctx); err != nil {
+				return translateError(err)
+			}
+			return fmt.Errorf("%w: task %s is no longer done", core.ErrConflict, id)
+		}
+		return replaceTaskAcceptanceCriteria(ctx, tx, int64(id), criteria)
+	})
+	if err != nil {
+		return task.Task{}, translateError(err)
+	}
+	return r.Get(ctx, id)
+}
+
 // UpdateInfo applies metadata changes without touching status, claim metadata,
 // or the last status summary.
 func (r *TaskRepository) UpdateInfo(ctx context.Context, id core.TaskID, update task.InfoUpdate, at time.Time) (task.Task, error) {

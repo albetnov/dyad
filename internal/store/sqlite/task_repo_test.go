@@ -515,6 +515,39 @@ func TestTaskRepositoryPartialTracking(t *testing.T) {
 	}
 }
 
+func TestTaskRepositoryReopenClearsClaimAndPartialState(t *testing.T) {
+	db := openTestDB(t)
+	repo := NewTaskRepository(db.Gorm)
+	claimed := "agent-a"
+	created := createTestTask(t, repo, task.Task{
+		ProjectID: 1,
+		Title:     "Completed task",
+		Status:    task.StatusDone,
+		ClaimedBy: &claimed,
+		AcceptanceCriteria: []task.AcceptanceCriterion{
+			{Text: "Previously verified", Satisfied: true},
+		},
+	})
+	updatedAt := testNow.Add(time.Minute)
+	criteria := []task.AcceptanceCriterion{{Text: "Previously verified", Satisfied: false}}
+	updated, err := repo.Reopen(context.Background(), created.ID, "Reopened: verification failed", criteria, updatedAt)
+	if err != nil {
+		t.Fatalf("Reopen() error = %v", err)
+	}
+	if updated.Status != task.StatusUnassigned || updated.LastSummary != "Reopened: verification failed" {
+		t.Fatalf("Reopen() task = %+v", updated)
+	}
+	if updated.ClaimedBy != nil || updated.ClaimedAt != nil {
+		t.Fatalf("reopened task retained claim: %+v", updated)
+	}
+	if !updated.UpdatedAt.Equal(updatedAt) {
+		t.Fatalf("UpdatedAt = %v, want %v", updated.UpdatedAt, updatedAt)
+	}
+	if len(updated.AcceptanceCriteria) != 1 || updated.AcceptanceCriteria[0].Satisfied {
+		t.Fatalf("criteria = %+v, want repository to persist reopened criteria", updated.AcceptanceCriteria)
+	}
+}
+
 func TestTaskRepositoryUpdateStatusNotFound(t *testing.T) {
 	db := openTestDB(t)
 	repo := NewTaskRepository(db.Gorm)

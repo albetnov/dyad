@@ -53,7 +53,7 @@ func addTool[In, Out any](sdk *mcpgo.Server, tool *mcpgo.Tool, handler mcpgo.Too
 			}
 		}
 		switch tool.Name {
-		case "start_task", "complete_task", "record_decision":
+		case "start_task", "complete_task", "reopen_task", "record_decision":
 			if property := schema.Properties["request_id"]; property != nil {
 				property.MinLength = jsonschema.Ptr(1)
 			}
@@ -158,7 +158,7 @@ func addTool[In, Out any](sdk *mcpgo.Server, tool *mcpgo.Tool, handler mcpgo.Too
 
 func requiredIdentifierFields(name string) []string {
 	switch name {
-	case "get_task", "complete_task", "get_task_execution_bundle", "start_task", "update_task", "update_task_status", "delete_task":
+	case "get_task", "complete_task", "reopen_task", "get_task_execution_bundle", "start_task", "update_task", "update_task_status", "delete_task":
 		return []string{"task_id"}
 	case "get_decision", "update_decision_status":
 		return []string{"decision_id"}
@@ -184,11 +184,12 @@ func toolDescription(name string) string {
 		"create_task":               "Create a task in the current project. Use for independently meaningful work; set start=true to also claim it and receive execution context. Creating without start does not claim it. Returns the task and, when started, its context; start=true requires request_id. Use this once per task.",
 		"list_tasks":                "Read up to 10 task summaries by default (max 100) with status, release, claim, or criteria filters. Non-done tasks come before done tasks, newest first within each group; use statuses for active work or status=done for completed work. Use get_task for one record or get_task_execution_bundle for working context. Returns a cursor.",
 		"get_task":                  "Read one task by task_id in the current project or project_id. Use for a known task's full record; use get_task_execution_bundle when you need related context. Returns the task; no records change. ",
-		"complete_task":             "Record a task as complete after its acceptance criteria are reported satisfied. Requires a summary and stable request_id; this records reported state and does not verify code. Returns the completed task. For remaining work, use update_task_status instead. ",
+		"complete_task":             "Record a task as complete after its acceptance criteria are reported satisfied. Requires a summary and stable request_id; this records reported state and does not verify code. Returns the completed task. Use update_task_status for progress and reopen_task when completed work needs resuming.",
+		"reopen_task":               "Reopen a completed task when its original outcome still needs work. Requires a reason and stable request_id. Existing acceptance criteria are reset for verification; optional new criteria are appended. A task with children gets a corrective child. Set start=true to claim the actionable task and return its execution context in this call. Use a follow-up task for independent work.",
 		"get_task_execution_bundle": "Read prompt-ready context for a task, including its parent, children, relevant questions, attachments, and explicit decision references with effective decisions. Use before implementation when context is needed; use get_task for only the task record. Returns JSON by default or Markdown when format=markdown; no records change.",
 		"start_task":                "Claim an existing task and return its execution context, including the task bundle, in the same call. Use to begin work; claims are self-reported coordination metadata and never lock files or authorize updates. A competing claimant requires takeover=true. Requires request_id; retries refresh context without repeating the claim. ",
 		"update_task":               "Update task metadata while leaving lifecycle status and claim metadata alone. Omitted fields stay unchanged; empty strings or arrays clear supported optional fields. Use update_task_status for progress or completion. Returns the updated task. Use this once per task.",
-		"update_task_status":        "Move a task through its lifecycle and optionally record a progress summary or partial completion ratio. Claims do not authorize or block this write. Use complete_task for terminal completion with acceptance criteria; returns the updated task.",
+		"update_task_status":        "Move a non-terminal task through its lifecycle and optionally record a progress summary or partial completion ratio. Returns the updated task. Claims do not authorize or block this write. Use complete_task for completion; a done task cannot be moved back to active status here and requires reopen_task with a reason.",
 		"delete_task":               "Permanently delete a leaf task. Use only when the record should be removed; tasks with children must first be reparented or deleted. Returns the deletion result; this cannot be undone through MCP. Use this once per task.",
 		"record_decision":           "Create a consequential architectural decision as proposed or accepted. Use for durable architectural constraints, not routine implementation choices. Requires request_id; to replace a decision in this call, set supersedes_id with accepted status, or create an accepted replacement and link it with supersede_decision. Returns the decision. ",
 		"list_decisions":            "Read up to 10 decision summaries by default (max 100), ordered accepted, proposed, rejected, then superseded; newest first within each status. Use status=accepted for current guidance or status=proposed for review; use get_decision for one full record. Returns a cursor.",
@@ -362,7 +363,7 @@ func isDestructiveTool(name string) bool {
 }
 func isReplayableWrite(name string) bool {
 	switch name {
-	case "start_task", "complete_task", "record_decision":
+	case "start_task", "complete_task", "reopen_task", "record_decision":
 		return true
 	}
 	return false
@@ -432,6 +433,7 @@ func New(ctx context.Context, projectID core.ProjectID, projects *project.Servic
 
 	addTool(s.sdk, &mcpgo.Tool{Name: "get_task", Description: "Return one task by ID from the current project or a specified project. Use named reads for individual records."}, s.getTask)
 	addTool(s.sdk, &mcpgo.Tool{Name: "complete_task", Description: "Record a task as complete after all acceptance criteria are reported satisfied. Requires a summary and request_id; this does not verify the work. Use this once per task."}, s.completeTask)
+	addTool(s.sdk, &mcpgo.Tool{Name: "reopen_task", Description: "Reopen completed work with a reason; optionally start it and return execution context."}, s.reopenTask)
 
 	addTool(s.sdk, &mcpgo.Tool{Name: "get_task_execution_bundle", Description: "Return structured task execution context. Set format=markdown for a Markdown rendering."}, s.getTaskExecutionBundleV2)
 

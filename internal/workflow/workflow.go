@@ -169,6 +169,116 @@ type CompleteInput struct {
 	Criteria           *[]task.AcceptanceCriterion
 }
 
+// ReopenInput describes a retry-safe request to resume completed work.
+type ReopenInput struct {
+	ProjectID   core.ProjectID
+	TaskID      core.TaskID
+	RequestID   string
+	Reason      string
+	NewCriteria []task.AcceptanceCriterion
+	Start       bool
+	Agent       task.AgentInfo
+}
+
+// ReopenResult contains the reopened task and the task made actionable.
+type ReopenResult struct {
+	Task     task.Task
+	WorkTask task.Task
+	FollowUp bool
+	Context  bundle.Bundle
+}
+
+// Reopen resumes a completed task. Existing parent tasks receive a new
+// corrective child; leaf tasks themselves become the actionable work item.
+func (s *Service) Reopen(ctx context.Context, in ReopenInput) (ReopenResult, error) {
+	if strings.TrimSpace(in.RequestID) == "" || strings.TrimSpace(in.Reason) == "" {
+		return ReopenResult{}, fmt.Errorf("%w: request_id and reason are required", core.ErrInvalidInput)
+	}
+	in.RequestID = strings.TrimSpace(in.RequestID)
+	in.Reason = strings.TrimSpace(in.Reason)
+	key := ReplayKey{in.ProjectID, "2", "reopen_task", in.RequestID}
+	fingerprint := in
+	fingerprint.Agent.SessionID = ""
+	type reopenResult struct {
+		Task     task.Task
+		WorkTask task.Task
+		FollowUp bool
+		Context  bundle.Bundle
+	}
+	var result reopenResult
+	replayed := false
+	err := s.tx.Run(ctx, func(u UnitOfWork) error {
+		var e error
+		result, replayed, e = replay(ctx, u.Replay, key, fingerprint, func() (reopenResult, error) {
+			current, err := u.Tasks.Get(ctx, in.TaskID)
+			if err != nil {
+				return reopenResult{}, err
+			}
+			if current.ProjectID != in.ProjectID {
+				return reopenResult{}, core.ErrNotFound
+			}
+			if current.Status != task.StatusDone {
+				return reopenResult{}, fmt.Errorf("%w: only done tasks can be reopened", core.ErrConflict)
+			}
+			hasChildren, err := u.Tasks.HasChildren(ctx, current.ID)
+			if err != nil {
+				return reopenResult{}, err
+			}
+			previousCompletion := strings.TrimSpace(current.LastSummary)
+			reason := in.Reason
+			if previousCompletion != "" {
+				reason = "Reopened: " + in.Reason + "\nPrevious completion: " + previousCompletion
+			}
+			updated, err := u.Tasks.Reopen(ctx, task.ReopenInput{TaskID: current.ID, Reason: reason, NewAcceptanceCriteria: in.NewCriteria})
+			if err != nil {
+				return reopenResult{}, err
+			}
+			workTask := updated
+			if hasChildren {
+				childDescription := in.Reason
+				if previousCompletion != "" {
+					childDescription += "\n\nPrevious completion: " + previousCompletion
+				}
+				workTask, err = u.Tasks.Add(ctx, task.AddInput{
+					ProjectID:   current.ProjectID,
+					ParentID:    &current.ID,
+					Title:       "Rework: " + current.Title,
+					Description: childDescription,
+					PathScopes:  current.PathScopes,
+					ReleaseID:   current.ReleaseID,
+				})
+				if err != nil {
+					return reopenResult{}, err
+				}
+			}
+			contextBundle := bundle.Bundle{}
+			if in.Start {
+				workTask, err = u.Tasks.Claim(ctx, task.ClaimInput{TaskID: workTask.ID, Agent: in.Agent})
+				if err != nil {
+					return reopenResult{}, err
+				}
+				if u.LoadContext != nil {
+					contextBundle, err = u.LoadContext(ctx, workTask.ID)
+				} else if u.ValidateContext != nil {
+					err = u.ValidateContext(ctx, workTask.ID)
+				}
+				if err != nil {
+					return reopenResult{}, err
+				}
+			}
+			return reopenResult{Task: updated, WorkTask: workTask, FollowUp: hasChildren, Context: contextBundle}, nil
+		})
+		if e == nil && replayed && in.Start && u.LoadContext != nil {
+			result.Context, e = u.LoadContext(ctx, result.WorkTask.ID)
+		}
+		return e
+	})
+	if err == nil && !replayed {
+		s.hook.Notify(ctx, in.ProjectID)
+	}
+	return ReopenResult(result), err
+}
+
 func (s *Service) Complete(ctx context.Context, in CompleteInput) (task.Task, error) {
 	if strings.TrimSpace(in.RequestID) == "" || strings.TrimSpace(in.Summary) == "" {
 		return task.Task{}, fmt.Errorf("%w: request_id and summary are required", core.ErrInvalidInput)

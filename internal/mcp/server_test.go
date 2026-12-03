@@ -467,6 +467,88 @@ func TestV2CompleteTaskSuccessAndReplay(t *testing.T) {
 	}
 }
 
+func TestV2ReopenCreatesAndStartsCorrectiveChild(t *testing.T) {
+	server, service := newTestServer(t)
+	session := connectTestClient(t, server)
+	parent, err := service.Add(context.Background(), task.AddInput{
+		ProjectID:          1,
+		Title:              "Ship feature",
+		AcceptanceCriteria: []task.AcceptanceCriterion{{Text: "Works end to end", Satisfied: true}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Claim(context.Background(), task.ClaimInput{TaskID: parent.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Add(context.Background(), task.AddInput{ProjectID: 1, ParentID: &parent.ID, Title: "Original implementation"}); err != nil {
+		t.Fatal(err)
+	}
+	completed := callTool[taskView](t, session, "complete_task", map[string]any{
+		"task_id": parent.Number.String(), "request_id": "parent-complete", "summary": "Feature works end to end",
+	})
+	if completed.Status != "done" {
+		t.Fatalf("parent completion = %+v", completed)
+	}
+	rejected, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{
+		Name:      "update_task_status",
+		Arguments: map[string]any{"task_id": parent.Number.String(), "status": "in_progress"},
+	})
+	if err != nil || !rejected.IsError {
+		t.Fatalf("update_task_status reopened done task: %+v, %v", rejected, err)
+	}
+	envelope, ok := rejected.StructuredContent.(map[string]any)
+	message, messageOK := envelope["message"].(string)
+	if !ok || envelope["code"] != "invalid_transition" || !messageOK || !strings.Contains(message, "reopen_task") {
+		t.Fatalf("done transition error lacks reopen guidance: %#v", rejected.StructuredContent)
+	}
+
+	args := map[string]any{
+		"task_id": parent.Number.String(), "request_id": "parent-reopen", "reason": "Regression found in the retry path",
+		"new_acceptance_criteria": []map[string]any{{"text": "Retry path keeps the established session"}},
+		"start":                   true,
+	}
+	reopened := callTool[reopenTaskOutput](t, session, "reopen_task", args)
+	replayed := callTool[reopenTaskOutput](t, session, "reopen_task", args)
+	if !reopened.CreatedChild || reopened.Task.Status != "unassigned" || reopened.ActionableTask.ParentID != parent.Number.String() {
+		t.Fatalf("reopen result = %+v", reopened)
+	}
+	if reopened.ActionableTask.ID != replayed.ActionableTask.ID || reopened.ActionableTask.UpdatedAt != replayed.ActionableTask.UpdatedAt {
+		t.Fatalf("reopen replay changed result: %+v / %+v", reopened, replayed)
+	}
+	if reopened.ActionableTask.Status != "in_progress" || reopened.ExecutionContext == nil || reopened.ExecutionContext.Task.ID != reopened.ActionableTask.ID {
+		t.Fatalf("started corrective child = %+v", reopened)
+	}
+	if len(reopened.Task.AcceptanceCriteria) != 2 || reopened.Task.AcceptanceCriteria[0].Satisfied || reopened.Task.AcceptanceCriteria[1].Satisfied {
+		t.Fatalf("reopened criteria = %+v, want all unverified", reopened.Task.AcceptanceCriteria)
+	}
+	child := callTool[taskView](t, session, "get_task", map[string]any{"task_id": reopened.ActionableTask.ID})
+	if !strings.Contains(child.Description, "Regression found in the retry path") || !strings.Contains(child.Description, "Feature works end to end") {
+		t.Fatalf("corrective child description = %q", child.Description)
+	}
+
+	leaf, err := service.Add(context.Background(), task.AddInput{
+		ProjectID:          1,
+		Title:              "Verify one outcome",
+		AcceptanceCriteria: []task.AcceptanceCriterion{{Text: "Verified", Satisfied: true}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Claim(context.Background(), task.ClaimInput{TaskID: leaf.ID}); err != nil {
+		t.Fatal(err)
+	}
+	callTool[taskView](t, session, "complete_task", map[string]any{
+		"task_id": leaf.Number.String(), "request_id": "leaf-complete", "summary": "Verified once",
+	})
+	leafReopen := callTool[reopenTaskOutput](t, session, "reopen_task", map[string]any{
+		"task_id": leaf.Number.String(), "request_id": "leaf-reopen", "reason": "The result needs another check",
+	})
+	if leafReopen.CreatedChild || leafReopen.Task.ID != leaf.Number.String() || leafReopen.ActionableTask.ID != leaf.Number.String() || leafReopen.Task.Status != "unassigned" || leafReopen.Task.AcceptanceCriteria[0].Satisfied {
+		t.Fatalf("leaf reopen = %+v", leafReopen)
+	}
+}
+
 func TestCatalogsMatchCompatibilityFixtures(t *testing.T) {
 	assertCatalogFixture(t)
 }

@@ -3280,6 +3280,1028 @@
     }
   },
   {
+    "name": "reopen_task",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "description": "self-reported agent label when start is true",
+          "type": "string"
+        },
+        "harness": {
+          "description": "self-reported harness name when start is true",
+          "type": "string"
+        },
+        "model": {
+          "description": "self-reported model name when start is true",
+          "type": "string"
+        },
+        "new_acceptance_criteria": {
+          "description": "additional criteria to verify; existing criteria are reset and these are appended as unsatisfied",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "satisfied": {
+                "description": "whether the criterion is satisfied",
+                "type": "boolean"
+              },
+              "text": {
+                "description": "acceptance criterion text",
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "reason": {
+          "description": "why the completed outcome needs more work",
+          "type": "string"
+        },
+        "request_id": {
+          "description": "required stable identifier for retry-safe reopen requests",
+          "minLength": 1,
+          "type": "string"
+        },
+        "start": {
+          "description": "immediately claim and return execution context for the actionable task",
+          "type": "boolean"
+        },
+        "task_id": {
+          "description": "completed task identifier such as TSK-1",
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id",
+        "request_id",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "output_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "actionable_task": {
+          "additionalProperties": false,
+          "description": "reopened leaf or newly created corrective child",
+          "properties": {
+            "acceptance_criteria": {
+              "description": "structured acceptance criteria",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "satisfied": {
+                    "description": "whether the criterion is satisfied",
+                    "type": "boolean"
+                  },
+                  "text": {
+                    "description": "acceptance criterion text",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "text",
+                  "satisfied"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "claimed_at": {
+              "description": "claim timestamp",
+              "type": "string"
+            },
+            "claimed_by": {
+              "description": "self-reported claimant label",
+              "type": "string"
+            },
+            "claimed_by_harness": {
+              "description": "self-reported harness",
+              "type": "string"
+            },
+            "claimed_by_model": {
+              "description": "self-reported model",
+              "type": "string"
+            },
+            "claimed_by_session": {
+              "description": "session identifier for audit metadata",
+              "type": "string"
+            },
+            "completion_ratio": {
+              "description": "partial completion ratio between 0.1 and 0.9",
+              "type": [
+                "null",
+                "number"
+              ]
+            },
+            "created_at": {
+              "description": "creation timestamp",
+              "type": "string"
+            },
+            "decision_ids": {
+              "description": "explicitly referenced decision identifiers",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "description": {
+              "description": "task description",
+              "type": "string"
+            },
+            "id": {
+              "description": "task identifier",
+              "type": "string"
+            },
+            "last_summary": {
+              "description": "last status update summary",
+              "type": "string"
+            },
+            "parent_id": {
+              "description": "parent task identifier",
+              "type": "string"
+            },
+            "partial_reason_decision_id": {
+              "description": "accepted decision documenting why remaining scope was deferred",
+              "type": "string"
+            },
+            "path_scopes": {
+              "description": "relative path scopes or globs",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "project_id": {
+              "description": "project identifier",
+              "type": "string"
+            },
+            "release_id": {
+              "description": "release milestone identifier",
+              "type": "string"
+            },
+            "status": {
+              "description": "task status",
+              "type": "string"
+            },
+            "title": {
+              "description": "task title",
+              "type": "string"
+            },
+            "updated_at": {
+              "description": "last update timestamp",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "project_id",
+            "title",
+            "path_scopes",
+            "acceptance_criteria",
+            "status",
+            "created_at",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "created_child": {
+          "description": "whether a corrective child was created for a parent task",
+          "type": "boolean"
+        },
+        "execution_context": {
+          "additionalProperties": false,
+          "description": "fresh execution context when start is true",
+          "properties": {
+            "attachments": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "caption": {
+                    "description": "text summary indexed for visual assets",
+                    "type": "string"
+                  },
+                  "created_at": {
+                    "description": "upload timestamp",
+                    "type": "string"
+                  },
+                  "filename": {
+                    "description": "original file name",
+                    "type": "string"
+                  },
+                  "id": {
+                    "description": "attachment identifier",
+                    "type": "string"
+                  },
+                  "media_type": {
+                    "description": "detected media type",
+                    "type": "string"
+                  },
+                  "project_id": {
+                    "description": "project identifier",
+                    "type": "string"
+                  },
+                  "size": {
+                    "description": "logical file size in bytes",
+                    "type": "integer"
+                  },
+                  "superseded_by": {
+                    "description": "newer revision that replaced this one; absent on the current revision",
+                    "type": "string"
+                  },
+                  "task_id": {
+                    "description": "owning task, or absent for a project-owned file",
+                    "type": "string"
+                  },
+                  "uri": {
+                    "description": "stable dyad:// attachment reference",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "project_id",
+                  "filename",
+                  "uri",
+                  "media_type",
+                  "size",
+                  "created_at"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "children": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "acceptance_criteria": {
+                    "description": "structured acceptance criteria",
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "satisfied": {
+                          "description": "whether the criterion is satisfied",
+                          "type": "boolean"
+                        },
+                        "text": {
+                          "description": "acceptance criterion text",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "text",
+                        "satisfied"
+                      ],
+                      "type": "object"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
+                  },
+                  "claimed_at": {
+                    "description": "claim timestamp",
+                    "type": "string"
+                  },
+                  "claimed_by": {
+                    "description": "self-reported claimant label",
+                    "type": "string"
+                  },
+                  "claimed_by_harness": {
+                    "description": "self-reported harness",
+                    "type": "string"
+                  },
+                  "claimed_by_model": {
+                    "description": "self-reported model",
+                    "type": "string"
+                  },
+                  "claimed_by_session": {
+                    "description": "session identifier for audit metadata",
+                    "type": "string"
+                  },
+                  "completion_ratio": {
+                    "description": "partial completion ratio between 0.1 and 0.9",
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "created_at": {
+                    "description": "creation timestamp",
+                    "type": "string"
+                  },
+                  "decision_ids": {
+                    "description": "explicitly referenced decision identifiers",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
+                  },
+                  "description": {
+                    "description": "task description",
+                    "type": "string"
+                  },
+                  "id": {
+                    "description": "task identifier",
+                    "type": "string"
+                  },
+                  "last_summary": {
+                    "description": "last status update summary",
+                    "type": "string"
+                  },
+                  "parent_id": {
+                    "description": "parent task identifier",
+                    "type": "string"
+                  },
+                  "partial_reason_decision_id": {
+                    "description": "accepted decision documenting why remaining scope was deferred",
+                    "type": "string"
+                  },
+                  "path_scopes": {
+                    "description": "relative path scopes or globs",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
+                  },
+                  "project_id": {
+                    "description": "project identifier",
+                    "type": "string"
+                  },
+                  "release_id": {
+                    "description": "release milestone identifier",
+                    "type": "string"
+                  },
+                  "status": {
+                    "description": "task status",
+                    "type": "string"
+                  },
+                  "title": {
+                    "description": "task title",
+                    "type": "string"
+                  },
+                  "updated_at": {
+                    "description": "last update timestamp",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "project_id",
+                  "title",
+                  "path_scopes",
+                  "acceptance_criteria",
+                  "status",
+                  "created_at",
+                  "updated_at"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "parent": {
+              "additionalProperties": false,
+              "properties": {
+                "acceptance_criteria": {
+                  "description": "structured acceptance criteria",
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "satisfied": {
+                        "description": "whether the criterion is satisfied",
+                        "type": "boolean"
+                      },
+                      "text": {
+                        "description": "acceptance criterion text",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "text",
+                      "satisfied"
+                    ],
+                    "type": "object"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                },
+                "claimed_at": {
+                  "description": "claim timestamp",
+                  "type": "string"
+                },
+                "claimed_by": {
+                  "description": "self-reported claimant label",
+                  "type": "string"
+                },
+                "claimed_by_harness": {
+                  "description": "self-reported harness",
+                  "type": "string"
+                },
+                "claimed_by_model": {
+                  "description": "self-reported model",
+                  "type": "string"
+                },
+                "claimed_by_session": {
+                  "description": "session identifier for audit metadata",
+                  "type": "string"
+                },
+                "completion_ratio": {
+                  "description": "partial completion ratio between 0.1 and 0.9",
+                  "type": [
+                    "null",
+                    "number"
+                  ]
+                },
+                "created_at": {
+                  "description": "creation timestamp",
+                  "type": "string"
+                },
+                "decision_ids": {
+                  "description": "explicitly referenced decision identifiers",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                },
+                "description": {
+                  "description": "task description",
+                  "type": "string"
+                },
+                "id": {
+                  "description": "task identifier",
+                  "type": "string"
+                },
+                "last_summary": {
+                  "description": "last status update summary",
+                  "type": "string"
+                },
+                "parent_id": {
+                  "description": "parent task identifier",
+                  "type": "string"
+                },
+                "partial_reason_decision_id": {
+                  "description": "accepted decision documenting why remaining scope was deferred",
+                  "type": "string"
+                },
+                "path_scopes": {
+                  "description": "relative path scopes or globs",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                },
+                "project_id": {
+                  "description": "project identifier",
+                  "type": "string"
+                },
+                "release_id": {
+                  "description": "release milestone identifier",
+                  "type": "string"
+                },
+                "status": {
+                  "description": "task status",
+                  "type": "string"
+                },
+                "title": {
+                  "description": "task title",
+                  "type": "string"
+                },
+                "updated_at": {
+                  "description": "last update timestamp",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "project_id",
+                "title",
+                "path_scopes",
+                "acceptance_criteria",
+                "status",
+                "created_at",
+                "updated_at"
+              ],
+              "type": [
+                "null",
+                "object"
+              ]
+            },
+            "questions": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "context": {
+                    "description": "background context",
+                    "type": "string"
+                  },
+                  "created_at": {
+                    "description": "creation timestamp",
+                    "type": "string"
+                  },
+                  "id": {
+                    "description": "question identifier",
+                    "type": "string"
+                  },
+                  "path_scopes": {
+                    "description": "relative path scopes or globs",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
+                  },
+                  "priority": {
+                    "description": "question priority",
+                    "type": "string"
+                  },
+                  "project_id": {
+                    "description": "project identifier",
+                    "type": "string"
+                  },
+                  "question": {
+                    "description": "question text",
+                    "type": "string"
+                  },
+                  "release_id": {
+                    "description": "release anchor",
+                    "type": "string"
+                  },
+                  "resolution_decision_id": {
+                    "description": "accepted decision that resolved the question",
+                    "type": "string"
+                  },
+                  "resolved_at": {
+                    "description": "resolution timestamp",
+                    "type": "string"
+                  },
+                  "status": {
+                    "description": "question status",
+                    "type": "string"
+                  },
+                  "task_id": {
+                    "description": "task anchor",
+                    "type": "string"
+                  },
+                  "updated_at": {
+                    "description": "last update timestamp",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "project_id",
+                  "path_scopes",
+                  "question",
+                  "priority",
+                  "status",
+                  "created_at",
+                  "updated_at"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "related_decisions": {
+              "description": "explicit references and their currently effective decisions",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "effective": {
+                    "additionalProperties": false,
+                    "description": "currently effective accepted decision",
+                    "properties": {
+                      "consequences": {
+                        "description": "expected consequences",
+                        "type": "string"
+                      },
+                      "context": {
+                        "description": "background context",
+                        "type": "string"
+                      },
+                      "created_at": {
+                        "description": "creation timestamp",
+                        "type": "string"
+                      },
+                      "decided_at": {
+                        "description": "acceptance or rejection timestamp",
+                        "type": "string"
+                      },
+                      "decision": {
+                        "description": "chosen decision",
+                        "type": "string"
+                      },
+                      "id": {
+                        "description": "decision identifier",
+                        "type": "string"
+                      },
+                      "options_considered": {
+                        "description": "options considered before deciding",
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": [
+                          "null",
+                          "array"
+                        ]
+                      },
+                      "path_scopes": {
+                        "description": "relative path scopes or globs",
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": [
+                          "null",
+                          "array"
+                        ]
+                      },
+                      "project_id": {
+                        "description": "project identifier",
+                        "type": "string"
+                      },
+                      "status": {
+                        "description": "decision status",
+                        "type": "string"
+                      },
+                      "superseded_at": {
+                        "description": "supersession timestamp",
+                        "type": "string"
+                      },
+                      "superseded_by_id": {
+                        "description": "replacement decision",
+                        "type": "string"
+                      },
+                      "supersedes_id": {
+                        "description": "decision superseded by this one",
+                        "type": "string"
+                      },
+                      "title": {
+                        "description": "decision title",
+                        "type": "string"
+                      },
+                      "updated_at": {
+                        "description": "last update timestamp",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "project_id",
+                      "title",
+                      "options_considered",
+                      "decision",
+                      "path_scopes",
+                      "status",
+                      "created_at",
+                      "updated_at"
+                    ],
+                    "type": "object"
+                  },
+                  "referenced_id": {
+                    "description": "decision explicitly referenced by the task",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "referenced_id",
+                  "effective"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "task": {
+              "additionalProperties": false,
+              "properties": {
+                "acceptance_criteria": {
+                  "description": "structured acceptance criteria",
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "satisfied": {
+                        "description": "whether the criterion is satisfied",
+                        "type": "boolean"
+                      },
+                      "text": {
+                        "description": "acceptance criterion text",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "text",
+                      "satisfied"
+                    ],
+                    "type": "object"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                },
+                "claimed_at": {
+                  "description": "claim timestamp",
+                  "type": "string"
+                },
+                "claimed_by": {
+                  "description": "self-reported claimant label",
+                  "type": "string"
+                },
+                "claimed_by_harness": {
+                  "description": "self-reported harness",
+                  "type": "string"
+                },
+                "claimed_by_model": {
+                  "description": "self-reported model",
+                  "type": "string"
+                },
+                "claimed_by_session": {
+                  "description": "session identifier for audit metadata",
+                  "type": "string"
+                },
+                "completion_ratio": {
+                  "description": "partial completion ratio between 0.1 and 0.9",
+                  "type": [
+                    "null",
+                    "number"
+                  ]
+                },
+                "created_at": {
+                  "description": "creation timestamp",
+                  "type": "string"
+                },
+                "decision_ids": {
+                  "description": "explicitly referenced decision identifiers",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                },
+                "description": {
+                  "description": "task description",
+                  "type": "string"
+                },
+                "id": {
+                  "description": "task identifier",
+                  "type": "string"
+                },
+                "last_summary": {
+                  "description": "last status update summary",
+                  "type": "string"
+                },
+                "parent_id": {
+                  "description": "parent task identifier",
+                  "type": "string"
+                },
+                "partial_reason_decision_id": {
+                  "description": "accepted decision documenting why remaining scope was deferred",
+                  "type": "string"
+                },
+                "path_scopes": {
+                  "description": "relative path scopes or globs",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                },
+                "project_id": {
+                  "description": "project identifier",
+                  "type": "string"
+                },
+                "release_id": {
+                  "description": "release milestone identifier",
+                  "type": "string"
+                },
+                "status": {
+                  "description": "task status",
+                  "type": "string"
+                },
+                "title": {
+                  "description": "task title",
+                  "type": "string"
+                },
+                "updated_at": {
+                  "description": "last update timestamp",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "project_id",
+                "title",
+                "path_scopes",
+                "acceptance_criteria",
+                "status",
+                "created_at",
+                "updated_at"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "task",
+            "children",
+            "questions",
+            "attachments"
+          ],
+          "type": [
+            "null",
+            "object"
+          ]
+        },
+        "task": {
+          "additionalProperties": false,
+          "description": "reopened task; for tasks with children this is the parent",
+          "properties": {
+            "acceptance_criteria": {
+              "description": "structured acceptance criteria",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "satisfied": {
+                    "description": "whether the criterion is satisfied",
+                    "type": "boolean"
+                  },
+                  "text": {
+                    "description": "acceptance criterion text",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "text",
+                  "satisfied"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "claimed_at": {
+              "description": "claim timestamp",
+              "type": "string"
+            },
+            "claimed_by": {
+              "description": "self-reported claimant label",
+              "type": "string"
+            },
+            "claimed_by_harness": {
+              "description": "self-reported harness",
+              "type": "string"
+            },
+            "claimed_by_model": {
+              "description": "self-reported model",
+              "type": "string"
+            },
+            "claimed_by_session": {
+              "description": "session identifier for audit metadata",
+              "type": "string"
+            },
+            "completion_ratio": {
+              "description": "partial completion ratio between 0.1 and 0.9",
+              "type": [
+                "null",
+                "number"
+              ]
+            },
+            "created_at": {
+              "description": "creation timestamp",
+              "type": "string"
+            },
+            "decision_ids": {
+              "description": "explicitly referenced decision identifiers",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "description": {
+              "description": "task description",
+              "type": "string"
+            },
+            "id": {
+              "description": "task identifier",
+              "type": "string"
+            },
+            "last_summary": {
+              "description": "last status update summary",
+              "type": "string"
+            },
+            "parent_id": {
+              "description": "parent task identifier",
+              "type": "string"
+            },
+            "partial_reason_decision_id": {
+              "description": "accepted decision documenting why remaining scope was deferred",
+              "type": "string"
+            },
+            "path_scopes": {
+              "description": "relative path scopes or globs",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "project_id": {
+              "description": "project identifier",
+              "type": "string"
+            },
+            "release_id": {
+              "description": "release milestone identifier",
+              "type": "string"
+            },
+            "status": {
+              "description": "task status",
+              "type": "string"
+            },
+            "title": {
+              "description": "task title",
+              "type": "string"
+            },
+            "updated_at": {
+              "description": "last update timestamp",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "project_id",
+            "title",
+            "path_scopes",
+            "acceptance_criteria",
+            "status",
+            "created_at",
+            "updated_at"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "task",
+        "actionable_task",
+        "created_child"
+      ],
+      "type": "object"
+    }
+  },
+  {
     "name": "resolve_open_question",
     "input_schema": {
       "additionalProperties": false,

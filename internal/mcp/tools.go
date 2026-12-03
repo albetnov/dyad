@@ -254,6 +254,24 @@ type completeTaskInput struct {
 	AcceptanceCriteria *[]acceptanceCriterionInput `json:"acceptance_criteria,omitempty" jsonschema:"optional explicit replacement; every criterion must be marked satisfied"`
 }
 
+type reopenTaskInput struct {
+	TaskID             string                     `json:"task_id" jsonschema:"completed task identifier such as TSK-1"`
+	RequestID          string                     `json:"request_id" jsonschema:"required stable identifier for retry-safe reopen requests"`
+	Reason             string                     `json:"reason" jsonschema:"why the completed outcome needs more work"`
+	AcceptanceCriteria []acceptanceCriterionInput `json:"new_acceptance_criteria,omitempty" jsonschema:"additional criteria to verify; existing criteria are reset and these are appended as unsatisfied"`
+	Start              bool                       `json:"start,omitempty" jsonschema:"immediately claim and return execution context for the actionable task"`
+	AgentID            string                     `json:"agent_id,omitempty" jsonschema:"self-reported agent label when start is true"`
+	Harness            string                     `json:"harness,omitempty" jsonschema:"self-reported harness name when start is true"`
+	Model              string                     `json:"model,omitempty" jsonschema:"self-reported model name when start is true"`
+}
+
+type reopenTaskOutput struct {
+	Task             taskView               `json:"task" jsonschema:"reopened task; for tasks with children this is the parent"`
+	ActionableTask   taskView               `json:"actionable_task" jsonschema:"reopened leaf or newly created corrective child"`
+	CreatedChild     bool                   `json:"created_child" jsonschema:"whether a corrective child was created for a parent task"`
+	ExecutionContext *executionBundleV2View `json:"execution_context,omitempty" jsonschema:"fresh execution context when start is true"`
+}
+
 type executionBundleView struct {
 	Task             taskView              `json:"task" jsonschema:"the requested task with structured context"`
 	Parent           *taskView             `json:"parent,omitempty" jsonschema:"parent task, when present"`
@@ -1414,6 +1432,51 @@ func (s *Server) completeTask(ctx context.Context, _ *mcpgo.CallToolRequest, inp
 	}
 	return nil, newTaskView(updated), nil
 }
+
+func (s *Server) reopenTask(ctx context.Context, req *mcpgo.CallToolRequest, input reopenTaskInput) (*mcpgo.CallToolResult, reopenTaskOutput, error) {
+	if s.workflows == nil {
+		return nil, reopenTaskOutput{}, errors.New("workflow service is required for task reopening")
+	}
+	if strings.TrimSpace(input.Reason) == "" {
+		return nil, reopenTaskOutput{}, toolError(fmt.Errorf("%w: reopen reason is required", core.ErrInvalidInput))
+	}
+	id, err := s.resolveTask(ctx, input.TaskID)
+	if err != nil {
+		return nil, reopenTaskOutput{}, toolError(err)
+	}
+	var newCriteria []task.AcceptanceCriterion
+	for _, criterion := range input.AcceptanceCriteria {
+		newCriteria = append(newCriteria, task.AcceptanceCriterion{Text: criterion.Text})
+	}
+	result, err := s.workflows.Reopen(ctx, workflow.ReopenInput{
+		ProjectID:   s.projectID,
+		TaskID:      id,
+		RequestID:   input.RequestID,
+		Reason:      input.Reason,
+		NewCriteria: newCriteria,
+		Start:       input.Start,
+		Agent: task.AgentInfo{
+			Label:     input.AgentID,
+			Harness:   firstNonEmpty(input.Harness, requestClientName(req)),
+			Model:     input.Model,
+			SessionID: s.sessionIDFor(req),
+		},
+	})
+	if err != nil {
+		return nil, reopenTaskOutput{}, toolError(err)
+	}
+	output := reopenTaskOutput{
+		Task:           newTaskView(result.Task),
+		ActionableTask: newTaskView(result.WorkTask),
+		CreatedChild:   result.FollowUp,
+	}
+	if input.Start {
+		contextView := newExecutionBundleV2View(result.Context)
+		output.ExecutionContext = &contextView
+	}
+	return nil, output, nil
+}
+
 func acceptanceCriteriaToDomain(values *[]acceptanceCriterionInput) *[]task.AcceptanceCriterion {
 	if values == nil {
 		return nil

@@ -38,6 +38,7 @@ func TestV2CompoundWritesRequireWorkflowService(t *testing.T) {
 		{"create_task", map[string]any{"title": "do not create", "start": true, "request_id": "create"}},
 		{"start_task", map[string]any{"task_id": "TSK-1", "request_id": "start"}},
 		{"complete_task", map[string]any{"task_id": "TSK-1", "summary": "done", "request_id": "complete"}},
+		{"reopen_task", map[string]any{"task_id": "TSK-1", "reason": "reopen", "request_id": "reopen"}},
 		{"record_decision", map[string]any{"title": "do not create", "decision": "rule", "request_id": "decision"}},
 	} {
 		result, err := session.CallTool(context.Background(), &mcpgo.CallToolParams{Name: tc.name, Arguments: tc.args})

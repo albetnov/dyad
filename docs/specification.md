@@ -105,7 +105,7 @@ To coordinate multiple agents and human developers working simultaneously:
 * `in_progress`: Active work. The claimant identity is recorded as advisory metadata; it does not lock the task or block updates.
 * `awaiting_review`: Implementation complete; awaiting human sign-off.
 * `blocked`: Execution halted due to ambiguous specs or unresolved open questions.
-* `done` / `cancelled`: Final states.
+* `done` / `cancelled`: Final states. A completed task returns to active work only through `reopen_task`.
 
 ### 4.3 Immutable Decision Logs (Embedded ADR Engine)
 
@@ -200,8 +200,9 @@ Dyad runs an embedded stdio MCP server (`dyad mcp`) that exposes behavioral tool
 | `list_tasks` | optional `status`, `statuses`, `release_id` (`REL-n` or `unreleased`), `owner` (`unclaimed`, `claimed`, `mine`, `stale`), `agent_id`, `criteria` (`unmet`, `met`, `partial`), `limit` (default 10, max 100), `cursor`, `detail` | **Discover Tasks:** Returns a bounded page; non-`done` tasks sort before `done` tasks, newest first within each group. Use `statuses` for active work (`unassigned`, `in_progress`, `awaiting_review`, `blocked`), `status` for one state, and `status=done` for completed tasks. A nil facet is unconstrained. `owner=mine` compares the recorded claim label with `agent_id`, defaulting to the MCP client name exactly as `start_task` does; an empty identity never matches. |
 | `get_task_execution_bundle` | `task_id` | **Context Ingestion:** Returns task metadata, parent, children, explicitly referenced decisions and their effective successors, relevant open questions, and attachments as structured JSON by default; offers Markdown with `format=markdown`. |
 | `start_task` | `task_id`, `request_id`, optional `agent_id`, `harness`, `model`, `takeover` | **Start Task:** Claims an existing task and returns its execution context. Claims are advisory. A competing claim requires explicit takeover (DEC-93). |
+| `reopen_task` | `task_id`, `reason`, `request_id`, optional `new_acceptance_criteria`, `start`, `agent_id`, `harness`, `model` | **Resume Completed Work:** Reopens a done task and resets existing criteria to unverified; appends new criteria as unverified. A task with children gets a corrective child. `start=true` claims the actionable task and returns its execution context atomically. |
 | `update_task` | `task_id`, optional `title`, `description`, `parent_id`, `clear_parent`, `release_id`, `clear_release`, `path_scopes`, `acceptance_criteria` | **Update Metadata:** Updates title, description, parent, or release without changing lifecycle status, claim metadata, or the last status summary. Parent changes reject cycles and cross-project parents; release changes require a release in the same project. |
-| `update_task_status` | `task_id`, `status`, `completion_ratio`, `partial_reason_decision_id`, `summary` | **Update State:** Sets task status. Any caller may update; claimed identity is not an authorization gate. A partial `completion_ratio` ($0.1$ to $0.9$) without a decision requires a remaining-work summary. An optional decision must be accepted and belong to the project. Terminal statuses clear partial tracking (DEC-96). |
+| `update_task_status` | `task_id`, `status`, `completion_ratio`, `partial_reason_decision_id`, `summary` | **Update State:** Updates a non-terminal task's progress. Any caller may update; claimed identity is not an authorization gate. A partial `completion_ratio` ($0.1$ to $0.9$) without a decision requires a remaining-work summary. An optional decision must be accepted and belong to the project. Terminal statuses clear partial tracking (DEC-96). Moving a done task back to active is rejected with guidance to use `reopen_task`; use `complete_task` for completion. |
 | `delete_task` | `task_id` | **Delete Task:** Hard-deletes a task. Tasks with child tasks are rejected until the children are reparented or deleted. Any lifecycle status may be deleted. |
 | `raise_open_question` | `question`, optional `context`, `task_id`, `release_id`, `path_scopes`, `priority` | **Flag Ambiguity:** Records an open question anchored to a task, release, path scopes, or a combination. Priority is `low`, `medium`, `high`, or `critical`. Release anchors must belong to the same project. |
 | `list_questions` | optional `status` (`open`, `resolved`), `release_id`, `limit` (default 10, max 100), `cursor`, `detail` | **Discover Questions:** Returns a bounded page and sorts open questions first, critical to low priority, then newest first within each priority. Summaries include priority. Use `status=open` to focus on unresolved questions. |
@@ -1728,15 +1729,17 @@ Added:
   command and first-run behavior.
 ## P3.19 — MCP contract update
 
-Dyad exposes one MCP catalog for every server process. `dyad mcp` starts it directly. The catalog uses single-record create/update/delete tools, `complete_task` for completion, and named reads (DEC-101, DEC-102). Setup-generated configurations and server instructions describe the workflow, including retry-safe start and completion; tool references are checked against the catalog (DEC-90). Existing repository instructions are preserved by setup. Decision records remain in the project decision log and are fetched explicitly.
+Dyad exposes one MCP catalog for every server process. `dyad mcp` starts it directly. The catalog uses single-record create/update/delete tools, `complete_task` for completion, `reopen_task` to resume completed work, and named reads (DEC-101, DEC-102). Setup-generated configurations and server instructions describe the workflow, including retry-safe start, completion, and reopen; tool references are checked against the catalog (DEC-90). Existing repository instructions are preserved by setup. Decision records remain in the project decision log and are fetched explicitly.
 
 ### Workflow tools
 
-The catalog uses `start_task` to claim work and `record_decision` to record architectural decisions. It also provides `get_task` and `complete_task`, and uses one task create, metadata update, or delete per call; clients that need several operations call the corresponding single-record tools in order.
+The catalog uses `start_task` to claim work and `record_decision` to record architectural decisions. It also provides `get_task`, `complete_task`, and `reopen_task`; compound completion/reopen operations are transactional and retry safe.
 
 `create_task` accepts `start=false` by default. With `start=true`, it requires `request_id`, creates and claims the task in one transaction, then returns execution context. `start_task` requires a request ID and claims an existing task, returning execution context. Claims stay advisory. A different claimant receives a conflict unless `takeover=true`; session-bearing claims match by session and label, while claims without sessions match by nonempty label. Stale claims are not automatically replaced (DEC-93).
 
 `complete_task` requires a summary and may replace acceptance criteria when that field is explicitly supplied. It rejects any unsatisfied criterion; it never marks criteria satisfied automatically. Existing satisfied criteria may be reused, and a task without criteria can complete. `update_task_status` applies the same checks when targeting `done`.
+
+`reopen_task` requires a reason and stable request ID, and only accepts tasks in `done`. It returns the task to `unassigned`, clears prior claim and partial-delivery metadata, and resets every existing acceptance criterion to unsatisfied so the next completion requires re-verification. Optional `new_acceptance_criteria` are appended as unsatisfied. If the task has children, the operation creates a corrective child under it and returns both the reopened parent and actionable child; otherwise the reopened task itself is actionable. `start=true` claims the actionable task and returns a fresh execution bundle in the same transaction. The previous completion summary is included with the reopen reason and copied into the corrective child's description when one is created. Repeating the same request ID returns the original result without creating a duplicate child. `update_task_status` rejects attempts to move a done task to an active status and directs callers to `reopen_task`; cancelled tasks remain terminal.
 
 `record_decision` accepts the existing ADR fields and `status=proposed|accepted`, defaulting to proposed. `supersedes_id` requires accepted status. The replacement is created, accepted, and linked to the prior accepted decision atomically.
 
@@ -1816,9 +1819,12 @@ and showing matching tasks with their ancestors; Records searches decision,
 question, and attachment identifiers and content; Releases searches milestone
 identifiers, names, version tags, and status. Find task results open the selected
 task in Work with its project context; subtasks also provide a direct action to
-open their immediate parent. Other Find result types remain read-only. Project-
-owned record identifiers are qualified by project in API paths; attachment IDs
-remain global. All writes pass through feature services.
+open their immediate parent. Find also filters by record type, project, and
+available status, combining those facets with the text query. Results sort by
+match quality by default, creation time, or title. Other Find result types
+remain read-only. Project-owned record identifiers are qualified by project in
+API paths; attachment IDs remain global. All writes pass through feature
+services.
 
 Build and run the optional variant:
 

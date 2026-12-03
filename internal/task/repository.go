@@ -61,6 +61,10 @@ type Repository interface {
 	// It returns a conflict if the task's status changed since it was read.
 	UpdateStatus(ctx context.Context, id core.TaskID, from Status, update StatusUpdate, at time.Time) (Task, error)
 
+	// Reopen atomically returns a completed task to unassigned and records the
+	// supplied reason as its current status summary.
+	Reopen(ctx context.Context, id core.TaskID, reason string, criteria []AcceptanceCriterion, at time.Time) (Task, error)
+
 	// UpdateInfo applies metadata changes without touching status, claim
 	// metadata, or the last status summary.
 	UpdateInfo(ctx context.Context, id core.TaskID, update InfoUpdate, at time.Time) (Task, error)

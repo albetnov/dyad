@@ -54,10 +54,48 @@ func TestReplaySurvivesServiceRecreationAndFailuresAreNotStored(t *testing.T) {
 	if unchanged.ClaimedAt != nil || unchanged.Status != task.StatusUnassigned {
 		t.Fatalf("failed start left claim behind: %+v", unchanged)
 	}
+	parent, err := ts.Add(ctx, task.AddInput{ProjectID: p.ID, Title: "reopen parent"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ts.Claim(ctx, task.ClaimInput{TaskID: parent.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ts.Add(ctx, task.AddInput{ProjectID: p.ID, ParentID: &parent.ID, Title: "original child"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ts.UpdateStatus(ctx, task.UpdateStatusInput{TaskID: parent.ID, Status: task.StatusDone, Summary: "previous completion"}); err != nil {
+		t.Fatal(err)
+	}
+	reopen := workflow.ReopenInput{
+		ProjectID: p.ID, TaskID: parent.ID, RequestID: "reopen-start-key",
+		Reason: "context failure should roll back", Start: true,
+	}
+	if _, err := firstService.Reopen(ctx, reopen); err == nil {
+		t.Fatal("Reopen succeeded despite context assembly failure")
+	}
+	unchanged, err = ts.Get(ctx, parent.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unchanged.Status != task.StatusDone {
+		t.Fatalf("failed reopen left parent active: %+v", unchanged)
+	}
+	allTasks, err := ts.List(ctx, task.ListInput{ProjectID: p.ID})
+	if err != nil || len(allTasks) != 3 {
+		t.Fatalf("failed reopen task count = %d, error %v; want no child persisted", len(allTasks), err)
+	}
 	runner.ContextLoader = nil
 	started, _, err := firstService.Start(ctx, in)
 	if err != nil {
 		t.Fatal(err)
+	}
+	reopened, err := firstService.Reopen(ctx, reopen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reopened.FollowUp || reopened.Task.Status != task.StatusUnassigned || reopened.WorkTask.Status != task.StatusInProgress {
+		t.Fatalf("successful reopen after retry = %+v", reopened)
 	}
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
