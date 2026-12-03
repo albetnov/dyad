@@ -8,10 +8,10 @@ export type TaskRecord = {
   decisions: { id: string; title: string; status: string }[];
   questions: { id: string; title: string; status: string }[];
 };
-export type DecisionRecord = { id: string; projectId: string; title: string; context: string; decision: string; consequences: string; status: string };
-export type QuestionRecord = { id: string; projectId: string; question: string; context: string; priority: string; status: string };
-export type ReleaseRecord = { id: string; projectId: string; name: string; versionTag: string; status: string };
-export type AttachmentRecord = { id: string; projectId: string; filename: string; mediaType: string; size: number; caption: string; uri: string; superseded: boolean };
+export type DecisionRecord = { id: string; projectId: string; title: string; context: string; decision: string; consequences: string; status: string; createdAt: string };
+export type QuestionRecord = { id: string; projectId: string; question: string; context: string; priority: string; status: string; createdAt: string };
+export type ReleaseRecord = { id: string; projectId: string; name: string; versionTag: string; status: string; createdAt: string };
+export type AttachmentRecord = { id: string; projectId: string; filename: string; mediaType: string; size: number; caption: string; uri: string; superseded: boolean; createdAt: string };
 
 async function request<T>(path: string, init: RequestInit = {}, reloadOnUnauthorized = true): Promise<T> {
   const method = (init.method ?? 'GET').toUpperCase();

@@ -356,7 +356,7 @@ func (l appWebLedger) Decisions(r *http.Request, projectID string) ([]web.Decisi
 	}
 	result := make([]web.Decision, 0, len(rows))
 	for _, row := range rows {
-		result = append(result, web.Decision{ID: row.Number.String(), ProjectID: row.ProjectID.String(), Title: row.Title, Context: row.Context, Decision: row.Decision, Consequences: row.Consequences, Status: row.Status.String()})
+		result = append(result, web.Decision{ID: row.Number.String(), ProjectID: row.ProjectID.String(), Title: row.Title, Context: row.Context, Decision: row.Decision, Consequences: row.Consequences, Status: row.Status.String(), CreatedAt: row.CreatedAt})
 	}
 	return result, nil
 }
@@ -370,7 +370,7 @@ func (l appWebLedger) CreateDecision(r *http.Request, projectID string, input we
 	if err != nil {
 		return web.Decision{}, err
 	}
-	return web.Decision{ID: row.Number.String(), ProjectID: row.ProjectID.String(), Title: row.Title, Context: row.Context, Decision: row.Decision, Consequences: row.Consequences, Status: row.Status.String()}, nil
+	return web.Decision{ID: row.Number.String(), ProjectID: row.ProjectID.String(), Title: row.Title, Context: row.Context, Decision: row.Decision, Consequences: row.Consequences, Status: row.Status.String(), CreatedAt: row.CreatedAt}, nil
 }
 
 func (l appWebLedger) DecisionStatus(r *http.Request, projectID, number, status string) (web.Decision, error) {
@@ -399,7 +399,7 @@ func (l appWebLedger) DecisionStatus(r *http.Request, projectID, number, status 
 	if err != nil {
 		return web.Decision{}, err
 	}
-	return web.Decision{ID: updated.Number.String(), ProjectID: updated.ProjectID.String(), Title: updated.Title, Context: updated.Context, Decision: updated.Decision, Consequences: updated.Consequences, Status: updated.Status.String()}, nil
+	return web.Decision{ID: updated.Number.String(), ProjectID: updated.ProjectID.String(), Title: updated.Title, Context: updated.Context, Decision: updated.Decision, Consequences: updated.Consequences, Status: updated.Status.String(), CreatedAt: updated.CreatedAt}, nil
 }
 
 func (l appWebLedger) Questions(r *http.Request, projectID string) ([]web.Question, error) {
@@ -413,7 +413,7 @@ func (l appWebLedger) Questions(r *http.Request, projectID string) ([]web.Questi
 	}
 	result := make([]web.Question, 0, len(rows))
 	for _, row := range rows {
-		result = append(result, web.Question{ID: row.Number.String(), ProjectID: row.ProjectID.String(), Question: row.Question, Context: row.Context, Priority: string(row.Priority), Status: string(row.Status)})
+		result = append(result, web.Question{ID: row.Number.String(), ProjectID: row.ProjectID.String(), Question: row.Question, Context: row.Context, Priority: string(row.Priority), Status: string(row.Status), CreatedAt: row.CreatedAt})
 	}
 	return result, nil
 }
@@ -427,7 +427,7 @@ func (l appWebLedger) CreateQuestion(r *http.Request, projectID string, input we
 	if err != nil {
 		return web.Question{}, err
 	}
-	return web.Question{ID: row.Number.String(), ProjectID: row.ProjectID.String(), Question: row.Question, Context: row.Context, Priority: string(row.Priority), Status: string(row.Status)}, nil
+	return web.Question{ID: row.Number.String(), ProjectID: row.ProjectID.String(), Question: row.Question, Context: row.Context, Priority: string(row.Priority), Status: string(row.Status), CreatedAt: row.CreatedAt}, nil
 }
 
 func (l appWebLedger) ResolveQuestion(r *http.Request, projectID, number string, input web.ResolveQuestionInput) (web.Question, error) {
@@ -449,7 +449,7 @@ func (l appWebLedger) ResolveQuestion(r *http.Request, projectID, number string,
 		return web.Question{}, err
 	}
 	row = resolved.Question
-	return web.Question{ID: row.Number.String(), ProjectID: row.ProjectID.String(), Question: row.Question, Context: row.Context, Priority: string(row.Priority), Status: string(row.Status)}, nil
+	return web.Question{ID: row.Number.String(), ProjectID: row.ProjectID.String(), Question: row.Question, Context: row.Context, Priority: string(row.Priority), Status: string(row.Status), CreatedAt: row.CreatedAt}, nil
 }
 
 func (l appWebLedger) Releases(r *http.Request, projectID string) ([]web.Release, error) {
@@ -463,7 +463,7 @@ func (l appWebLedger) Releases(r *http.Request, projectID string) ([]web.Release
 	}
 	result := make([]web.Release, 0, len(rows))
 	for _, row := range rows {
-		result = append(result, web.Release{ID: row.Number.String(), ProjectID: row.ProjectID.String(), Name: row.Name, VersionTag: row.VersionTag, Status: row.Status.String()})
+		result = append(result, web.Release{ID: row.Number.String(), ProjectID: row.ProjectID.String(), Name: row.Name, VersionTag: row.VersionTag, Status: row.Status.String(), CreatedAt: row.CreatedAt})
 	}
 	return result, nil
 }
@@ -477,7 +477,7 @@ func (l appWebLedger) CreateRelease(r *http.Request, projectID string, input web
 	if err != nil {
 		return web.Release{}, err
 	}
-	return web.Release{ID: row.Number.String(), ProjectID: row.ProjectID.String(), Name: row.Name, VersionTag: row.VersionTag, Status: row.Status.String()}, nil
+	return web.Release{ID: row.Number.String(), ProjectID: row.ProjectID.String(), Name: row.Name, VersionTag: row.VersionTag, Status: row.Status.String(), CreatedAt: row.CreatedAt}, nil
 }
 
 func (l appWebLedger) CutRelease(r *http.Request, projectID, number string, force bool) (web.Release, error) {
@@ -498,7 +498,7 @@ func (l appWebLedger) CutRelease(r *http.Request, projectID, number string, forc
 	if err != nil {
 		return web.Release{}, err
 	}
-	return web.Release{ID: updated.Number.String(), ProjectID: updated.ProjectID.String(), Name: updated.Name, VersionTag: updated.VersionTag, Status: updated.Status.String()}, nil
+	return web.Release{ID: updated.Number.String(), ProjectID: updated.ProjectID.String(), Name: updated.Name, VersionTag: updated.VersionTag, Status: updated.Status.String(), CreatedAt: updated.CreatedAt}, nil
 }
 
 func (l appWebLedger) Attachments(r *http.Request, projectID string) ([]web.Attachment, error) {
@@ -655,7 +655,7 @@ func webProject(p project.Project) web.Project {
 	return web.Project{ID: p.ID.String(), Name: p.Name, RootPath: p.RootPath, Description: p.Description}
 }
 func webAttachment(item attachment.Attachment) web.Attachment {
-	return web.Attachment{ID: item.ID.String(), ProjectID: item.ProjectID.String(), Filename: item.Filename, MediaType: item.MediaType, Size: item.Size, Caption: item.Caption, URI: item.URI(), Superseded: item.Superseded()}
+	return web.Attachment{ID: item.ID.String(), ProjectID: item.ProjectID.String(), Filename: item.Filename, MediaType: item.MediaType, Size: item.Size, Caption: item.Caption, URI: item.URI(), Superseded: item.Superseded(), CreatedAt: item.CreatedAt}
 }
 func webTask(projectName string, t task.Task) web.Task {
 	criteria := make([]web.Criterion, 0, len(t.AcceptanceCriteria))

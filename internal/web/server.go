@@ -58,38 +58,42 @@ type Criterion struct {
 }
 
 type Decision struct {
-	ID           string `json:"id"`
-	ProjectID    string `json:"projectId"`
-	Title        string `json:"title"`
-	Context      string `json:"context"`
-	Decision     string `json:"decision"`
-	Consequences string `json:"consequences"`
-	Status       string `json:"status"`
+	ID           string    `json:"id"`
+	ProjectID    string    `json:"projectId"`
+	Title        string    `json:"title"`
+	Context      string    `json:"context"`
+	Decision     string    `json:"decision"`
+	Consequences string    `json:"consequences"`
+	Status       string    `json:"status"`
+	CreatedAt    time.Time `json:"createdAt"`
 }
 type Question struct {
-	ID        string `json:"id"`
-	ProjectID string `json:"projectId"`
-	Question  string `json:"question"`
-	Context   string `json:"context"`
-	Priority  string `json:"priority"`
-	Status    string `json:"status"`
+	ID        string    `json:"id"`
+	ProjectID string    `json:"projectId"`
+	Question  string    `json:"question"`
+	Context   string    `json:"context"`
+	Priority  string    `json:"priority"`
+	Status    string    `json:"status"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 type Release struct {
-	ID         string `json:"id"`
-	ProjectID  string `json:"projectId"`
-	Name       string `json:"name"`
-	VersionTag string `json:"versionTag"`
-	Status     string `json:"status"`
+	ID         string    `json:"id"`
+	ProjectID  string    `json:"projectId"`
+	Name       string    `json:"name"`
+	VersionTag string    `json:"versionTag"`
+	Status     string    `json:"status"`
+	CreatedAt  time.Time `json:"createdAt"`
 }
 type Attachment struct {
-	ID         string `json:"id"`
-	ProjectID  string `json:"projectId"`
-	Filename   string `json:"filename"`
-	MediaType  string `json:"mediaType"`
-	Size       int64  `json:"size"`
-	Caption    string `json:"caption"`
-	URI        string `json:"uri"`
-	Superseded bool   `json:"superseded"`
+	ID         string    `json:"id"`
+	ProjectID  string    `json:"projectId"`
+	Filename   string    `json:"filename"`
+	MediaType  string    `json:"mediaType"`
+	Size       int64     `json:"size"`
+	Caption    string    `json:"caption"`
+	URI        string    `json:"uri"`
+	Superseded bool      `json:"superseded"`
+	CreatedAt  time.Time `json:"createdAt"`
 }
 type AttachmentContent struct {
 	ID        string `json:"id"`
