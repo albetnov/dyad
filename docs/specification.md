@@ -1809,9 +1809,16 @@ and deletion; project description updates; decision creation and acceptance or
 rejection; question creation and resolution into an accepted decision; release
 declaration and guarded or forced cuts; and attachment upload, read, revision,
 and deletion. Cross-project search covers task, decision, question, release,
-and attachment metadata. Project-owned record identifiers are qualified by
-project in API paths; attachment IDs remain global. All writes pass through
-feature services.
+and attachment metadata. Work, Records, and Releases also provide page-level
+search: Work searches task identifiers, project, title, description, summary,
+claim, status, scopes, and criteria while preserving status and project filters
+and showing matching tasks with their ancestors; Records searches decision,
+question, and attachment identifiers and content; Releases searches milestone
+identifiers, names, version tags, and status. Find task results open the selected
+task in Work with its project context; subtasks also provide a direct action to
+open their immediate parent. Other Find result types remain read-only. Project-
+owned record identifiers are qualified by project in API paths; attachment IDs
+remain global. All writes pass through feature services.
 
 Build and run the optional variant:
 

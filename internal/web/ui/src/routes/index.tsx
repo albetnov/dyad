@@ -1,4 +1,5 @@
 import { Title } from '@solidjs/meta';
+import { useLocation, useNavigate } from '@solidjs/router';
 import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
 import { addTask, changeStatus, claimTask, deleteTask, projects, tasks, unclaimTask, updateTask, type Project, type TaskRecord, type TaskStatus } from '../data/api';
 
@@ -37,11 +38,15 @@ function isDescendantOf(task: TaskRecord, ancestorKey: string, byKey: Map<string
 }
 
 export default function Home() {
+  const location = useLocation();
+  const navigate = useNavigate();
   const [projectList, setProjectList] = createSignal<Project[]>([]);
   const [records, setRecords] = createSignal<TaskRecord[]>([]);
   const [filter, setFilter] = createSignal<QueueFilter>('all');
+  const [searchQuery, setSearchQuery] = createSignal('');
   const [projectID, setProjectID] = createSignal('all');
   const [selectedID, setSelectedID] = createSignal('');
+  const [externalSelectionKey, setExternalSelectionKey] = createSignal('');
   const [collapsedGroups, setCollapsedGroups] = createSignal<Record<string, boolean>>({});
   const [mobileDetailOpen, setMobileDetailOpen] = createSignal(false);
   const [loading, setLoading] = createSignal(true);
@@ -67,10 +72,15 @@ export default function Home() {
     finally { setLoading(false); }
   };
   createEffect(() => undefined, () => { void refresh(); });
-  const visibleTasks = createMemo(() => records().filter((task) =>
-    (projectID() === 'all' || task.projectId === projectID()) &&
-    (filter() === 'all' ? task.status !== 'done' && task.status !== 'cancelled' : task.status === filter()),
-  ));
+  const visibleTasks = createMemo(() => {
+    const query = searchQuery().trim().toLowerCase();
+    return records().filter((task) => {
+      const matchesProject = projectID() === 'all' || task.projectId === projectID();
+      const matchesStatus = filter() === 'all' ? task.status !== 'done' && task.status !== 'cancelled' : task.status === filter();
+      const searchable = [task.id, task.title, task.project, task.description, task.summary, labels[task.status], task.claimedBy, ...task.pathScopes, ...task.criteria.map((item) => item.text)].join(' ').toLowerCase();
+      return matchesProject && matchesStatus && (!query || searchable.includes(query));
+    });
+  });
   const queueRows = createMemo<QueueRow[]>(() => {
     const matchingTasks = visibleTasks();
     if (!matchingTasks.length) return [];
@@ -97,7 +107,7 @@ export default function Home() {
     roots.sort(newestFirst);
     for (const siblings of children.values()) siblings.sort(newestFirst);
 
-    const filtered = filter() !== 'all';
+    const filtered = filter() !== 'all' || searchQuery().trim() !== '';
     const collapsed = collapsedGroups();
     const rows: QueueRow[] = [];
     const walk = (task: TaskRecord, depth: number) => {
@@ -111,7 +121,49 @@ export default function Home() {
     return rows;
   });
   const selectedTask = createMemo(() => records().find((task) => `${task.projectId}:${task.id}` === selectedID()));
-  createEffect(() => ({ rows: queueRows(), selected: selectedID() }), ({ rows, selected }) => {
+  createEffect(() => ({
+    search: location.search,
+    records: records(),
+    loading: loading(),
+    rows: queueRows(),
+    selected: selectedID(),
+    externalSelection: externalSelectionKey(),
+    collapsed: collapsedGroups(),
+  }), ({ search, records: currentRecords, loading: isLoading, rows, selected, externalSelection, collapsed }) => {
+    const params = new URLSearchParams(search);
+    const targetProject = params.get('project');
+    const targetID = params.get('task');
+    if (targetProject && targetID) {
+      const target = currentRecords.find((task) => task.projectId === targetProject && task.id === targetID);
+      if (target) {
+        const key = taskKey(target);
+        setExternalSelectionKey(key);
+        setProjectID('all');
+        setSelectedID(key);
+        setMobileDetailOpen(true);
+
+        const byKey = new Map(currentRecords.map((task) => [taskKey(task), task]));
+        let current = target;
+        let expanded = collapsed;
+        const seen = new Set<string>();
+        let changed = false;
+        while (parentKey(current)) {
+          const ancestorKey = parentKey(current);
+          if (seen.has(ancestorKey)) break;
+          seen.add(ancestorKey);
+          if (expanded[ancestorKey] !== false) { expanded = { ...expanded, [ancestorKey]: false }; changed = true; }
+          const parent = byKey.get(ancestorKey);
+          if (!parent) break;
+          current = parent;
+        }
+        if (changed) setCollapsedGroups(expanded);
+        navigate('/', { replace: true });
+        return;
+      }
+      if (!isLoading) { navigate('/', { replace: true }); return; }
+    }
+
+    if (selected && selected === externalSelection && currentRecords.some((task) => taskKey(task) === selected)) return;
     if (rows.length && !rows.some((row) => taskKey(row.task) === selected)) setSelectedID(taskKey(rows[0].task));
   });
   const toggleGroup = (row: QueueRow) => {
@@ -120,7 +172,7 @@ export default function Home() {
     if (nextCollapsed) {
       const byKey = new Map(records().map((task) => [taskKey(task), task]));
       const selected = byKey.get(selectedID());
-      if (selected && isDescendantOf(selected, key, byKey)) setSelectedID(key);
+      if (selected && isDescendantOf(selected, key, byKey)) { setExternalSelectionKey(''); setSelectedID(key); }
     }
     setCollapsedGroups((current) => ({ ...current, [key]: nextCollapsed }));
   };
@@ -156,6 +208,7 @@ export default function Home() {
       <div><h1>Work</h1><p>Make the next useful move across your registered projects.</p></div>
       <button class="primary-action new-task-button" type="button" onClick={() => { setAdding(!adding()); if (!adding() && projectID() === 'all' && projectList()[0]) setProjectID(projectList()[0].id); }}>＋ New task</button>
     </section>
+    <label class="page-search"><span class="visually-hidden">Search tasks by ID, title, project, or details</span><input class="search-field" type="search" placeholder="Search tasks" value={searchQuery()} onInput={(event) => setSearchQuery(event.currentTarget.value)} /></label>
 
     <Show when={adding()}>
       <form class="task-compose" onSubmit={saveNew}>
@@ -169,6 +222,7 @@ export default function Home() {
 
     <section class="task-toolbar" aria-label="Task filters">
       <div class="filter-list" role="group" aria-label="Filter by status"><For each={filters}>{(item) => <button type="button" class="filter-button" aria-pressed={filter() === item.value ? 'true' : 'false'} onClick={() => setFilter(item.value)}>{item.label}</button>}</For></div>
+      <label class="mobile-status-filter"><span>Status</span><select aria-label="Filter tasks by status" value={filter()} onChange={(event) => setFilter(event.currentTarget.value as QueueFilter)}><For each={filters}>{(item) => <option value={item.value}>{item.label}</option>}</For></select></label>
       <label class="project-filter"><span>Project</span><select aria-label="Filter tasks by project" value={projectID()} onChange={(event) => setProjectID(event.currentTarget.value)}><option value="all">All projects</option><For each={projectList()}>{(item) => <option value={item.id}>{item.name}</option>}</For></select></label>
     </section>
     <Show when={error()}><div class="queue-state error-state" role="alert"><h3>Ledger request failed</h3><p>{error()}</p><button class="text-action" type="button" onClick={() => void refresh()}>Try again</button></div></Show>
@@ -178,10 +232,10 @@ export default function Home() {
       <section class="queue-pane" aria-labelledby="queue-heading">
         <header class="pane-heading"><h2 id="queue-heading">Active queue</h2><span class="record-count" aria-live="polite">{loading() ? 'Loading…' : `${visibleTasks().length} tasks`}</span></header>
         <Show when={loading()}><div class="skeleton-list" role="status" aria-label="Loading tasks"><For each={[1, 2, 3]}>{() => <div class="skeleton-row"><span class="skeleton-line short"/><span class="skeleton-line long"/><span class="skeleton-line medium"/></div>}</For></div></Show>
-        <Show when={!loading() && !error() && visibleTasks().length === 0}><div class="queue-state"><h3>Queue clear</h3><p>There are no tasks in this view. Try another filter or add a task.</p><button class="text-action" type="button" onClick={clearFilters}>Show all open tasks</button></div></Show>
+        <Show when={!loading() && !error() && visibleTasks().length === 0}><div class="queue-state"><h3>{searchQuery().trim() ? 'No matching tasks' : 'Queue clear'}</h3><p>{searchQuery().trim() ? `No tasks match “${searchQuery().trim()}”. Try another term or clear your search.` : 'There are no tasks in this view. Try another filter or add a task.'}</p><button class="text-action" type="button" onClick={() => searchQuery().trim() ? setSearchQuery('') : clearFilters()}>{searchQuery().trim() ? 'Clear search' : 'Show all open tasks'}</button></div></Show>
         <Show when={!loading() && visibleTasks().length > 0}><div class="queue-list" role="list" aria-label="Open tasks"><For each={queueRows()}>{(row) => <div role="listitem" class={['queue-item', { selected: selectedID() === taskKey(row.task) }]} style={{ 'padding-left': `${14 + Math.min(row.depth, 6) * 18}px` }}>
           <Show when={row.hasChildren && filter() === 'all'} fallback={<span class="queue-tree-space" aria-hidden="true"/>}><button type="button" class="queue-tree-toggle" aria-expanded={row.collapsed ? 'false' : 'true'} aria-label={`${row.collapsed ? 'Expand' : 'Collapse'} ${row.task.title}`} onClick={() => toggleGroup(row)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d={row.collapsed ? 'm6 3 5 5-5 5' : 'm3 6 5 5 5-5'}/></svg></button></Show>
-          <button type="button" class="queue-item-main" aria-pressed={selectedID() === taskKey(row.task) ? 'true' : 'false'} onClick={() => { setSelectedID(taskKey(row.task)); setMobileDetailOpen(true); setEditing(false); }}>
+          <button type="button" class="queue-item-main" aria-pressed={selectedID() === taskKey(row.task) ? 'true' : 'false'} onClick={() => { setExternalSelectionKey(''); setSelectedID(taskKey(row.task)); setMobileDetailOpen(true); setEditing(false); }}>
             <span class="queue-item-top"><span class="record-id">{row.task.id}</span><span class={`status-tag ${row.task.status.replace('_', '-')}`}>{labels[row.task.status]}</span></span>
             <span class="queue-item-title">{row.task.title}</span><span class="queue-item-meta"><span>{row.task.project}</span><span>{row.task.updated}</span></span>
           </button>
@@ -190,7 +244,7 @@ export default function Home() {
       <aside class={['record-pane', { 'is-open': mobileDetailOpen() }]} aria-label="Selected task details">
         <Show when={selectedTask()} fallback={<div class="empty-detail"><h2>Select a task</h2><p>Choose a row to review its summary and execution context.</p></div>}>
           {(task) => <article class="record-content">
-            <button class="mobile-back" type="button" onClick={() => setMobileDetailOpen(false)}>← Back to queue</button>
+            <button class="mobile-back" type="button" onClick={() => { setExternalSelectionKey(''); setMobileDetailOpen(false); }}>← Back to queue</button>
             <div class="record-topline"><span class="record-id">{task().id}</span><span class={`status-tag ${task().status.replace('_', '-')}`}>{labels[task().status]}</span><span class="project-name">{task().project}</span></div>
             <Show when={!editing()} fallback={<form class="edit-task-form" onSubmit={saveEdit}><label>Title<input required value={title()} onInput={(event) => setTitle(event.currentTarget.value)} /></label><label>Description<textarea rows={5} value={description()} onInput={(event) => setDescription(event.currentTarget.value)} /></label><label>Acceptance criteria <small>One per line; use [x] to mark one met.</small><textarea rows={5} value={criteriaText()} onInput={(event) => setCriteriaText(event.currentTarget.value)} /></label><label>Path scopes <small>One glob per line.</small><textarea rows={3} value={scopesText()} onInput={(event) => setScopesText(event.currentTarget.value)} /></label><div class="inline-actions"><button class="primary-action" disabled={busy()}>Save task</button><button class="text-action" type="button" onClick={() => setEditing(false)}>Cancel</button></div></form>}>
               <h2>{task().title}</h2><p class="record-summary">{task().summary}</p>
