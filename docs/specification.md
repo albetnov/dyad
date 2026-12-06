@@ -1,10 +1,13 @@
-# ⚡ Dyad — Technical Specification
+# Dyad Classic — Technical Specification
 
-This repository file is the canonical product specification (DEC-99). It is
-available without a Dyad installation. [architecture.md](architecture.md)
-describes the code architecture, and [DESIGN.md](../DESIGN.md) defines the TUI
-grammar. The initial repository version preserves the specification previously
-stored as ledger attachment ATT-141; attachments may be retained as snapshots.
+This is the retained product specification for the pre-rewrite Dyad Classic
+implementation (DEC-99), preserved for reference on the `classic` branch.
+[architecture.md](architecture.md) describes that code, and
+[DESIGN.md](../DESIGN.md) defines its TUI grammar. The product specification
+for new Dyad on `main` is [new-dyad.md](new-dyad.md), with its accepted
+architecture in [architecture-new-dyad.md](architecture-new-dyad.md).
+[phase0-assessment.md](phase0-assessment.md) records the investigation and
+review decisions.
 
 ## 1. Overview & Name Philosophy
 

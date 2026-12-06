@@ -1,11 +1,12 @@
-# Dyad architecture
+# Dyad Classic architecture
 
-Dyad is a local-first coordination ledger for developers and AI coding agents.
-It preserves shared work state and project knowledge across sessions. The
-[product specification](specification.md) defines its
-behavior; [AGENTS.md](../AGENTS.md) is the engineering contract for this
-repository, and [DESIGN.md](../DESIGN.md) describes the terminal interface.
-These documents are available from a checkout without a Dyad database.
+This document describes the pre-rewrite Dyad Classic runtime, preserved for
+reference on the `classic` branch. Its [product specification](specification.md)
+defines that implementation; [DESIGN.md](../DESIGN.md) describes its terminal
+interface. The new Dyad product specification for `main` is
+[new-dyad.md](new-dyad.md), with its accepted architecture in
+[architecture-new-dyad.md](architecture-new-dyad.md). The Phase 0 evidence and
+review decisions are in [phase0-assessment.md](phase0-assessment.md).
 
 ## Boundaries
 

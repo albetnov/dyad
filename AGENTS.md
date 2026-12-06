@@ -2,11 +2,11 @@
 
 Dyad is a local-first coordination ledger for developers and AI coding agents. It preserves shared work state, architectural decisions, open questions, and execution context across sessions.
 
-Product behavior is defined by [docs/specification.md](docs/specification.md); [docs/architecture.md](docs/architecture.md) describes the architecture. These repository files are canonical and readable without Dyad. Ledger attachments may preserve snapshots for traceability. `README.md` is the public overview. This file is the engineering contract for the repository. Follow it unless a task explicitly overrides it. If the code and this document disagree, fix both in the same change.
+`main` is the development line for **Dyad**. The `classic` branch preserves the pre-rewrite **Dyad Classic** implementation and history; Classic is not a second public product line. The retained [docs/specification.md](docs/specification.md) and [docs/architecture.md](docs/architecture.md) document Classic for reference. The new product contract is [docs/new-dyad.md](docs/new-dyad.md), with its accepted architecture in [docs/architecture-new-dyad.md](docs/architecture-new-dyad.md). The existing `cmd/dyad` and feature packages are legacy implementation being replaced in phases; `cmd/dyad-preview`, `internal/previewcli`, `internal/document`, and `internal/workspace` follow the new Dyad contract in Phase 1. This file is the engineering contract for the transition; keep the product and persistence boundaries explicit.
 
 ## Self-tracking
 
-This repository is tracked by Dyad itself: the project is registered in the central XDG database and every non-trivial change is a Dyad task. The ledger is the source of truth for task, decision, and question records; the repository holds the canonical product and architecture documents.
+Engineering tasks and decisions remain in the central XDG ledger during the rewrite until new Dyad can self-track from repository documents. That is a temporary development arrangement. The new preview does not read or write the Classic ledger, and this does not change the new product's filesystem authority contract.
 
 Dyad MCP uses the current contract. Run `dyad mcp`; setup-generated agent configurations use this command without a version selector.
 
@@ -34,7 +34,7 @@ Record meaningful work as tasks with clear acceptance criteria. Create additiona
 ## 1. Non-negotiables
 
 - DO NOT COMMIT UNTRACKED FILES THAT ISN'T ORIGINATED FROM YOUR CHANGES.
-- Keep persistent Dyad state in XDG paths (`~/.config/dyad/` or `$XDG_CONFIG_HOME/dyad/`). Never write databases or attachments into a repository. The one exception is the opt-in derived raw mirror written by `dyad sync`; it is never authoritative.
+- For Classic, keep its authoritative ledger database and attachments in XDG paths (`~/.config/dyad/` or `$XDG_CONFIG_HOME/dyad/`); the optional `dyad sync` mirror remains derived. Phase 1's new Dyad writes only deliberate repository documents and no database. Do not put the Classic database or a new Dyad index/coordination database in a repository; later new-Dyad indexes and operational state belong in XDG cache/state paths.
 - MCP stdout is protocol. Never print logs, debug output, or human text to stdout from `dyad mcp`.
 - Never do disk, network, subprocess, or other blocking I/O in `tea.Update`. Use `tea.Cmd`.
 - Business logic belongs in feature packages, not CLI, MCP, TUI, or SQLite adapters.
@@ -82,13 +82,17 @@ Homebrew tap publishing is deferred until the repository and a tap are public (D
 The architecture is **feature-first domain packages with transport/storage adapters at the edge**. MCP, CLI, TUI, and SQLite are adapters, not features.
 
 ```text
-cmd/dyad/main.go
+cmd/dyad/main.go                 # existing Classic implementation, being replaced on main
+cmd/dyad-preview/main.go        # isolated new-Dyad Phase 1 executable
 
 skills/          # Agent Skill sources: one SKILL.md per skill, embedded by package skills
   dyad-planning/SKILL.md
   dyad-migration/SKILL.md
 
 internal/
+  document/      # new Dyad: versioned Markdown/YAML document protocol; no Classic imports
+  workspace/     # new Dyad: discovery, safe init, scanning, validation; no SQLite in Phase 1
+  previewcli/    # new Dyad: thin init/validate adapter for dyad-preview
   app/           # composition root: open DB, construct services, wire adapters
   config/        # XDG paths; config.toml later
   core/          # small shared kernel: IDs, Clock, sentinel errors
@@ -126,6 +130,8 @@ Adapters are grouped by delivery mechanism:
 - Bubble Tea models and views live in `internal/tui`.
 
 ### Dependency rule
+
+Phase 1 uses a separate composition root: `cmd/dyad-preview` -> `internal/previewcli` -> `internal/workspace` and `internal/document`. These packages do not import legacy feature, SQLite, MCP, or TUI packages. The `cmd/dyad` tree is the pre-rewrite implementation while the main development line replaces it in phases; the `classic` branch preserves that baseline.
 
 ```text
 cmd/dyad
