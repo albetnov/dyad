@@ -1,6 +1,6 @@
 # Dyad Architecture
 
-**Status:** accepted target architecture; Phase 1 authorized on 2026-12-06. [`protocol/v1.md`](protocol/v1.md) freezes the Phase 1 workspace and document format. Phase 1 implements workspace initialization, read, and validation only; it has no database index, guarded ownership, TUI, or Classic migration. This document and [`new-dyad.md`](new-dyad.md) govern the new-Dyad development line on `main` and its review branch `experimental/dyad`. The `classic` branch preserves the pre-rewrite implementation and history. [`phase0-assessment.md`](phase0-assessment.md) records the Classic inventory, migration mapping, acceptance plan, and remaining review questions.
+**Status:** accepted target architecture; Phase 1 authorized on 2026-12-06. [`protocol/v1.md`](protocol/v1.md) freezes the Phase 1 workspace and document format. Phase 1 implements workspace initialization, read, and validation; Phase 2 adds the disposable per-worktree index and search described below. Both phases are implemented in the `experimental/dyad` checkout and await integration into the `main` development line. Guarded ownership, TUI, and Classic migration remain later phases. The `classic` branch preserves the pre-rewrite implementation and history. [`phase0-assessment.md`](phase0-assessment.md) records the Classic inventory, migration mapping, acceptance plan, and remaining review questions.
 
 ## 1. Product boundary
 
@@ -131,6 +131,14 @@ Validation is deterministic and independent of TUI/CLI. It covers schema and enc
 
 The index is disposable and scoped to one worktree snapshot. Search and readiness must expose stale/incomplete index state. A guarded operation must validate its current source files directly and cannot rely on an older search result. Readiness excludes invalid, completed, cancelled, blocked, dependency-blocked, and actively claimed tasks. Parent/child structure and execution dependencies are distinct relationships.
 
+### Phase 2 index implementation
+
+`internal/index` turns the current `workspace.Snapshot` into document and artifact records plus typed relationship edges. The SQLite adapter lives in `internal/index/sqlite`; it is isolated from Classic's store and stores the index below the user cache directory using a hash of the canonical worktree path. Repository-local cache paths are rejected, including paths redirected into the checkout through symlinks.
+
+Every search and status request scans current managed Markdown, hashes bytes, and synchronizes current state before reading FTS results. The parse cache is keyed by relative path and exact content digest. A matching entry avoids reparsing, while workspace-level checks and relationship validation still run over the current file set. Transactions reconcile changed, invalid, renamed, and deleted records. FTS5 indexes valid documents and explicitly referenced durable UTF-8 text artifacts up to 16 MiB each. Local and binary artifacts are excluded; skipped oversized artifacts receive a warning diagnostic.
+
+Missing databases, including orphaned WAL/SHM sidecars, are recreated from source. Corrupt SQLite files and broken FTS indexes are discarded and rebuilt. A failed scan/index synchronization is surfaced as stale and cannot return old hits as current. The Phase 2 CLI entry points are `dyad-preview search QUERY`, `dyad-preview index status [PATH]`, and `dyad-preview index rebuild [PATH]`. Filesystem watchers are not part of this phase; digest scans provide change detection and watchers may be added later only as an optimization.
+
 ## 8. Human and agent interfaces
 
 The native filesystem and shell are the primary integration model. The minimal command surface is expected to cover `init`, `validate`, `ready`, `search`, `task claim/release/transfer/complete`, and `doctor`; final names and flags are not fixed here. Commands validate input, call shared domain services, and produce human and structured output.
@@ -147,4 +155,4 @@ Classic claim/session fields are historical audit metadata only and never become
 
 ## 10. Phase boundary and review
 
-This is the accepted architecture for Phase 1, with consequential decisions recorded in DEC-104 through DEC-115. Phase 1 is authorized; later phases remain gated by their own acceptance criteria. Exact large-file limits and the `awaiting_review` transition gate remain explicit follow-up decisions before migration or guarded lifecycle implementation. The `classic` branch preserves the pre-rewrite code and history; XDG databases and attachments remain outside Git and must be preserved independently.
+This is the accepted architecture for the new-Dyad rewrite, with consequential decisions recorded in DEC-104 through DEC-115. Phase 1 is authorized and Phase 2 implementation is complete in the current review checkout; later phases remain gated by their own acceptance criteria. Exact migration large-file limits and the `awaiting_review` transition gate remain explicit follow-up decisions before migration or guarded lifecycle implementation. The `classic` branch preserves the pre-rewrite code and history; Classic XDG databases and attachments remain outside Git and must be preserved independently.

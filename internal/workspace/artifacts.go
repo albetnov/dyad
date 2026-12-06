@@ -1,18 +1,36 @@
 package workspace
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"io"
+	"mime"
+	"net/http"
 	"os"
 	"path"
 	"path/filepath"
+	"sort"
 	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/albetnov/dyad/internal/document"
 )
+
+const maxIndexedArtifactBytes = 16 << 20
+
+// ArtifactFile is an explicitly promoted durable text artifact suitable for
+// the disposable full-text index. Local and binary artifacts are excluded.
+type ArtifactFile struct {
+	Path       string
+	Digest     string
+	Size       int64
+	ModifiedAt time.Time
+	Text       string
+}
 
 func (s *Service) validateArtifacts(ctx context.Context, root string, docs []document.Document) []document.Diagnostic {
 	var diagnostics []document.Diagnostic
@@ -79,6 +97,96 @@ func (s *Service) validateArtifacts(ctx context.Context, root string, docs []doc
 		}
 	}
 	return diagnostics
+}
+
+func (s *Service) indexableArtifacts(ctx context.Context, root string, docs []document.Document) ([]ArtifactFile, []document.Diagnostic) {
+	artifacts := make(map[string]ArtifactFile)
+	var diagnostics []document.Diagnostic
+	for _, doc := range docs {
+		refs, ok := doc.Fields["artifact_refs"].([]any)
+		if !ok {
+			continue
+		}
+		for _, rawRef := range refs {
+			ref, ok := rawRef.(map[string]any)
+			if !ok {
+				continue
+			}
+			name, _ := ref["path"].(string)
+			visibility, _ := ref["visibility"].(string)
+			if name == "" || visibility != "durable" {
+				continue
+			}
+			clean := path.Clean(name)
+			if path.IsAbs(name) || workspaceWindowsDrivePath(name) || workspaceContainsParentSegment(name) || clean == ".." || strings.HasPrefix(clean, "../") || strings.Contains(name, "\\") {
+				continue
+			}
+			if _, exists := artifacts[clean]; exists {
+				continue
+			}
+			ignored, err := s.git.IsIgnored(ctx, root, clean)
+			if err != nil || ignored {
+				continue
+			}
+			target := filepath.Join(root, filepath.FromSlash(clean))
+			if err := regularWorkspaceFile(root, target); err != nil {
+				continue
+			}
+			file, err := os.Open(target)
+			if err != nil {
+				continue
+			}
+			info, statErr := file.Stat()
+			current, lstatErr := os.Lstat(target)
+			if statErr != nil || lstatErr != nil || current.Mode()&os.ModeSymlink != 0 || !current.Mode().IsRegular() || !os.SameFile(info, current) {
+				_ = file.Close()
+				continue
+			}
+			if info.Size() > maxIndexedArtifactBytes {
+				_ = file.Close()
+				diagnostics = append(diagnostics, document.Diagnostic{Code: "artifact_index_skipped", Severity: document.SeverityWarning, Path: clean, Message: fmt.Sprintf("text artifact is larger than the %d MiB search-index limit", maxIndexedArtifactBytes>>20), Remediation: "Keep searchable text artifacts below the per-file index limit or search the file with a local text tool."})
+				continue
+			}
+			data, readErr := io.ReadAll(io.LimitReader(file, maxIndexedArtifactBytes+1))
+			closeErr := file.Close()
+			if int64(len(data)) > maxIndexedArtifactBytes {
+				diagnostics = append(diagnostics, document.Diagnostic{Code: "artifact_index_skipped", Severity: document.SeverityWarning, Path: clean, Message: fmt.Sprintf("text artifact is larger than the %d MiB search-index limit", maxIndexedArtifactBytes>>20), Remediation: "Keep searchable text artifacts below the per-file index limit or search the file with a local text tool."})
+				continue
+			}
+			if readErr != nil || closeErr != nil || !isTextArtifact(clean, data) {
+				continue
+			}
+			digest := sha256.Sum256(data)
+			artifacts[clean] = ArtifactFile{Path: clean, Digest: hex.EncodeToString(digest[:]), Size: int64(len(data)), ModifiedAt: info.ModTime(), Text: string(data)}
+		}
+	}
+	result := make([]ArtifactFile, 0, len(artifacts))
+	for _, artifact := range artifacts {
+		result = append(result, artifact)
+	}
+	sort.Slice(result, func(i, j int) bool { return result[i].Path < result[j].Path })
+	return result, diagnostics
+}
+
+func isTextArtifact(name string, data []byte) bool {
+	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
+		return false
+	}
+	mediaType := ""
+	if value := mime.TypeByExtension(filepath.Ext(name)); value != "" {
+		mediaType, _, _ = mime.ParseMediaType(value)
+	}
+	if strings.HasPrefix(mediaType, "text/") || mediaType == "application/json" || mediaType == "application/xml" || mediaType == "application/yaml" || mediaType == "application/toml" {
+		return true
+	}
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".csv", ".go", ".js", ".json", ".md", ".markdown", ".py", ".rst", ".sh", ".toml", ".ts", ".txt", ".xml", ".yaml", ".yml":
+		return true
+	}
+	if mediaType != "" {
+		return false
+	}
+	return strings.HasPrefix(http.DetectContentType(data), "text/")
 }
 
 func verifyArtifactHash(path, expected string) error {

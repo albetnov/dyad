@@ -22,8 +22,8 @@ type Git interface {
 	IsIgnored(context.Context, string, string) (bool, error)
 }
 
-// Service owns safe workspace operations. All persistent project knowledge is
-// read from or written to the filesystem; no metadata database is involved.
+// Service owns safe workspace operations. Persistent project knowledge is
+// read from or written to the filesystem; cached metadata never overrides it.
 type Service struct {
 	git   Git
 	now   func() time.Time
@@ -59,8 +59,30 @@ type Report struct {
 // Snapshot is the result of reading one current filesystem view. Documents
 // contain their original frontmatter/body bytes and are never serialized back.
 type Snapshot struct {
-	Report    Report
-	Documents []document.Document
+	Report           Report
+	Documents        []document.Document
+	Files            []SourceFile
+	Artifacts        []ArtifactFile
+	IndexDiagnostics []document.Diagnostic
+}
+
+// SourceFile describes a current managed Markdown file, including invalid
+// files that remain authoritative but cannot participate in search.
+type SourceFile struct {
+	Path             string
+	Digest           string
+	Size             int64
+	ModifiedAt       time.Time
+	Document         document.Document
+	ParseDiagnostics []document.Diagnostic
+	Diagnostics      []document.Diagnostic
+	Valid            bool
+}
+
+// ParseCache can supply a previously parsed document only when the current
+// source digest exactly matches the cached digest.
+type ParseCache interface {
+	LoadParsed(context.Context, string, string) (document.Document, []document.Diagnostic, bool, error)
 }
 
 var ErrInitConflict = errors.New("workspace initialization conflict")
@@ -167,6 +189,17 @@ func (s *Service) Validate(ctx context.Context, start string) (Report, error) {
 // Read discovers and parses the managed documents from the current checkout.
 // Invalid documents are omitted from Documents and remain visible in Report.
 func (s *Service) Read(ctx context.Context, start string) (Snapshot, error) {
+	return s.read(ctx, start, nil)
+}
+
+// ReadWithCache reads current source bytes, but reuses parsed representations
+// whose exact digest is unchanged. All relationship and workspace validation
+// still runs against the current file set.
+func (s *Service) ReadWithCache(ctx context.Context, start string, cache ParseCache) (Snapshot, error) {
+	return s.read(ctx, start, cache)
+}
+
+func (s *Service) read(ctx context.Context, start string, cache ParseCache) (Snapshot, error) {
 	root, err := s.git.TopLevel(ctx, start)
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("discover Git repository: %w", err)
@@ -174,6 +207,10 @@ func (s *Service) Read(ctx context.Context, start string) (Snapshot, error) {
 	root, err = filepath.Abs(root)
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("resolve repository root: %w", err)
+	}
+	root, err = filepath.EvalSymlinks(root)
+	if err != nil {
+		return Snapshot{}, fmt.Errorf("resolve repository root symlinks: %w", err)
 	}
 	report := Report{Root: root, Diagnostics: make([]document.Diagnostic, 0)}
 	ignored, err := s.git.IsIgnored(ctx, root, ".dyad/manifest.yaml")
@@ -218,13 +255,38 @@ func (s *Service) Read(ctx context.Context, start string) (Snapshot, error) {
 	}
 	report.Diagnostics = append(report.Diagnostics, validateIgnorePolicy(root)...)
 
-	docs, scanDiagnostics := scanDocuments(root)
+	docs, files, scanDiagnostics, err := scanDocuments(ctx, root, cache)
+	if err != nil {
+		return Snapshot{}, fmt.Errorf("scan workspace documents: %w", err)
+	}
 	report.Diagnostics = append(report.Diagnostics, scanDiagnostics...)
 	report.Documents = len(docs)
 	report.Diagnostics = append(report.Diagnostics, s.validateDocumentTracking(ctx, root, docs)...)
 	report.Diagnostics = append(report.Diagnostics, validateRelations(docs)...)
 	report.Diagnostics = append(report.Diagnostics, s.validateArtifacts(ctx, root, docs)...)
-	return Snapshot{Report: finish(report), Documents: docs}, nil
+	for index := range files {
+		for _, diagnostic := range report.Diagnostics {
+			if diagnostic.Path != files[index].Path {
+				continue
+			}
+			files[index].Diagnostics = append(files[index].Diagnostics, diagnostic)
+			if diagnostic.Severity == document.SeverityError {
+				files[index].Valid = false
+			}
+		}
+	}
+	validDocs := make([]document.Document, 0, len(docs))
+	validByPath := make(map[string]bool, len(files))
+	for _, file := range files {
+		validByPath[file.Path] = file.Valid
+	}
+	for _, doc := range docs {
+		if validByPath[doc.Path] {
+			validDocs = append(validDocs, doc)
+		}
+	}
+	artifacts, indexDiagnostics := s.indexableArtifacts(ctx, root, validDocs)
+	return Snapshot{Report: finish(report), Documents: docs, Files: files, Artifacts: artifacts, IndexDiagnostics: indexDiagnostics}, nil
 }
 
 func finish(report Report) Report {

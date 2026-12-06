@@ -403,6 +403,86 @@ func TestValidateReadsCurrentFilesystemAndDoesNotRewriteInvalidDocument(t *testi
 	}
 }
 
+func TestReadWithCacheReusesOnlyExactDocumentDigests(t *testing.T) {
+	root := newTestRepo(t)
+	service := testService(root)
+	if _, err := service.Init(context.Background(), root, false); err != nil {
+		t.Fatal(err)
+	}
+	taskDir := filepath.Join(root, ".dyad", "tasks")
+	if err := os.MkdirAll(taskDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeTask(t, taskDir, "cached.md", "0190a219-7c00-7000-8000-000000000014", "")
+	initial, err := service.Read(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := findSource(t, initial.Files, ".dyad/tasks/cached.md")
+	if source.Digest == "" {
+		t.Fatal("initial scan did not record a task digest")
+	}
+	cached := source.Document
+	cached.Body = []byte("cached parser output\n")
+	cache := &fixedParseCache{path: source.Path, digest: source.Digest, doc: cached}
+	fromCache, err := service.ReadWithCache(context.Background(), root, cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cache.hits != 1 {
+		t.Fatalf("cache hits = %d, want one", cache.hits)
+	}
+	if got := string(findSource(t, fromCache.Files, source.Path).Document.Body); got != "cached parser output\n" {
+		t.Fatalf("cached body = %q", got)
+	}
+
+	path := filepath.Join(root, filepath.FromSlash(source.Path))
+	current, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	modified := strings.Replace(string(current), "---\n", "---\n", 1) + "current source bytes\n"
+	if err := os.WriteFile(path, []byte(modified), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fromSource, err := service.ReadWithCache(context.Background(), root, cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cache.hits != 1 {
+		t.Fatalf("stale cache was used after a digest change: hits=%d", cache.hits)
+	}
+	if got := string(findSource(t, fromSource.Files, source.Path).Document.Body); got != "current source bytes\n" {
+		t.Fatalf("source body = %q, want current source bytes", got)
+	}
+}
+
+type fixedParseCache struct {
+	path   string
+	digest string
+	doc    document.Document
+	hits   int
+}
+
+func (c *fixedParseCache) LoadParsed(_ context.Context, path, digest string) (document.Document, []document.Diagnostic, bool, error) {
+	if path != c.path || digest != c.digest {
+		return document.Document{}, nil, false, nil
+	}
+	c.hits++
+	return c.doc, nil, true, nil
+}
+
+func findSource(t *testing.T, files []SourceFile, path string) SourceFile {
+	t.Helper()
+	for _, file := range files {
+		if file.Path == path {
+			return file
+		}
+	}
+	t.Fatalf("source %s not found", path)
+	return SourceFile{}
+}
+
 func writeTask(t *testing.T, dir, name, id, dependency string) {
 	t.Helper()
 	dependencies := "depends_on: []\n"

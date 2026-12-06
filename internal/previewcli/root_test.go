@@ -3,6 +3,7 @@ package previewcli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -10,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/albetnov/dyad/internal/index"
+	indexsqlite "github.com/albetnov/dyad/internal/index/sqlite"
 	"github.com/albetnov/dyad/internal/workspace"
 )
 
@@ -108,6 +111,173 @@ func TestInitConflictHasMachineReadableDiagnostic(t *testing.T) {
 	if failure.Valid || len(failure.Diagnostics) != 1 || failure.Diagnostics[0].Code != "init_conflict" {
 		t.Fatalf("unexpected init conflict report: %#v", failure)
 	}
+}
+
+func TestSearchAndIndexCommandsUseXDGCacheAndReturnJSON(t *testing.T) {
+	root := initGitRepo(t)
+	cache := filepath.Join(t.TempDir(), "xdg-cache")
+	if err := os.MkdirAll(cache, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CACHE_HOME", cache)
+	var out, errOut bytes.Buffer
+	if code := Execute(t.Context(), []string{"init", root}, &out, &errOut); code != 0 {
+		t.Fatalf("init exit=%d stderr=%q", code, errOut.String())
+	}
+	writeCLITask(t, root, "searchable.md", "0190a219-7c00-7000-8000-000000000051", "Searchable Task", "quartz-nebula-token")
+
+	out.Reset()
+	errOut.Reset()
+	if code := Execute(t.Context(), []string{"search", "quartz-nebula-token", "--path", root, "--json"}, &out, &errOut); code != 0 {
+		t.Fatalf("search exit=%d stderr=%q stdout=%q", code, errOut.String(), out.String())
+	}
+	var result index.SearchResult
+	if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+		t.Fatalf("invalid search JSON: %v: %s", err, out.String())
+	}
+	if !result.State.Valid || len(result.Results) != 1 || result.Results[0].Title != "Searchable Task" {
+		t.Fatalf("unexpected search result: %#v", result)
+	}
+	indexPath, err := indexsqlite.PathForWorktree(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(indexPath); err != nil {
+		t.Fatalf("XDG index was not created: %v", err)
+	}
+	if rel, err := filepath.Rel(root, indexPath); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		t.Fatalf("index was created inside the repository: %s", indexPath)
+	}
+	if err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !entry.IsDir() && (strings.HasSuffix(path, ".sqlite") || strings.HasSuffix(path, ".sqlite-wal") || strings.HasSuffix(path, ".sqlite-shm")) {
+			t.Errorf("repository contains an index database: %s", path)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	out.Reset()
+	errOut.Reset()
+	if code := Execute(t.Context(), []string{"index", "status", root, "--json"}, &out, &errOut); code != 0 {
+		t.Fatalf("index status exit=%d stderr=%q stdout=%q", code, errOut.String(), out.String())
+	}
+	var state index.State
+	if err := json.Unmarshal(out.Bytes(), &state); err != nil {
+		t.Fatalf("invalid index status JSON: %v: %s", err, out.String())
+	}
+	if state.Documents != 3 || !state.Valid {
+		t.Fatalf("unexpected index status: %#v", state)
+	}
+
+	out.Reset()
+	errOut.Reset()
+	if code := Execute(t.Context(), []string{"index", "rebuild", root, "--json"}, &out, &errOut); code != 0 {
+		t.Fatalf("index rebuild exit=%d stderr=%q stdout=%q", code, errOut.String(), out.String())
+	}
+	if err := json.Unmarshal(out.Bytes(), &state); err != nil {
+		t.Fatalf("invalid index rebuild JSON: %v: %s", err, out.String())
+	}
+	if !state.Rebuilt || state.Documents != 3 {
+		t.Fatalf("explicit rebuild was not reported: %#v", state)
+	}
+}
+
+func TestSearchDropsStaleHitsForInvalidExternalEdits(t *testing.T) {
+	root := initGitRepo(t)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(t.TempDir(), "cache"))
+	var out, errOut bytes.Buffer
+	if code := Execute(t.Context(), []string{"init", root}, &out, &errOut); code != 0 {
+		t.Fatalf("init exit=%d stderr=%q", code, errOut.String())
+	}
+	path := writeCLITask(t, root, "editable.md", "0190a219-7c00-7000-8000-000000000052", "Editable Task", "staleindexterm is present")
+	out.Reset()
+	errOut.Reset()
+	if code := Execute(t.Context(), []string{"search", "staleindexterm", "--path", root, "--json"}, &out, &errOut); code != 0 {
+		t.Fatalf("initial search exit=%d stderr=%q", code, errOut.String())
+	}
+	if err := os.WriteFile(path, []byte("---\nschema: dyad/task@1\nid: 0190a219-7c00-7000-8000-000000000052\ntitle: broken\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	errOut.Reset()
+	if code := Execute(t.Context(), []string{"search", "staleindexterm", "--path", root, "--json"}, &out, &errOut); code != 1 {
+		t.Fatalf("invalid source search exit=%d stderr=%q stdout=%q", code, errOut.String(), out.String())
+	}
+	var result index.SearchResult
+	if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+		t.Fatalf("invalid stale-source JSON: %v: %s", err, out.String())
+	}
+	if len(result.Results) != 0 || result.State.Valid || len(result.State.Diagnostics) == 0 {
+		t.Fatalf("search returned stale indexed content or hid invalid source: %#v", result)
+	}
+}
+
+func TestSearchRebuildsMissingAndCorruptIndex(t *testing.T) {
+	root := initGitRepo(t)
+	cache := filepath.Join(t.TempDir(), "cache")
+	t.Setenv("XDG_CACHE_HOME", cache)
+	var out, errOut bytes.Buffer
+	if code := Execute(t.Context(), []string{"init", root}, &out, &errOut); code != 0 {
+		t.Fatalf("init exit=%d stderr=%q", code, errOut.String())
+	}
+	writeCLITask(t, root, "recover.md", "0190a219-7c00-7000-8000-000000000053", "Recovery Task", "recoveryuniquephrase")
+	search := func() index.SearchResult {
+		t.Helper()
+		out.Reset()
+		errOut.Reset()
+		if code := Execute(t.Context(), []string{"search", "recoveryuniquephrase", "--path", root, "--json"}, &out, &errOut); code != 0 {
+			t.Fatalf("search exit=%d stderr=%q stdout=%q", code, errOut.String(), out.String())
+		}
+		var result index.SearchResult
+		if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+			t.Fatalf("invalid recovery JSON: %v: %s", err, out.String())
+		}
+		return result
+	}
+	if first := search(); len(first.Results) != 1 {
+		t.Fatalf("initial search = %#v", first.Results)
+	}
+	path, err := indexsqlite.PathForWorktree(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path+"-wal", []byte("orphaned wal"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	missing := search()
+	if len(missing.Results) != 1 || missing.State.Documents != 3 || !missing.State.Rebuilt {
+		t.Fatalf("missing index was not rebuilt from files: %#v", missing)
+	}
+	if _, err := os.Lstat(path + "-wal"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("orphaned index sidecar was retained: %v", err)
+	}
+	if err := os.WriteFile(path, []byte("corrupt index bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	corrupt := search()
+	if len(corrupt.Results) != 1 || !corrupt.State.Rebuilt {
+		t.Fatalf("corrupt index was not recovered: %#v", corrupt)
+	}
+}
+
+func writeCLITask(t *testing.T, root, name, id, title, body string) string {
+	t.Helper()
+	path := filepath.Join(root, ".dyad", "tasks", name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	content := fmt.Sprintf("---\nschema: dyad/task@1\nid: %s\ntitle: %s\nstatus: unassigned\nparent_id: null\ndepends_on: []\ndecision_refs: []\nrelease_id: null\npath_scopes: []\nacceptance_criteria:\n  - text: Complete the task.\n    satisfied: false\ncreated_at: \"2026-12-06T00:00:00Z\"\nupdated_at: \"2026-12-06T00:00:00Z\"\n---\n%s\n", id, title, body)
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 func initGitRepo(t *testing.T) string {

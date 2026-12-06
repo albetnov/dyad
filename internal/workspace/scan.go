@@ -1,6 +1,9 @@
 package workspace
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -78,7 +81,7 @@ func readRegular(path string) ([]byte, error) {
 	return io.ReadAll(file)
 }
 
-func scanDocuments(root string) ([]document.Document, []document.Diagnostic) {
+func scanDocuments(ctx context.Context, root string, cache ParseCache) ([]document.Document, []SourceFile, []document.Diagnostic, error) {
 	base := filepath.Join(root, ".dyad")
 	paths := make([]string, 0)
 	var diagnostics []document.Diagnostic
@@ -127,24 +130,56 @@ func scanDocuments(root string) ([]document.Document, []document.Diagnostic) {
 	}
 	sort.Strings(paths)
 	docs := make([]document.Document, 0, len(paths))
+	sources := make([]SourceFile, 0, len(paths))
 	for _, rel := range paths {
-		raw, err := readRegular(filepath.Join(root, filepath.FromSlash(rel)))
+		absolute := filepath.Join(root, filepath.FromSlash(rel))
+		raw, err := readRegular(absolute)
 		if err != nil {
-			diagnostics = append(diagnostics, diagForRead(rel, err))
+			diagnostic := diagForRead(rel, err)
+			diagnostics = append(diagnostics, diagnostic)
+			sources = append(sources, SourceFile{Path: rel})
 			continue
 		}
-		doc, docDiagnostics := document.ParseMarkdown(rel, raw)
+		info, err := os.Stat(absolute)
+		if err != nil {
+			diagnostic := diagForRead(rel, err)
+			diagnostics = append(diagnostics, diagnostic)
+			sources = append(sources, SourceFile{Path: rel})
+			continue
+		}
+		digest := sha256.Sum256(raw)
+		digestText := hex.EncodeToString(digest[:])
+		source := SourceFile{Path: rel, Digest: digestText, Size: int64(len(raw)), ModifiedAt: info.ModTime()}
+		var doc document.Document
+		var docDiagnostics []document.Diagnostic
+		cached := false
+		if cache != nil {
+			doc, docDiagnostics, cached, err = cache.LoadParsed(ctx, rel, digestText)
+			if err != nil {
+				return nil, nil, nil, fmt.Errorf("load cached parse for %s: %w", rel, err)
+			}
+		}
+		if !cached {
+			doc, docDiagnostics = document.ParseMarkdown(rel, raw)
+		}
+		source.Document = doc
+		source.ParseDiagnostics = append([]document.Diagnostic(nil), docDiagnostics...)
 		diagnostics = append(diagnostics, docDiagnostics...)
 		if hasErrors(docDiagnostics) {
+			sources = append(sources, source)
 			continue
 		}
 		if !pathKindAllowed(rel, doc.Kind) {
-			diagnostics = append(diagnostics, document.Diagnostic{Code: "document_location_invalid", Severity: document.SeverityError, Path: rel, Message: fmt.Sprintf("%s documents are not allowed at this location", doc.Kind), Remediation: "Move the document to its schema-defined directory without changing its UUIDv7 identity."})
+			diagnostic := document.Diagnostic{Code: "document_location_invalid", Severity: document.SeverityError, Path: rel, Message: fmt.Sprintf("%s documents are not allowed at this location", doc.Kind), Remediation: "Move the document to its schema-defined directory without changing its UUIDv7 identity."}
+			diagnostics = append(diagnostics, diagnostic)
+			sources = append(sources, source)
 			continue
 		}
+		source.Valid = true
+		sources = append(sources, source)
 		docs = append(docs, doc)
 	}
-	return docs, diagnostics
+	return docs, sources, diagnostics, nil
 }
 
 func pathKindAllowed(rel string, kind document.Kind) bool {

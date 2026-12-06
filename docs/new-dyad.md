@@ -1,6 +1,6 @@
 # DYAD — The Grand Rewrite
 
-> **Approved target product specification.** The Phase 0 architecture review approved this contract and authorized Phase 1 on 2026-12-06. `main` is the new-Dyad development line; `classic` preserves the pre-rewrite implementation and history. Phase 1 is implemented and verified in the main worktree; the review handoff is on `experimental/dyad`. The current `dyad` binary remains the legacy implementation during this staged rewrite. See `docs/phase0-assessment.md` for review evidence and `docs/architecture-new-dyad.md` for the accepted target architecture.
+> **Approved target product specification.** The Phase 0 architecture review approved this contract and authorized Phase 1 on 2026-12-06. `main` is the new-Dyad development line; `classic` preserves the pre-rewrite implementation and history. The Phase 1 implementation and this Phase 2 implementation are in the `experimental/dyad` checkout for review; they have not yet replaced the legacy `dyad` binary. See `docs/phase0-assessment.md` for review evidence and `docs/architecture-new-dyad.md` for the accepted target architecture.
 
 ## 1. Mission
 
@@ -587,11 +587,13 @@ The following phases represent intended architectural progression. Refine them a
 
 ### Phase 2 — Metadata infrastructure
 
-- Implement SQLite metadata indexing.
-- Implement relationship and dependency indexes.
-- Implement search.
-- Implement filesystem change detection.
-- Implement reconstruction and recovery.
+**Implemented 2026-12-06 in `experimental/dyad`; not yet integrated into `main`.** `dyad-preview search`, `dyad-preview index status`, and `dyad-preview index rebuild` use a disposable SQLite index at `$XDG_CACHE_HOME/dyad/new/index/<worktree-path-sha256>/index.sqlite` (or the platform user cache when `XDG_CACHE_HOME` is unset). The index is keyed by the canonical worktree path, stays outside the repository, and is separate from Classic's database.
+
+Each search and status operation reads and hashes the current managed Markdown files and explicitly referenced artifacts. Exact digest matches reuse parsed-document cache entries; changed files are reparsed, changed rows and relationships are updated, and removed or renamed paths are reconciled. FTS5 indexes valid managed documents and explicitly promoted durable UTF-8 text artifacts. Local artifacts and binary files are excluded; an individual text artifact larger than 16 MiB is skipped with an index diagnostic. The current filesystem view remains authoritative, and a failed synchronization reports a stale index instead of returning old search hits as current.
+
+The relationship index covers document parent, task dependency, decision, question, release, supersession, and artifact-reference edges. Missing or corrupt databases are reconstructed from the current workspace; orphaned SQLite sidecars are discarded when the main database is missing. `index rebuild` explicitly discards and reconstructs derived records. This phase does not add filesystem watchers: commands detect changes by scanning and hashing source files, so watcher delivery is not a correctness dependency.
+
+The Phase 2 exit scenarios cover edits, renames, deletions, invalid external edits, per-worktree cache isolation, promoted versus local artifacts, and missing/corrupt index recovery. Coordination leases, TUI, Classic migration, and install replacement remain later phases.
 
 ### Phase 3 — Coordination foundation
 

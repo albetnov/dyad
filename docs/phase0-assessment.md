@@ -1,6 +1,6 @@
 # Dyad Rewrite — Phase 0 Assessment
 
-**Status:** Phase 0 complete; architecture reviewed and Phase 1 authorized. Phase 1 implementation was verified on `main` and handed off on `experimental/dyad` on 2026-12-06. This report remains the investigation and migration baseline; it does not claim the new runtime or public preview is complete.
+**Status:** Phase 0 complete; architecture reviewed and Phase 1 authorized. Phase 1 and Phase 2 implementations are present in the `experimental/dyad` checkout for review as of 2026-12-06. The local `main` ref has not yet advanced from the Classic baseline, so neither phase is integrated there. This report remains the investigation and migration baseline; it does not claim the new runtime or public preview is complete.
 
 **Basis:** repository state at `94a99f5d6b197e2cd39bb3e581ebfb4ab2e78084`, inspected 2026-12-06; user-approved rewrite charter in [`new-dyad.md`](new-dyad.md) and its supplemental Phase 0 product clarifications. The authority boundary is DEC-104. DEC-105 through DEC-113 were accepted during the Phase 0 architecture review; DEC-115 records the corrected branch and handoff strategy.
 
@@ -321,20 +321,20 @@ DEC-105 through DEC-113 are accepted for the new Dyad. DEC-112 refines the local
 
 ## 12. Documentation transition
 
-The transition is explicit in `AGENTS.md`, `docs/specification.md`, and `docs/architecture.md`: those retain the legacy Classic contract for reference. `docs/new-dyad.md` is the approved product specification for `main`; [`architecture-new-dyad.md`](architecture-new-dyad.md) is its accepted architecture; this assessment supplies evidence, dispositions, migration coverage, acceptance scenarios, and review decisions. Phase 1 implementation is integrated on `main` and handed off for review on `experimental/dyad`. The `classic` branch preserves the old implementation. The transitional local binary does not yet implement the `.dyad/` protocol.
+The transition is explicit in `AGENTS.md`, `docs/specification.md`, and `docs/architecture.md`: those retain the legacy Classic contract for reference. `docs/new-dyad.md` is the approved product specification for the intended `main` development line; [`architecture-new-dyad.md`](architecture-new-dyad.md) is its accepted architecture; this assessment supplies evidence, dispositions, migration coverage, acceptance scenarios, and review decisions. The current `experimental/dyad` checkout contains Phase 1 and Phase 2 implementations for review. The local `main` ref remains at the Classic baseline and has not received those changes. The `classic` branch preserves the old implementation. The transitional `dyad` binary does not yet implement the `.dyad/` protocol.
 
 The target paths are established: `docs/new-dyad.md` and `docs/architecture-new-dyad.md` govern new-Dyad work on `main`; `docs/specification.md` and `docs/architecture.md` preserve the Classic contract on `classic`. `AGENTS.md` states this boundary. Classic's existing binary and XDG data remain usable during the rewrite; Phase 1 does not replace the install path.
 
 ## 13. Phased backlog after Phase 0
 
-1. **Phase 1 — Protocol (complete 2026-12-06):** freeze schemas, identity, taxonomy, ignore policy, and path/encoding rules; implement read/validate/init only. Fixtures, preservation cases, repository-wide checks, and clean-clone validation pass.
-2. **Phase 2 — Index/recovery:** build per-worktree index, incremental change detection, stale-index checks, rebuild and diagnostics. Exit: deleted/corrupt DB recovery and all external-edit fixtures pass.
+1. **Phase 1 — Protocol (implementation complete 2026-12-06; awaiting integration):** freeze schemas, identity, taxonomy, ignore policy, and path/encoding rules; implement read/validate/init only. Fixtures, preservation cases, repository-wide checks, and clean-clone validation pass.
+2. **Phase 2 — Index/recovery (implementation complete 2026-12-06; awaiting integration):** use a disposable per-worktree XDG SQLite index with digest-keyed parse reuse, FTS5 search, typed relationships, current-checkout reconciliation, stale-index reporting, and missing/corrupt database recovery. External edit, rename, delete, invalid-source, promoted/local artifact, per-worktree isolation, and recovery tests pass. Change detection scans and hashes source files on each index operation; watchers are deferred.
 3. **Phase 3 — Coordination:** implement local coordinator identity, claim/heartbeat/recovery journal, digest-bound task operations, dependency readiness. Exit: two-process/two-worktree race and crash-injection scenarios pass.
 4. **Phase 4 — Human experience:** TUI over the same domain services; Markdown rendering, task/decision navigation, search, validation, essential lifecycle actions. Exit: target terminal-size goldens and the single-agent workflow pass.
 5. **Phase 5 — Adoption/migration:** dry-run, one-way Classic migration, coverage report, minimal onboarding and fresh-agent handover. Exit: all eight current projects can be dry-run with no unsupported category hidden; apply is non-destructive and repeatable.
 6. **Phase 6 — Preview preparation:** public protocol docs, install/update path that coexists with Classic, platform matrix, supply-chain verification, and user-facing migration guide. Exit: all preview acceptance scenarios pass and architecture review explicitly authorizes release work.
 
-Phase 1 is complete on `main` and its review handoff is on `experimental/dyad`. No SQLite index, guarded ownership, TUI, Classic migration, install replacement, or source-data migration work is included in Phase 1.
+Phase 1 is implemented on `experimental/dyad`, and Phase 2 is now implemented in the same review checkout; the local `main` ref remains at the Classic baseline. Phase 1 includes no SQLite index, guarded ownership, TUI, Classic migration, install replacement, or source-data migration work. Phase 2 adds only the disposable metadata index and search; coordination, TUI, migration, and install replacement remain deferred.
 
 ## 14. Human review decisions
 
