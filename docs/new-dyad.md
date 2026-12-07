@@ -1,6 +1,6 @@
 # DYAD — The Grand Rewrite
 
-> **Approved target product specification.** The Phase 0 architecture review approved this contract and authorized Phase 1 on 2026-12-06. `main` is the new-Dyad development line; `classic` preserves the pre-rewrite implementation and history. Phases 1–4 are implemented in the `experimental/dyad` checkout; Phase 5 context/adoption and Classic migration work is underway there. The preview has not yet replaced the legacy `dyad` binary. See `docs/phase0-assessment.md` for review evidence and `docs/architecture-new-dyad.md` for the accepted target architecture.
+> **Approved target product specification.** The Phase 0 architecture review approved this contract and authorized Phase 1 on 2026-12-06. `main` is the new-Dyad development line; `classic` preserves the pre-rewrite implementation and history. Phases 1–5 are implemented on `main`. The new product is distributed as `dyad-preview` alongside Classic's `dyad` binary; neither command silently replaces the other. The first public build is `v1.0.0-preview.1`; stable `v1.0.0` is reserved until the preview is ready for a stable compatibility promise (DEC-121–DEC-124). See `docs/phase0-assessment.md` for the historical investigation and `docs/architecture-new-dyad.md` for the accepted target architecture.
 
 ## 1. Mission
 
@@ -507,7 +507,7 @@ The TUI must not become an independent source of truth.
 
 ## 14. Dyad Classic Migration
 
-Although Dyad has not been publicly released, existing personal projects and historical coordination data remain valuable.
+Existing Classic projects and historical coordination data remain valuable during the new product's public preview.
 
 Investigate the current storage schema and determine how existing records can be exported into the new workspace protocol.
 
@@ -572,7 +572,7 @@ The following phases represent intended architectural progression. Refine them a
 
 ### Phase 2 — Metadata infrastructure
 
-**Implemented 2026-12-06 in `experimental/dyad`; not yet integrated into `main`.** `dyad-preview search`, `dyad-preview index status`, and `dyad-preview index rebuild` use a disposable SQLite index at `$XDG_CACHE_HOME/dyad/new/index/<worktree-path-sha256>/index.sqlite` (or the platform user cache when `XDG_CACHE_HOME` is unset). The index is keyed by the canonical worktree path, stays outside the repository, and is separate from Classic's database.
+**Implemented and integrated into `main` on 2026-12-07.** `dyad-preview search`, `dyad-preview index status`, and `dyad-preview index rebuild` use a disposable SQLite index at `$XDG_CACHE_HOME/dyad/new/index/<worktree-path-sha256>/index.sqlite` (or the platform user cache when `XDG_CACHE_HOME` is unset). The index is keyed by the canonical worktree path, stays outside the repository, and is separate from Classic's database.
 
 Each search and status operation reads and hashes the current managed Markdown files and explicitly referenced artifacts. Exact digest matches reuse parsed-document cache entries; changed files are reparsed, changed rows and relationships are updated, and removed or renamed paths are reconciled. FTS5 indexes valid managed documents and explicitly promoted durable UTF-8 text artifacts. Local artifacts and binary files are excluded; an individual text artifact larger than 16 MiB is skipped with an index diagnostic. The current filesystem view remains authoritative, and a failed synchronization reports a stale index instead of returning old search hits as current.
 
@@ -582,7 +582,7 @@ The Phase 2 exit scenarios cover edits, renames, deletions, invalid external edi
 
 ### Phase 3 — Coordination foundation
 
-Implemented 2026-12-07 on `experimental/dyad`; integration remains pending. `internal/coordination` provides dependency-aware readiness, digest-bound task leases, guarded lifecycle transitions, stale-lease recovery, and operation-journal reconciliation. Its SQLite adapter keeps local coordination state under XDG state, while the repository's task documents remain authoritative. Linked worktrees share one local coordinator; separate clones receive independent local identities.
+Implemented and integrated into `main` on 2026-12-07. `internal/coordination` provides dependency-aware readiness, digest-bound task leases, guarded lifecycle transitions, stale-lease recovery, and operation-journal reconciliation. Its SQLite adapter keeps local coordination state under XDG state, while the repository's task documents remain authoritative. Linked worktrees share one local coordinator; separate clones receive independent local identities.
 
 The preview CLI exposes `ready`, `coord init/status/recover`, and `task claim`, `heartbeat`, `accept-revision`, `release`, `transfer`, `transition`, `complete`, `reopen`, and `recover`. First bootstrap and coordinator recovery ask for confirmation in an interactive terminal. Non-interactive use must pass `--confirm-no-prior-workers`; stale task transfer or recovery uses `--confirm-owner-stopped`. If all local identity evidence is gone, software cannot verify whether a worker remains, so the operator confirmation is required before creating a new empty local claim set.
 
@@ -592,7 +592,7 @@ Real SQLite, separate-process, linked-worktree, clone-identity, conflict, and in
 
 ### Phase 4 — Human experience
 
-Implemented 2026-12-07 on `experimental/dyad`; integration remains pending. Run `dyad-preview tui [--path PATH]` to open the new workspace-local terminal interface. Startup shows Glance first, followed by the task Docket. The Docket shows parent/child task relationships and folds branches with Space. The TUI renders task and decision Markdown, supports task and decision navigation, current-workspace search, validation and coordination diagnostics, and guarded ownership and lifecycle actions over the same Phase 1–3 services as the CLI.
+Implemented and integrated into `main` on 2026-12-07. Run `dyad-preview tui [--path PATH]` to open the new workspace-local terminal interface. Startup shows Glance first, followed by the task Docket. The Docket shows parent/child task relationships and folds branches with Space. The TUI renders task and decision Markdown, supports task and decision navigation, current-workspace search, validation and coordination diagnostics, and guarded ownership and lifecycle actions over the same Phase 1–3 services as the CLI.
 
 The interface can initialize a missing workspace without overwriting existing content; bootstrap or recover the local coordinator after explicit acknowledgement; claim, renew, release, review, block, cancel, complete, reopen, or recover a task; and accept an externally edited task revision only after explicit review. Refresh rereads the repository documents and synchronizes the disposable index. A changed task digest is called out against its lease, lifecycle actions wait for digest acceptance, and stale index results are not presented as current. Invalid documents, stale claims, coordinator failures, and index problems include remediation guidance. Reads leave source documents untouched.
 
@@ -610,14 +610,19 @@ The fresh-agent path starts with repository instructions and the root `.dyad/CON
 
 Classic migration is exposed as `dyad-preview migrate classic`. It defaults to a write-free dry run of the XDG Classic ledger, reports every source family and record mapping, and hashes each attachment revision. Unknown source tables remain unsupported until explicitly archived with `--archive-table NAME=REASON`. Apply requires `--apply`, a complete report, valid generated documents, and a conflict-free target. Classic's database and attachment tree remain read-only; attachments are quarantined under ignored `.dyad/local/migrations/`, while the migration report stays reviewable under `.dyad/migrations/`. Existing files are never overwritten, and matching reruns are no-ops.
 
-The current dogfood dry run covered all eight registered Classic projects and classified every source table. Three projects contain tasks with no acceptance criteria; five contain tasks marked done whose criteria are missing or not all satisfied, with overlap between those groups. Under DEC-120, the dry run preserves every task and its status and blocks apply until a human repairs each invalid task in the Classic ledger through its existing workflow, then reruns the dry run. Migration does not invent criteria, change historical statuses, accept edits to generated target documents, or silently drop records. Tests cover the fresh-agent CLI handoff, valid apply, partial-run resume, matching no-op retry, conflicting edits, and invalid-task preservation. No registered project was applied; live apply remains pending source repair and a successful rerun.
+The initial dry run found 231 validation errors across 177 tasks. Under DEC-120, all affected acceptance criteria were repaired in the Classic source with original statuses preserved. The final read-only dry run covered all eight registered projects and 840 task documents: `ready=true`, `complete=true`, zero validation errors, zero conflicts, balanced source-family coverage, and zero unsupported tables. It created no target workspace files. Migration apply has not run for any registered project. Tests cover the fresh-agent handoff, valid apply, interrupted-run resume, matching no-op retry, conflicts, and invalid-task preservation.
 
 ### Phase 6 — Public preview
 
 - Publish protocol documentation.
 - Publish installation and onboarding instructions.
 - Establish a minimal compatibility policy.
-- Prepare the first public release as `0.1.0`.
+- Publish the first new-Dyad major line as prerelease `v1.0.0-preview.1`; reserve stable `v1.0.0` until compatibility is ready (DEC-121–DEC-123).
+- Ship a separate `dyad-preview` executable and preserve the existing Classic `dyad` executable and XDG ledger.
+- Publish provenance-attested release artifacts with SHA-256 checksums for Linux, macOS, and Windows on amd64 and arm64.
+- Defer Homebrew packaging; initial distribution uses GitHub releases and the Go module.
+
+The public install and Classic migration procedures are in [`preview-guide.md`](preview-guide.md) and [`migration-guide.md`](migration-guide.md). Requirement-by-requirement evidence and remaining release checks are tracked in [`release-readiness.md`](release-readiness.md).
 
 Advanced workflow engines, networked cross-clone claims, sophisticated impact analysis, and additional integrations should remain deferred unless required to validate the initial product. For the supported multi-clone PR model, the existing issue/PR tracker assigns work across clones and CI validates the merged workspace as defined in §11.
 
@@ -626,6 +631,7 @@ Advanced workflow engines, networked cross-clone claims, sophisticated impact an
 ## 17. Release Acceptance Criteria
 
 The new Dyad is eligible for its first public preview when the following scenarios work reliably.
+The current evidence and any remaining gates are tracked in [`release-readiness.md`](release-readiness.md).
 
 ### Repository portability
 

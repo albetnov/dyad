@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -244,5 +245,100 @@ func TestLinkedWorktreeProcessesShareOneTaskClaim(t *testing.T) {
 	lease, ok := leases[taskID]
 	if !ok || (lease.WorktreeID != first.identity.WorktreeID && lease.WorktreeID != second.identity.WorktreeID) {
 		t.Fatalf("unexpected shared lease: %+v", lease)
+	}
+}
+
+func TestFiveClonesHaveIndependentDomainsAndLinkedWorktreesShareClaims(t *testing.T) {
+	source := initGitRepo(t)
+	state := filepath.Join(t.TempDir(), "xdg-state")
+	t.Setenv("XDG_STATE_HOME", state)
+	var out, errOut bytes.Buffer
+	if code := Execute(t.Context(), []string{"init", source}, &out, &errOut); code != 0 {
+		t.Fatalf("workspace init exit=%d stderr=%q", code, errOut.String())
+	}
+	const cloneCount = 5
+	taskIDs := make([]string, cloneCount)
+	for i := range taskIDs {
+		taskIDs[i] = fmt.Sprintf("0190a219-7c00-7000-8000-%012d", 100+i)
+		writeCLITask(t, source, fmt.Sprintf("task-%d.md", i), taskIDs[i], fmt.Sprintf("Assigned task %d", i), "Assigned by the external tracker.")
+	}
+	if err := git(source, "add", ".dyad"); err != nil {
+		t.Fatal(err)
+	}
+	if err := git(source, "commit", "-m", "add shared workspace tasks"); err != nil {
+		t.Fatal(err)
+	}
+
+	type clonePair struct {
+		name   string
+		root   string
+		linked string
+		first  *coordinationHandle
+		second *coordinationHandle
+	}
+	pairs := make([]clonePair, 0, cloneCount)
+	coordinators := make(map[string]string, cloneCount)
+	trackerAssignments := make(map[string]string, cloneCount)
+	for i := 0; i < cloneCount; i++ {
+		name := fmt.Sprintf("clone-%d", i)
+		cloneRoot := filepath.Join(t.TempDir(), name)
+		if output, err := exec.Command("git", "clone", "--quiet", source, cloneRoot).CombinedOutput(); err != nil {
+			t.Fatalf("clone %s: %v: %s", name, err, output)
+		}
+		linked := filepath.Join(t.TempDir(), name+"-linked")
+		if output, err := exec.Command("git", "-C", cloneRoot, "worktree", "add", "--quiet", "-b", "linked", linked).CombinedOutput(); err != nil {
+			t.Fatalf("create linked worktree for %s: %v: %s", name, err, output)
+		}
+		for _, args := range [][]string{
+			{"coord", "init", cloneRoot, "--confirm-no-prior-workers"},
+			{"coord", "init", linked},
+		} {
+			out.Reset()
+			errOut.Reset()
+			if code := Execute(t.Context(), args, &out, &errOut); code != 0 {
+				t.Fatalf("initialize %s %v: exit=%d stderr=%q stdout=%q", name, args, code, errOut.String(), out.String())
+			}
+		}
+		first, err := openCoordination(t.Context(), gitCLI{}, cloneRoot)
+		if err != nil {
+			t.Fatalf("open %s primary worktree: %v", name, err)
+		}
+		second, err := openCoordination(t.Context(), gitCLI{}, linked)
+		if err != nil {
+			_ = first.store.Close()
+			t.Fatalf("open %s linked worktree: %v", name, err)
+		}
+		t.Cleanup(func() {
+			_ = first.store.Close()
+			_ = second.store.Close()
+		})
+		if first.identity.CoordinatorID != second.identity.CoordinatorID || first.identity.WorktreeID == second.identity.WorktreeID {
+			t.Fatalf("%s linked identities do not share a coordinator: primary=%+v linked=%+v", name, first.identity, second.identity)
+		}
+		if prior, duplicate := coordinators[first.identity.CoordinatorID]; duplicate {
+			t.Fatalf("independent clones %s and %s share coordinator %s", prior, name, first.identity.CoordinatorID)
+		}
+		coordinators[first.identity.CoordinatorID] = name
+		trackerAssignments[name] = taskIDs[i]
+		pairs = append(pairs, clonePair{name: name, root: cloneRoot, linked: linked, first: first, second: second})
+	}
+
+	assigned := make(map[string]string, cloneCount)
+	for _, pair := range pairs {
+		taskID := trackerAssignments[pair.name]
+		if prior, duplicate := assigned[taskID]; duplicate {
+			t.Fatalf("external tracker assigned %s to both %s and %s", taskID, prior, pair.name)
+		}
+		assigned[taskID] = pair.name
+		if _, err := pair.first.service.Claim(t.Context(), pair.root, taskID, pair.first.identity.WorktreeID, "tracker-assigned-worker", time.Minute); err != nil {
+			t.Fatalf("clone %s claim tracker task %s: %v", pair.name, taskID, err)
+		}
+		if _, err := pair.second.service.Claim(t.Context(), pair.linked, taskID, pair.second.identity.WorktreeID, "competing-linked-worker", time.Minute); !errors.Is(err, coordination.ErrConflict) && !errors.Is(err, coordination.ErrNotReady) {
+			t.Fatalf("clone %s linked worktree competing claim error=%v, want conflict or not-ready", pair.name, err)
+		}
+		leases, err := pair.first.store.Leases(t.Context())
+		if err != nil || len(leases) != 1 {
+			t.Fatalf("clone %s lease set=%v err=%v", pair.name, leases, err)
+		}
 	}
 }

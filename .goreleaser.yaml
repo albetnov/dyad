@@ -9,6 +9,11 @@ before:
   hooks:
     - go mod verify
 
+git:
+  # The local preservation tag is intentionally not part of public release history.
+  ignore_tags:
+    - dyad-classic-pre-rewrite-*
+
 builds:
   - id: dyad
     main: ./cmd/dyad
@@ -31,8 +36,32 @@ builds:
       - arm64
     mod_timestamp: "{{ .CommitTimestamp }}"
 
+  - id: dyad-preview
+    main: ./cmd/dyad-preview
+    binary: dyad-preview
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+      - -X github.com/albetnov/dyad/internal/version.Version={{ .Version }}
+      - -X github.com/albetnov/dyad/internal/version.Commit={{ .ShortCommit }}
+      - -X github.com/albetnov/dyad/internal/version.Date={{ .CommitDate }}
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
 archives:
-  - formats:
+  - id: classic
+    ids:
+      - dyad
+    formats:
       - tar.gz
     format_overrides:
       - goos: windows
@@ -43,6 +72,24 @@ archives:
     files:
       - LICENSE
       - README.md
+
+  - id: preview
+    ids:
+      - dyad-preview
+    formats:
+      - tar.gz
+    format_overrides:
+      - goos: windows
+        formats:
+          - zip
+    name_template: >-
+      dyad-preview_{{ .Version }}_{{ .Os }}_{{ .Arch }}
+    files:
+      - LICENSE
+      - README.md
+      - docs/preview-guide.md
+      - docs/protocol/v1.md
+      - docs/migration-guide.md
 
 checksum:
   name_template: checksums.txt

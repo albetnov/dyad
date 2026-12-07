@@ -14,6 +14,7 @@ import (
 	"github.com/albetnov/dyad/internal/document"
 	"github.com/albetnov/dyad/internal/index"
 	indexsqlite "github.com/albetnov/dyad/internal/index/sqlite"
+	"github.com/albetnov/dyad/internal/version"
 	"github.com/albetnov/dyad/internal/workspace"
 	"github.com/spf13/cobra"
 )
@@ -50,6 +51,7 @@ func NewRootCommand(out, errOut io.Writer, extensions ...*cobra.Command) *cobra.
 	root.SetOut(out)
 	root.SetErr(errOut)
 	root.AddCommand(
+		newVersionCommand(out),
 		newInitCommand(service, out),
 		newValidateCommand(service, out),
 		newContextCommand(service, out),
@@ -62,6 +64,18 @@ func NewRootCommand(out, errOut io.Writer, extensions ...*cobra.Command) *cobra.
 	)
 	root.AddCommand(extensions...)
 	return root
+}
+
+func newVersionCommand(out io.Writer) *cobra.Command {
+	return &cobra.Command{
+		Use:   "version",
+		Short: "Print the Dyad preview build version",
+		Args:  cobra.NoArgs,
+		RunE: func(_ *cobra.Command, _ []string) error {
+			_, err := fmt.Fprintf(out, "dyad-preview %s\n", version.Current().String())
+			return err
+		},
+	}
 }
 
 func newIndexService(ctx context.Context, git workspace.Git, start string) (*index.Service, *indexsqlite.Store, error) {

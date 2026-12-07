@@ -31,6 +31,16 @@ func TestInitDryRunPrintsPlanWithoutWriting(t *testing.T) {
 	}
 }
 
+func TestVersionCommandIdentifiesPreviewBinary(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := Execute(t.Context(), []string{"version"}, &out, &errOut); code != 0 {
+		t.Fatalf("version exit=%d stderr=%q", code, errOut.String())
+	}
+	if !strings.HasPrefix(out.String(), "dyad-preview ") {
+		t.Fatalf("version output = %q", out.String())
+	}
+}
+
 func TestContextResolveCommandReturnsAProgressiveReadingPlan(t *testing.T) {
 	root := initGitRepo(t)
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(t.TempDir(), "cache"))
@@ -100,6 +110,87 @@ func TestCleanCloneValidatesWithoutOriginalLocalState(t *testing.T) {
 	}
 	if !report.Valid || report.Documents != 2 || report.WorkspaceID == "" {
 		t.Fatalf("clone did not recover durable workspace: %#v", report)
+	}
+}
+
+func TestPullRequestCandidateMergeValidatesCombinedWorkspace(t *testing.T) {
+	root := initGitRepo(t)
+	var out, errOut bytes.Buffer
+	if code := Execute(t.Context(), []string{"init", root}, &out, &errOut); code != 0 {
+		t.Fatalf("init exit=%d stderr=%q", code, errOut.String())
+	}
+	writeCLITask(t, root, "base.md", "0190a219-7c00-7000-8000-000000000071", "Base task", "Base content.")
+	if err := git(root, "add", ".dyad"); err != nil {
+		t.Fatal(err)
+	}
+	if err := git(root, "commit", "-m", "base workspace"); err != nil {
+		t.Fatal(err)
+	}
+	base, err := exec.Command("git", "-C", root, "rev-parse", "HEAD").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseCommit := strings.TrimSpace(string(base))
+
+	if err := git(root, "checkout", "-b", "pr-one"); err != nil {
+		t.Fatal(err)
+	}
+	writeCLITask(t, root, "pr-one.md", "0190a219-7c00-7000-8000-000000000072", "First PR", "First independent task.")
+	if err := git(root, "add", ".dyad/tasks/pr-one.md"); err != nil {
+		t.Fatal(err)
+	}
+	if err := git(root, "commit", "-m", "add first task"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := git(root, "checkout", "main"); err != nil {
+		t.Fatal(err)
+	}
+	if err := git(root, "checkout", "-b", "pr-two"); err != nil {
+		t.Fatal(err)
+	}
+	writeCLITask(t, root, "pr-two.md", "0190a219-7c00-7000-8000-000000000073", "Second PR", "Second independent task.")
+	if err := git(root, "add", ".dyad/tasks/pr-two.md"); err != nil {
+		t.Fatal(err)
+	}
+	if err := git(root, "commit", "-m", "add second task"); err != nil {
+		t.Fatal(err)
+	}
+	if code := Execute(t.Context(), []string{"validate", root}, &out, &errOut); code != 0 {
+		t.Fatalf("second PR candidate exit=%d stderr=%q stdout=%q", code, errOut.String(), out.String())
+	}
+	if err := git(root, "merge", "--no-edit", "--no-ff", "pr-one"); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	errOut.Reset()
+	if code := Execute(t.Context(), []string{"validate", root}, &out, &errOut); code != 0 {
+		t.Fatalf("merged independent PRs exit=%d stderr=%q stdout=%q", code, errOut.String(), out.String())
+	}
+
+	if err := git(root, "checkout", "-b", "pr-duplicate", baseCommit); err != nil {
+		t.Fatal(err)
+	}
+	writeCLITask(t, root, "duplicate.md", "0190a219-7c00-7000-8000-000000000072", "Duplicate ID", "Different file, duplicate canonical identity.")
+	if err := git(root, "add", ".dyad/tasks/duplicate.md"); err != nil {
+		t.Fatal(err)
+	}
+	if err := git(root, "commit", "-m", "add duplicate identity"); err != nil {
+		t.Fatal(err)
+	}
+	if err := git(root, "checkout", "pr-two"); err != nil {
+		t.Fatal(err)
+	}
+	if err := git(root, "merge", "--no-edit", "--no-ff", "pr-duplicate"); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	errOut.Reset()
+	if code := Execute(t.Context(), []string{"validate", root}, &out, &errOut); code != 1 {
+		t.Fatalf("duplicate merged candidate exit=%d stderr=%q stdout=%q", code, errOut.String(), out.String())
+	}
+	if !strings.Contains(out.String(), "id_duplicate") {
+		t.Fatalf("duplicate merged candidate lacks actionable identity diagnostic: %q", out.String())
 	}
 }
 

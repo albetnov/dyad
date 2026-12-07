@@ -1,0 +1,28 @@
+# New Dyad release readiness
+
+This checklist maps the release scenarios in [`new-dyad.md`](new-dyad.md#17-release-acceptance-criteria)
+to current implementation evidence. It separates repository-tested behavior
+from host configuration or end-to-end work that remains to be verified before
+publishing `v1.0.0-preview.1`.
+
+| Acceptance scenario | Evidence | Status / remaining work |
+| --- | --- | --- |
+| Repository portability | `internal/previewcli/root_test.go:TestCleanCloneValidatesWithoutOriginalLocalState`; `internal/workspace/workspace_test.go:TestDocumentIdentitySurvivesRename` | Automated clean-clone and stable-identity coverage; `gofmt`, `go vet ./...`, `go test ./...`, and `go test -race ./...` passed for this tree. |
+| Database reconstruction | `internal/previewcli/root_test.go:TestSearchRebuildsMissingAndCorruptIndex`; `internal/index/sqlite/index_test.go:TestOpenRecreatesCorruptDerivedIndex` | Automated disposable-index recovery coverage; coordinator loss/recovery tests and the full race suite passed. |
+| Native agent interaction | `docs/preview-guide.md`; `internal/previewcli/root.go`; `internal/previewcli/coordination.go` | Local Go package install, `dyad-preview --help`, and `dyad-preview version` were checked; exact tagged module install becomes available after public publication. |
+| Fresh-agent walk | `docs/AGENTS.md`; `dyad-preview context resolve`; `internal/previewcli/root_test.go:TestContextResolveCommandReturnsAProgressiveReadingPlan` | A clean temporary Git clone was initialized, validated, coordinated, and listed as ready; two fresh CLI processes resolved the same task to the same progressive reading plan. An independent model-based agent walkthrough remains a pre-stable check. |
+| Planner/executor handover | Root `.dyad/CONTEXT.md` contract in `docs/preview-guide.md`; task documents preserve handoff state | The task and context plan survived separate CLI processes in the clean-clone walkthrough. A planner/executor walkthrough with independent agents remains a pre-stable check. |
+| Concurrent coordination | `internal/coordination/sqlite/store_test.go:TestSeparateProcessesReserveOnePendingOperationPerTask`; `internal/previewcli/coordination_test.go:TestLinkedWorktreeProcessesShareOneTaskClaim` | Separate-process reservation and linked-worktree sharing passed in the full race suite. |
+| Multi-clone PR collaboration | `internal/previewcli/coordination_test.go:TestFiveClonesHaveIndependentDomainsAndLinkedWorktreesShareClaims`; `internal/coordination/sqlite/local_test.go:TestCopiedGitIdentityGetsIndependentCoordinator` | The five-clone fixture creates two linked worktrees per clone, verifies independent coordinator IDs and shared linked-worktree claims, and models distinct task IDs assigned by the external tracker. Actual tracker integration is intentionally outside Dyad; confirm the configured tracker records canonical task IDs in the adopting organization. |
+| Candidate-merge validation | `.github/workflows/validate-workspace.yml`; `.github/workflows/ci.yml`; `internal/previewcli/root_test.go:TestPullRequestCandidateMergeValidatesCombinedWorkspace` | Actionlint passed for both workflows; the independent-PR merge and duplicate-ID fixture passed locally. The reusable workflow validates callers' candidate trees with read-only permissions; adopters should require its check. This repository keeps its central engineering ledger in XDG and does not publish a generated `.dyad/` copy. |
+| External editing | `internal/index/sqlite/index_test.go:TestSearchSynchronizesExternalEditsRenamesAndDeletes`; `internal/previewcli/root_test.go:TestSearchDropsStaleHitsForInvalidExternalEdits` | External file changes, rename/delete reconciliation, and invalid edits have automated coverage. |
+| Human usability | `internal/previewtui/model_test.go:TestTerminalSizeGoldensAndNoColor`; `internal/previewcli/tui_test.go:TestPreviewTUISingleAgentWorkflow` | Terminal goldens and a single-agent flow passed; Linux Go install and archive identity were checked. Exercise interactive use on macOS and Windows before stable v1.0.0. |
+| Migration safety | `internal/classicmigration/plan_test.go`; [`migration-guide.md`](migration-guide.md); TSK-208 | Dry run, source preservation, interrupted apply, and matching retry are covered. The live dogfood apply remains intentionally unrun. |
+| Release integrity | `.github/workflows/release.yml`, `.github/workflows/verify.yml`, `.goreleaser.yaml`, `scripts/release.sh`, [`preview-guide.md`](preview-guide.md) | GoReleaser v2.19.0 config validation and the 12-archive snapshot passed; every archive checksum verified. Actionlint and Gitleaks passed. Pinned actions, least privilege, tag ancestry, and public-repository provenance are configured. After publication, verify the release attestation with `gh release verify v1.0.0-preview.1 --repo albetnov/dyad`. |
+| Install/update coexistence | [`preview-guide.md`](preview-guide.md); GoReleaser `dyad` and `dyad-preview` build IDs | Local Go install produced `dyad-preview`, its help/version worked, and the existing Classic `dyad version` remained available. Six platform archive pairs built. Exact module install awaits publication; native update, rollback, and uninstall walkthroughs on macOS and Windows remain before stable `v1.0.0`. |
+
+The initial public distribution is authorized for GitHub releases and the Go
+module, with no Homebrew tap (DEC-121). The prepared first build is the
+prerelease `v1.0.0-preview.1`; stable `v1.0.0` remains reserved (DEC-123). Protocol v1
+schema evolution is independent of preview CLI semver (DEC-124). Repository
+visibility and external publication are still release actions, not CI checks.
