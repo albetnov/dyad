@@ -255,7 +255,7 @@ func isCanonicalUUIDv7(value string) bool {
 }
 
 func knownField(kind Kind, field string) bool {
-	common := map[string]bool{"schema": true, "id": true, "artifact_refs": true}
+	common := map[string]bool{"schema": true, "id": true, "legacy_id": true, "artifact_refs": true}
 	fields := map[Kind]map[string]bool{
 		KindProject:  {"title": true},
 		KindContext:  {"scope": true, "parent_id": true, "path_scopes": true},

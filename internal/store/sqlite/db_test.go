@@ -1,6 +1,7 @@
 package sqlite
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -132,6 +133,50 @@ func TestOpenMigrate(t *testing.T) {
 	}
 	if foreignKeys != 1 {
 		t.Fatalf("foreign_keys = %d, want 1", foreignKeys)
+	}
+}
+
+func TestOpenReadOnlyDoesNotMigrateOrWrite(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "classic.db")
+	created, err := Open(ctx, Options{Path: path, Logger: logger.Discard})
+	if err != nil {
+		t.Fatalf("Open() error = %v", err)
+	}
+	if err := created.Close(); err != nil {
+		t.Fatalf("close created database: %v", err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	readOnly, err := OpenReadOnly(ctx, Options{Path: path, Logger: logger.Discard})
+	if err != nil {
+		t.Fatalf("OpenReadOnly() error = %v", err)
+	}
+	if err := readOnly.Gorm.Exec("CREATE TABLE should_not_write (id INTEGER)").Error; err == nil {
+		t.Fatal("read-only database accepted a write")
+	}
+	if err := readOnly.Close(); err != nil {
+		t.Fatalf("close read-only database: %v", err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatal("read-only open changed the SQLite database bytes")
+	}
+}
+
+func TestOpenReadOnlyDoesNotCreateMissingDatabaseParent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "missing", "classic.db")
+	if _, err := OpenReadOnly(context.Background(), Options{Path: path, Logger: logger.Discard}); err == nil {
+		t.Fatal("OpenReadOnly() succeeded for a missing database")
+	}
+	if _, err := os.Stat(filepath.Dir(path)); !os.IsNotExist(err) {
+		t.Fatalf("read-only open created its parent directory: %v", err)
 	}
 }
 

@@ -601,11 +601,17 @@ func (s *Service) materializeChain(ctx context.Context, item Attachment) ([]byte
 }
 
 func (s *Service) materialize(ctx context.Context, item Attachment, depth int) ([]byte, error) {
+	return s.materializeWithCache(ctx, item, depth, true)
+}
+
+func (s *Service) materializeWithCache(ctx context.Context, item Attachment, depth int, useCache bool) ([]byte, error) {
 	if depth > maxDeltaDepth {
 		return nil, fmt.Errorf("%w: attachment %s revision chain is too deep", core.ErrInvalidInput, item.ID)
 	}
-	if data, ok := s.readFinal(item); ok {
-		return data, nil
+	if useCache {
+		if data, ok := s.readFinal(item); ok {
+			return data, nil
+		}
 	}
 	payload, err := s.readStored(item)
 	if err != nil {
@@ -622,7 +628,7 @@ func (s *Service) materialize(ctx context.Context, item Attachment, depth int) (
 	if err != nil {
 		return nil, fmt.Errorf("load delta base %s: %w", *item.DeltaBaseID, err)
 	}
-	baseContent, err := s.materialize(ctx, base, depth+1)
+	baseContent, err := s.materializeWithCache(ctx, base, depth+1, useCache)
 	if err != nil {
 		return nil, err
 	}

@@ -28,7 +28,14 @@ func TestFindRootGitFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NormalizePath() error = %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(normalized, ".git"), []byte("gitdir: elsewhere\n"), 0o600); err != nil {
+	gitDir := filepath.Join(root, "git-dir")
+	if err := os.Mkdir(gitDir, 0o755); err != nil {
+		t.Fatalf("create git metadata directory: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte("ref: refs/heads/main\n"), 0o600); err != nil {
+		t.Fatalf("write git HEAD: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(normalized, ".git"), []byte("gitdir: git-dir\n"), 0o600); err != nil {
 		t.Fatalf("write .git file: %v", err)
 	}
 

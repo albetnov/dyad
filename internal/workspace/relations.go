@@ -109,6 +109,13 @@ func validateRelations(docs []document.Document) []document.Diagnostic {
 	return diagnostics
 }
 
+// ValidateDocuments checks duplicate identities and typed relationships among
+// already parsed managed documents. It is useful to validate an in-memory
+// migration plan before any workspace files are written.
+func ValidateDocuments(docs []document.Document) []document.Diagnostic {
+	return validateRelations(docs)
+}
+
 func resolveReference(source document.Document, field, id string, kind document.Kind, byID map[string]indexedDocument) []document.Diagnostic {
 	target, exists := byID[id]
 	if !exists {

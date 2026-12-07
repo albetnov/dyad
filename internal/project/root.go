@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // NormalizePath resolves path to an absolute, clean path. If path points to a
@@ -45,12 +46,12 @@ func FindRoot(path string) (string, error) {
 
 	current := abs
 	for {
-		_, err := os.Stat(filepath.Join(current, ".git"))
-		switch {
-		case err == nil:
-			return current, nil
-		case !errors.Is(err, os.ErrNotExist):
+		isRoot, err := hasGitMetadata(current)
+		if err != nil {
 			return "", fmt.Errorf("inspect %s: %w", current, err)
+		}
+		if isRoot {
+			return current, nil
 		}
 
 		parent := filepath.Dir(current)
@@ -59,6 +60,48 @@ func FindRoot(path string) (string, error) {
 		}
 		current = parent
 	}
+}
+
+func hasGitMetadata(root string) (bool, error) {
+	metadata := filepath.Join(root, ".git")
+	info, err := os.Stat(metadata)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+
+	gitDir := metadata
+	if !info.IsDir() {
+		if !info.Mode().IsRegular() {
+			return false, nil
+		}
+		contents, err := os.ReadFile(metadata)
+		if err != nil {
+			return false, err
+		}
+		pointer := strings.TrimSpace(string(contents))
+		if !strings.HasPrefix(pointer, "gitdir: ") {
+			return false, nil
+		}
+		gitDir = strings.TrimSpace(strings.TrimPrefix(pointer, "gitdir: "))
+		if gitDir == "" {
+			return false, nil
+		}
+		if !filepath.IsAbs(gitDir) {
+			gitDir = filepath.Join(root, gitDir)
+		}
+	}
+
+	head, err := os.Stat(filepath.Join(gitDir, "HEAD"))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return head.Mode().IsRegular(), nil
 }
 
 // DefaultName derives a human-readable project name from its root path.

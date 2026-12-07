@@ -1,0 +1,189 @@
+package cli
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+
+	"github.com/albetnov/dyad/internal/classicmigration"
+	classicreader "github.com/albetnov/dyad/internal/classicmigration/classic"
+	"github.com/albetnov/dyad/internal/config"
+	"github.com/spf13/cobra"
+)
+
+type migrationCommandResult struct {
+	Report classicmigration.Report       `json:"report"`
+	Apply  *classicmigration.ApplyResult `json:"apply,omitempty"`
+}
+
+// NewCommand creates the read-only Classic migration command subtree.
+func NewCommand(out io.Writer) *cobra.Command {
+	root := &cobra.Command{Use: "migrate", Short: "Export preserved Classic data into new-Dyad workspaces", Args: cobra.NoArgs}
+	var databasePath, attachmentsPath, configPath, destination string
+	var projectArgs, archiveArgs []string
+	var apply, asJSON bool
+	classic := &cobra.Command{
+		Use:   "classic",
+		Short: "Dry-run or explicitly apply a one-way Classic migration",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			paths, err := config.ResolvePaths()
+			if err != nil {
+				return err
+			}
+			if databasePath == "" {
+				databasePath = paths.DBPath
+			}
+			if attachmentsPath == "" {
+				attachmentsPath = paths.AttachmentsDir
+			}
+			if configPath == "" {
+				configPath = paths.ConfigPath()
+			}
+			projectIDs, err := parseProjectIDs(projectArgs)
+			if err != nil {
+				return err
+			}
+			archiveTables, err := parseArchiveTables(archiveArgs)
+			if err != nil {
+				return err
+			}
+			source, err := classicreader.Open(cmd.Context(), databasePath, attachmentsPath, configPath)
+			if err != nil {
+				return err
+			}
+			plan, buildErr := classicmigration.Build(cmd.Context(), source, classicmigration.Options{
+				ProjectIDs: projectIDs, Destination: destination, ArchiveTables: archiveTables,
+			})
+			var applied *classicmigration.ApplyResult
+			if buildErr == nil && apply && plan.Report.Ready {
+				result, applyErr := classicmigration.Apply(cmd.Context(), plan)
+				if applyErr != nil {
+					buildErr = applyErr
+				} else {
+					applied = &result
+				}
+			}
+			closeErr := source.Close()
+			if buildErr != nil {
+				return errors.Join(buildErr, closeErr)
+			}
+			if asJSON {
+				if err := writeJSON(out, migrationCommandResult{Report: plan.Report, Apply: applied}); err != nil {
+					return err
+				}
+			} else {
+				if err := writeClassicMigrationReport(out, plan.Report, applied); err != nil {
+					return err
+				}
+			}
+			if closeErr != nil {
+				return closeErr
+			}
+			if apply && !plan.Report.Ready {
+				return classicmigration.ErrPlanNotReady
+			}
+			return nil
+		},
+	}
+	classic.Flags().StringVar(&databasePath, "database", "", "read-only Classic SQLite database path (default: XDG config)")
+	classic.Flags().StringVar(&attachmentsPath, "attachments", "", "Classic attachment directory (default: XDG config)")
+	classic.Flags().StringVar(&configPath, "config", "", "Classic config.toml path (default: XDG config)")
+	classic.Flags().StringArrayVar(&projectArgs, "project", nil, "Classic numeric project ID to include (repeatable; default: all)")
+	classic.Flags().StringVar(&destination, "destination", "", "existing destination directory; multiple projects use PROJ-n subdirectories")
+	classic.Flags().StringArrayVar(&archiveArgs, "archive-table", nil, "archive an unknown Classic table as NAME=REASON (repeatable)")
+	classic.Flags().BoolVar(&apply, "apply", false, "write the migration only when the dry-run report is complete and conflict-free")
+	classic.Flags().BoolVar(&asJSON, "json", false, "write a machine-readable report")
+	root.AddCommand(classic)
+	return root
+}
+
+func writeJSON(out io.Writer, value any) error {
+	encoder := json.NewEncoder(out)
+	encoder.SetIndent("", "  ")
+	return encoder.Encode(value)
+}
+
+func parseProjectIDs(values []string) ([]int64, error) {
+	ids := make([]int64, 0, len(values))
+	for _, value := range values {
+		id, err := strconv.ParseInt(value, 10, 64)
+		if err != nil || id <= 0 {
+			return nil, fmt.Errorf("project ID %q must be a positive integer", value)
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
+}
+
+func parseArchiveTables(values []string) (map[string]string, error) {
+	result := make(map[string]string, len(values))
+	for _, value := range values {
+		name, reason, ok := strings.Cut(value, "=")
+		name, reason = strings.TrimSpace(name), strings.TrimSpace(reason)
+		if !ok || name == "" || reason == "" {
+			return nil, fmt.Errorf("archive-table must be NAME=REASON")
+		}
+		if _, duplicate := result[name]; duplicate {
+			return nil, fmt.Errorf("Classic table %q has more than one archive reason", name)
+		}
+		result[name] = reason
+	}
+	return result, nil
+}
+
+func writeClassicMigrationReport(out io.Writer, report classicmigration.Report, applied *classicmigration.ApplyResult) error {
+	readiness := "not ready"
+	if report.Ready {
+		readiness = "ready"
+	}
+	if _, err := fmt.Fprintf(out, "Classic migration dry run: %s; %d project(s); complete=%t\n", readiness, report.SourceProjects, report.Complete); err != nil {
+		return err
+	}
+	for _, project := range report.Projects {
+		if _, err := fmt.Fprintf(out, "\n%s %q → %s\n  digest %s\n", project.LegacyProjectID, project.Name, project.Target, project.SourceDigest); err != nil {
+			return err
+		}
+		for _, coverage := range project.Coverage {
+			if _, err := fmt.Fprintf(out, "  %-32s source=%d migrated=%d archived=%d excluded=%d unsupported=%d balanced=%t\n", coverage.Family, coverage.SourceCount, coverage.MigratedCount, coverage.ArchivedCount, coverage.ExcludedCount, coverage.UnsupportedCount, coverage.Balanced); err != nil {
+				return err
+			}
+		}
+		for _, conflict := range project.Conflicts {
+			if _, err := fmt.Fprintf(out, "  conflict: %s\n", conflict); err != nil {
+				return err
+			}
+		}
+		for _, diagnostic := range project.Diagnostics {
+			if _, err := fmt.Fprintf(out, "  %s [%s] %s\n", diagnostic.Severity, diagnostic.Code, diagnostic.Message); err != nil {
+				return err
+			}
+		}
+	}
+	for _, table := range report.UnknownTables {
+		if _, err := fmt.Fprintf(out, "\nunknown table %s: %s (%d rows; %s)\n", table.Name, table.Disposition, table.Count, table.Retrieval); err != nil {
+			return err
+		}
+	}
+	for _, coverage := range report.GlobalCoverage {
+		if !coverage.Balanced {
+			if _, err := fmt.Fprintf(out, "\nglobal coverage incomplete: %s (source=%d unsupported=%d)\n", coverage.Family, coverage.SourceCount, coverage.UnsupportedCount); err != nil {
+				return err
+			}
+		}
+	}
+	for _, warning := range report.Warnings {
+		if _, err := fmt.Fprintf(out, "\nwarning [%s] %s\n  fix: %s\n", warning.Code, warning.Message, warning.Remediation); err != nil {
+			return err
+		}
+	}
+	if applied != nil {
+		if _, err := fmt.Fprintf(out, "\nApplied %d project(s); %d already matched this source snapshot.\n", len(applied.AppliedProjects), len(applied.AlreadyAppliedProjects)); err != nil {
+			return err
+		}
+	}
+	return nil
+}

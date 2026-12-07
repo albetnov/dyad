@@ -75,6 +75,9 @@ func makeGitRepository(t *testing.T) string {
 	if err := os.Mkdir(filepath.Join(root, ".git"), 0o755); err != nil {
 		t.Fatalf("create .git directory: %v", err)
 	}
+	if err := os.WriteFile(filepath.Join(root, ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0o600); err != nil {
+		t.Fatalf("write git HEAD: %v", err)
+	}
 
 	normalized, err := NormalizePath(root)
 	if err != nil {

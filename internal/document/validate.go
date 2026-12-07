@@ -18,6 +18,12 @@ var artifactHashPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 func validateFields(doc Document) []Diagnostic {
 	var diagnostics []Diagnostic
 	fields := doc.Fields
+	if value, exists := fields["legacy_id"]; exists {
+		text, ok := value.(string)
+		if !ok || strings.TrimSpace(text) == "" {
+			diagnostics = append(diagnostics, fieldDiagnostic(doc.Path, doc.FieldLines, "legacy_id", "field_type", "legacy_id must be a non-empty string", "Preserve the source system's ID as a quoted display alias."))
+		}
+	}
 	required := map[Kind][]string{
 		KindProject:  {"title"},
 		KindContext:  {"scope", "parent_id"},
@@ -286,8 +292,15 @@ func validateArtifactRefs(doc Document, value any) []Diagnostic {
 			continue
 		}
 		for field := range ref {
-			if field != "path" && field != "visibility" && field != "sha256" {
+			if field != "path" && field != "visibility" && field != "sha256" && field != "caption" && field != "media_type" && field != "legacy_id" {
 				diagnostics = append(diagnostics, warningDiagnostic(doc, "artifact_refs["+strconv.Itoa(index)+"]."+field))
+			}
+		}
+		for _, field := range []string{"caption", "media_type", "legacy_id"} {
+			if raw, exists := ref[field]; exists {
+				if text, ok := raw.(string); !ok || (field == "legacy_id" && strings.TrimSpace(text) == "") {
+					diagnostics = append(diagnostics, fieldDiagnostic(doc.Path, doc.FieldLines, "artifact_refs", "field_type", fmt.Sprintf("artifact %s must be a string", field), "Preserve artifact provenance as string values."))
+				}
 			}
 		}
 		clean := path.Clean(name)

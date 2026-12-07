@@ -160,7 +160,7 @@ func TestUnknownYAMLCoreScalarsRemainVisible(t *testing.T) {
 }
 
 func TestUnknownNestedFieldsArePreservedAsWarnings(t *testing.T) {
-	raw := []byte("---\nschema: dyad/task@1\nid: 0190a219-7c00-7000-8000-000000000099\ntitle: Example task\nstatus: unassigned\nparent_id: null\ndepends_on: []\ndecision_refs: []\nrelease_id: null\npath_scopes: []\nacceptance_criteria:\n  - text: The behavior is reviewable.\n    satisfied: false\n    measurement: A future extension.\nartifact_refs:\n  - path: .dyad/artifacts/example.bin\n    visibility: durable\n    caption: A future extension.\ncreated_at: \"2026-12-06T00:00:00Z\"\nupdated_at: \"2026-12-06T00:00:00Z\"\n---\n")
+	raw := []byte("---\nschema: dyad/task@1\nid: 0190a219-7c00-7000-8000-000000000099\ntitle: Example task\nstatus: unassigned\nparent_id: null\ndepends_on: []\ndecision_refs: []\nrelease_id: null\npath_scopes: []\nacceptance_criteria:\n  - text: The behavior is reviewable.\n    satisfied: false\n    measurement: A future extension.\nartifact_refs:\n  - path: .dyad/artifacts/example.bin\n    visibility: durable\n    future_caption: A future extension.\ncreated_at: \"2026-12-06T00:00:00Z\"\nupdated_at: \"2026-12-06T00:00:00Z\"\n---\n")
 	doc, diagnostics := ParseMarkdown(".dyad/tasks/example.md", raw)
 	if doc.Kind != KindTask || hasErrors(diagnostics) {
 		t.Fatalf("future nested fields invalidated the task: %#v", diagnostics)
@@ -170,7 +170,7 @@ func TestUnknownNestedFieldsArePreservedAsWarnings(t *testing.T) {
 		t.Fatal("unknown acceptance-criterion field was dropped")
 	}
 	refs := doc.Fields["artifact_refs"].([]any)
-	if refs[0].(map[string]any)["caption"] == nil {
+	if refs[0].(map[string]any)["future_caption"] == nil {
 		t.Fatal("unknown artifact-reference field was dropped")
 	}
 	unknownWarnings := 0

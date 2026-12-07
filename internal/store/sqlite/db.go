@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"log"
+	"net/url"
 	"os"
 	"path/filepath"
 	"time"
@@ -85,6 +86,60 @@ func Open(ctx context.Context, opts Options) (*DB, error) {
 		return nil, err
 	}
 
+	return &DB{Gorm: gormDB, SQL: sqlDB}, nil
+}
+
+// OpenReadOnly opens a Classic ledger without applying migrations or creating
+// its parent directory. SQLite itself enforces read-only access; callers must
+// not use this handle for writes.
+func OpenReadOnly(ctx context.Context, opts Options) (*DB, error) {
+	if opts.Path == "" {
+		return nil, fmt.Errorf("open sqlite read-only: empty path")
+	}
+	info, err := os.Lstat(opts.Path)
+	if err != nil {
+		return nil, fmt.Errorf("inspect sqlite source: %w", err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("open sqlite read-only: source must be a regular file, not a symlink")
+	}
+	abs, err := filepath.Abs(opts.Path)
+	if err != nil {
+		return nil, fmt.Errorf("resolve sqlite source: %w", err)
+	}
+	uri := url.URL{Scheme: "file", Path: filepath.ToSlash(abs)}
+	query := url.Values{}
+	query.Set("mode", "ro")
+	query.Add("_pragma", "query_only(1)")
+	query.Add("_pragma", "busy_timeout(5000)")
+	uri.RawQuery = query.Encode()
+
+	clock := opts.Clock
+	if clock == nil {
+		clock = core.SystemClock{}
+	}
+	gormLogger := opts.Logger
+	if gormLogger == nil {
+		gormLogger = newLogger()
+	}
+	gormDB, err := gorm.Open(sqlite.Open(uri.String()), &gorm.Config{
+		NowFunc:        clock.Now,
+		TranslateError: true,
+		Logger:         gormLogger,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("open sqlite source read-only: %w", err)
+	}
+	sqlDB, err := gormDB.DB()
+	if err != nil {
+		return nil, fmt.Errorf("get read-only sqlite connection pool: %w", err)
+	}
+	sqlDB.SetMaxOpenConns(1)
+	sqlDB.SetMaxIdleConns(1)
+	if err := sqlDB.PingContext(ctx); err != nil {
+		_ = sqlDB.Close()
+		return nil, fmt.Errorf("ping read-only sqlite source: %w", err)
+	}
 	return &DB{Gorm: gormDB, SQL: sqlDB}, nil
 }
 
