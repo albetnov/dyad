@@ -2,7 +2,7 @@
 
 Dyad is a local-first coordination ledger for developers and AI coding agents. It preserves shared work state, architectural decisions, open questions, and execution context across sessions.
 
-`main` is the development line for **Dyad**. The `classic` branch preserves the pre-rewrite **Dyad Classic** implementation and history; Classic is not a second public product line. The retained [docs/specification.md](docs/specification.md) and [docs/architecture.md](docs/architecture.md) document Classic for reference. The new product contract is [docs/new-dyad.md](docs/new-dyad.md), with its accepted architecture in [docs/architecture-new-dyad.md](docs/architecture-new-dyad.md). The existing `cmd/dyad` and feature packages are legacy implementation being replaced in phases; `cmd/dyad-preview`, `internal/previewcli`, `internal/document`, `internal/workspace`, `internal/index`, and `internal/coordination` follow the new Dyad contract through Phase 3. This file is the engineering contract for the transition; keep the product and persistence boundaries explicit.
+`main` is the development line for **Dyad**. The `classic` branch preserves the pre-rewrite **Dyad Classic** implementation and history; Classic is not a second public product line. The retained [docs/specification.md](docs/specification.md) and [docs/architecture.md](docs/architecture.md) document Classic for reference. The new product contract is [docs/new-dyad.md](docs/new-dyad.md), with its accepted architecture in [docs/architecture-new-dyad.md](docs/architecture-new-dyad.md). The existing `cmd/dyad` and feature packages are legacy implementation being replaced in phases; `cmd/dyad-preview`, `internal/previewcli`, `internal/previewtui`, `internal/document`, `internal/workspace`, `internal/index`, and `internal/coordination` follow the new Dyad contract through Phase 4. This file is the engineering contract for the transition; keep the product and persistence boundaries explicit.
 
 ## Self-tracking
 
@@ -96,6 +96,7 @@ internal/
   coordination/  # new Dyad: readiness, leases, guarded lifecycle, and operation-journal rules
   coordination/sqlite/ # adapter: local XDG coordinator, identity registry, lease and journal persistence
   previewcli/    # new Dyad: CLI adapter for workspace, index, and coordination services
+  previewtui/    # new Dyad: Bubble Tea adapter over document, workspace, index, and coordination ports
   app/           # composition root: open DB, construct services, wire adapters
   config/        # XDG paths; config.toml later
   core/          # small shared kernel: IDs, Clock, sentinel errors
@@ -134,11 +135,12 @@ Adapters are grouped by delivery mechanism:
 
 ### Dependency rule
 
-The new-Dyad preview uses a separate composition root: `cmd/dyad-preview` -> `internal/previewcli` -> `internal/document`, `internal/workspace`, `internal/index`, and `internal/coordination`. The CLI adapter wires `internal/index/sqlite` and `internal/coordination/sqlite`; the coordination domain depends on current workspace and document contracts, never on SQLite directly. These packages do not import legacy feature, MCP, TUI, or Classic storage packages. The `cmd/dyad` tree is the pre-rewrite implementation while the main development line replaces it in phases; the `classic` branch preserves that baseline.
+The new-Dyad preview uses a separate composition root: `cmd/dyad-preview` -> `internal/previewcli`, which wires `internal/document`, `internal/workspace`, `internal/index`, `internal/coordination`, and the preview adapters. `internal/previewtui` depends on current document, workspace, index, and coordination contracts through its backend port; `internal/previewcli` implements that port and supplies the services. The CLI adapter wires `internal/index/sqlite` and `internal/coordination/sqlite`; the coordination domain depends on current workspace and document contracts, never on SQLite directly. New-Dyad packages do not import Classic feature, MCP, TUI, or storage packages. The `cmd/dyad` tree is the pre-rewrite implementation while the main development line replaces it in phases; the `classic` branch preserves that baseline.
 
 ```text
 cmd/dyad-preview
   └── internal/previewcli
+        ├── internal/previewtui ──> internal/document, internal/workspace, internal/index, internal/coordination
         ├── internal/document
         ├── internal/workspace
         ├── internal/index ──> internal/document, internal/workspace

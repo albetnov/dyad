@@ -1,0 +1,12 @@
+[1;7m [m[1;7mDyad[m[1;7m / [m[1;7mdyad[m[1;7m             [m[7;2mSOURCE CURRENT · COORDINATION READY[m
+    [1m╔═[m [1;4;4mA[m[1;4;4mC[m[1;4;4mC[m[1;4;4mE[m[1;4;4mP[m[1;4;4mT[m[4m [m[1;4;4mC[m[1;4;4mU[m[1;4;4mR[m[1;4;4mR[m[1;4;4mE[m[1;4;4mN[m[1;4;4mT[m[4m [m[1;4;4mR[m[1;4;4mE[m[1;4;4mV[m[1;4;4mI[m[1;4;4mS[m[1;4;4mI[m[1;4;4mO[m[1;4;4mN[m [1m═════════════════════════╗[m
+    [1m║[m                                                  [1m║[m
+    [1m║[m The task file changed outside Dyad. Confirm that [1m║[m
+    [1m║[m you reviewed the current file; the coordinator   [1m║[m
+    [1m║[m will bind your lease to its exact digest without [1m║[m
+    [1m║[m rewriting the source.                            [1m║[m
+    [1m║[m                                                  [1m║[m
+    [1m║[m ENTER confirm  ·  ESC cancel                     [1m║[m
+    [1m╚══════════════════════════════════════════════════╝[m
+
+[2menter confirm  esc cancel                                   [m

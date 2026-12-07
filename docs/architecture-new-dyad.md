@@ -1,6 +1,6 @@
 # Dyad Architecture
 
-**Status:** accepted target architecture; Phase 1 authorized on 2026-12-06. [`protocol/v1.md`](protocol/v1.md) freezes the Phase 1 workspace and document format. Phase 1 implements workspace initialization, read, and validation; Phase 2 adds the disposable per-worktree index and search; Phase 3 adds local coordination. All three phases are implemented in the `experimental/dyad` checkout and await integration into the `main` development line. The TUI and Classic migration remain later phases. The `classic` branch preserves the pre-rewrite implementation and history. [`phase0-assessment.md`](phase0-assessment.md) records the Classic inventory, migration mapping, acceptance plan, and remaining review questions.
+**Status:** accepted target architecture; Phase 1 authorized on 2026-12-06. [`protocol/v1.md`](protocol/v1.md) freezes the Phase 1 workspace and document format. Phase 1 implements workspace initialization, read, and validation; Phase 2 adds the disposable per-worktree index and search; Phase 3 adds local coordination; Phase 4 adds the human-facing TUI. All four phases are implemented in the `experimental/dyad` checkout and await integration into the `main` development line. Classic migration remains a later phase. The `classic` branch preserves the pre-rewrite implementation and history. [`phase0-assessment.md`](phase0-assessment.md) records the Classic inventory, migration mapping, acceptance plan, and remaining review questions.
 
 ## 1. Product boundary
 
@@ -137,6 +137,14 @@ Guarded completion supports direct `in_progress` → `done` under DEC-117. It re
 
 `dyad-preview task reopen TASK_ID --digest DIGEST` returns a `done` or `cancelled` task to `unassigned`. The caller supplies the exact terminal task digest they reviewed. Reopen requires no remaining lease and uses the same journaled expected-digest replacement as other lifecycle writes; readiness then reevaluates its dependencies.
 
+### Phase 4 human-interface implementation
+
+`cmd/dyad-preview` exposes `dyad-preview tui [--path PATH]` through `internal/previewcli`. The CLI adapter constructs the `internal/previewtui` Bubble Tea shell and implements its backend port using the current workspace, document, index, and coordination services. The TUI package does not import Classic packages or own persistence. Every read or operation runs in a Bubble Tea command; `Update` only changes model state.
+
+The initial route is a workspace-local Glance cover, followed by the task Docket. The Docket keeps parent/child task relationships visible and lets the user fold branches. The shell renders task and decision Markdown, navigates current task and decision documents, searches through the disposable index, and displays workspace, index, and coordinator diagnostics. Refresh rescans current documents and synchronizes the index. It compares current task file digests with lease digests, labels external edits, and requires explicit revision acceptance before task lifecycle changes. Guarded actions call the Phase 3 coordinator service, including lease recovery, and explicit coordinator bootstrap/recovery confirmations.
+
+The interface preserves the Docket Desk visual grammar, works with `NO_COLOR`, and uses a compact Tab switch between task list and detail below the two-column layout width. Glance-first, Docket, task detail, keyboard actions, and single-agent lifecycle behavior have terminal golden and integration coverage. Cross-project Glance, release cutting, attachment revision management, and Classic migration remain outside this phase.
+
 ## 7. Validation, search, and readiness
 
 Validation is deterministic and independent of TUI/CLI. It covers schema and encoding, workspace structure, unique identities, references, parent and dependency cycles, decision supersession, attachment references, and static lifecycle consistency. Diagnostics include stable codes, file/field locations, severity, and remediation text, with human and machine-readable formats and meaningful exit codes. Callers distinguish `invalid_document` (source fails validation), `index_stale` (valid source is newer than its derived index), and `coordination_unavailable` (source may be valid, but guarded ownership cannot be established).
@@ -173,4 +181,4 @@ Classic claim/session fields are historical audit metadata only and never become
 
 ## 10. Phase boundary and review
 
-This is the accepted architecture for the new-Dyad rewrite, with consequential decisions recorded in DEC-104 through DEC-118. DEC-116 defines interactive bootstrap/recovery confirmation and its non-interactive flag; DEC-117 allows guarded direct completion from `in_progress`. Phases 1–3 are implemented in the current `experimental/dyad` checkout, with repository integration still pending. Migration large-file limits and any concrete platform-specific atomic-write limitations remain future review items. The `classic` branch preserves the pre-rewrite code and history; Classic XDG databases and attachments remain outside Git and must be preserved independently.
+This is the accepted architecture for the new-Dyad rewrite, with consequential decisions recorded in DEC-104 through DEC-118. DEC-116 defines interactive bootstrap/recovery confirmation and its non-interactive flag; DEC-117 allows guarded direct completion from `in_progress`. Phases 1–4 are implemented in the current `experimental/dyad` checkout, with repository integration still pending. Migration large-file limits and any concrete platform-specific atomic-write limitations remain future review items. The `classic` branch preserves the pre-rewrite code and history; Classic XDG databases and attachments remain outside Git and must be preserved independently.

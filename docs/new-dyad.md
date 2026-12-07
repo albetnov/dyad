@@ -1,6 +1,6 @@
 # DYAD — The Grand Rewrite
 
-> **Approved target product specification.** The Phase 0 architecture review approved this contract and authorized Phase 1 on 2026-12-06. `main` is the new-Dyad development line; `classic` preserves the pre-rewrite implementation and history. Phase 1–3 implementations are in the `experimental/dyad` checkout for review; they have not yet replaced the legacy `dyad` binary. See `docs/phase0-assessment.md` for review evidence and `docs/architecture-new-dyad.md` for the accepted target architecture.
+> **Approved target product specification.** The Phase 0 architecture review approved this contract and authorized Phase 1 on 2026-12-06. `main` is the new-Dyad development line; `classic` preserves the pre-rewrite implementation and history. Phase 1–4 implementations are in the `experimental/dyad` checkout for review; they have not yet replaced the legacy `dyad` binary. See `docs/phase0-assessment.md` for review evidence and `docs/architecture-new-dyad.md` for the accepted target architecture.
 
 ## 1. Mission
 
@@ -578,7 +578,7 @@ Each search and status operation reads and hashes the current managed Markdown f
 
 The relationship index covers document parent, task dependency, decision, question, release, supersession, and artifact-reference edges. Missing or corrupt databases are reconstructed from the current workspace; orphaned SQLite sidecars are discarded when the main database is missing. `index rebuild` explicitly discards and reconstructs derived records. This phase does not add filesystem watchers: commands detect changes by scanning and hashing source files, so watcher delivery is not a correctness dependency.
 
-The Phase 2 exit scenarios cover edits, renames, deletions, invalid external edits, per-worktree cache isolation, promoted versus local artifacts, and missing/corrupt index recovery. Phase 2 itself does not include coordination leases; these are covered by the Phase 3 contract below. The TUI, Classic migration, and install replacement remain later phases.
+The Phase 2 exit scenarios cover edits, renames, deletions, invalid external edits, per-worktree cache isolation, promoted versus local artifacts, and missing/corrupt index recovery. Phase 2 itself does not include coordination leases; these are covered by the Phase 3 contract below. The TUI is implemented in Phase 4; Classic migration and install replacement remain later phases.
 
 ### Phase 3 — Coordination foundation
 
@@ -592,11 +592,11 @@ Real SQLite, separate-process, linked-worktree, clone-identity, conflict, and in
 
 ### Phase 4 — Human experience
 
-- Adapt or rebuild the TUI as justified.
-- Implement document rendering and navigation.
-- Implement task management.
-- Surface validation and coordination diagnostics.
-- Ensure external edits are reflected correctly.
+Implemented 2026-12-07 on `experimental/dyad`; integration remains pending. Run `dyad-preview tui [--path PATH]` to open the new workspace-local terminal interface. Startup shows Glance first, followed by the task Docket. The Docket shows parent/child task relationships and folds branches with Space. The TUI renders task and decision Markdown, supports task and decision navigation, current-workspace search, validation and coordination diagnostics, and guarded ownership and lifecycle actions over the same Phase 1–3 services as the CLI.
+
+The interface can initialize a missing workspace without overwriting existing content; bootstrap or recover the local coordinator after explicit acknowledgement; claim, renew, release, review, block, cancel, complete, reopen, or recover a task; and accept an externally edited task revision only after explicit review. Refresh rereads the repository documents and synchronizes the disposable index. A changed task digest is called out against its lease, lifecycle actions wait for digest acceptance, and stale index results are not presented as current. Invalid documents, stale claims, coordinator failures, and index problems include remediation guidance. Reads leave source documents untouched.
+
+Keyboard navigation, task actions, Markdown rendering, `NO_COLOR`, and the compact list/detail route are covered by screen goldens at 60×12, 80×24, and wide sizes, plus the single-agent integration workflow. The per-workspace Glance is in scope; cross-project Global Glance, Classic migration, and install replacement remain later phases.
 
 ### Phase 5 — Context and adoption
 

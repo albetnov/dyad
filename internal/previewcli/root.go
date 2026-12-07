@@ -57,6 +57,7 @@ func NewRootCommand(out, errOut io.Writer) *cobra.Command {
 		newReadyCommand(git, out),
 		newCoordinationCommand(git, out, errOut),
 		newTaskCoordinationCommand(git, out, errOut),
+		newTUICommand(git, out, errOut),
 	)
 	return root
 }
