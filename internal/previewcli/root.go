@@ -31,7 +31,7 @@ type initFailure struct {
 
 // NewRootCommand creates the preview command tree with isolated filesystem
 // behavior and injectable output streams for tests and embedding.
-func NewRootCommand(out, errOut io.Writer) *cobra.Command {
+func NewRootCommand(out, errOut io.Writer, extensions ...*cobra.Command) *cobra.Command {
 	if out == nil {
 		out = os.Stdout
 	}
@@ -52,6 +52,7 @@ func NewRootCommand(out, errOut io.Writer) *cobra.Command {
 	root.AddCommand(
 		newInitCommand(service, out),
 		newValidateCommand(service, out),
+		newContextCommand(service, out),
 		newSearchCommand(git, out),
 		newIndexCommand(git, out),
 		newReadyCommand(git, out),
@@ -59,6 +60,7 @@ func NewRootCommand(out, errOut io.Writer) *cobra.Command {
 		newTaskCoordinationCommand(git, out, errOut),
 		newTUICommand(git, out, errOut),
 	)
+	root.AddCommand(extensions...)
 	return root
 }
 
@@ -396,7 +398,13 @@ func writeDiagnostic(out io.Writer, diagnostic document.Diagnostic) error {
 
 // Execute runs the preview CLI and returns its process exit code.
 func Execute(ctx context.Context, args []string, out, errOut io.Writer) int {
-	command := NewRootCommand(out, errOut)
+	return ExecuteWithCommands(ctx, args, out, errOut)
+}
+
+// ExecuteWithCommands composes the preview surface with commands owned by
+// narrow edge adapters, such as the read-only Classic migration command.
+func ExecuteWithCommands(ctx context.Context, args []string, out, errOut io.Writer, extensions ...*cobra.Command) int {
+	command := NewRootCommand(out, errOut, extensions...)
 	command.SetArgs(args)
 	if err := command.ExecuteContext(ctx); err != nil {
 		if errors.Is(err, errCoordinationReported) {

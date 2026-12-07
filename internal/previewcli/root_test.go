@@ -31,6 +31,47 @@ func TestInitDryRunPrintsPlanWithoutWriting(t *testing.T) {
 	}
 }
 
+func TestContextResolveCommandReturnsAProgressiveReadingPlan(t *testing.T) {
+	root := initGitRepo(t)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(t.TempDir(), "cache"))
+	var out, errOut bytes.Buffer
+	if code := Execute(t.Context(), []string{"init", root}, &out, &errOut); code != 0 {
+		t.Fatalf("init exit=%d stderr=%q", code, errOut.String())
+	}
+	const taskID = "0190a219-7c00-7000-8000-000000000081"
+	writeCLITask(t, root, "assignment.md", taskID, "Fresh agent assignment", "Task body stays in its file.")
+	out.Reset()
+	errOut.Reset()
+	if code := Execute(t.Context(), []string{
+		"context", "resolve", taskID, "--path", root, "--for-path", "internal/previewcli/context.go", "--json",
+	}, &out, &errOut); code != 0 {
+		t.Fatalf("context resolve exit=%d stderr=%q stdout=%q", code, errOut.String(), out.String())
+	}
+	var plan struct {
+		TaskID string `json:"task_id"`
+		Items  []struct {
+			Kind string `json:"kind"`
+			Path string `json:"path"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &plan); err != nil {
+		t.Fatalf("invalid context plan JSON: %v: %s", err, out.String())
+	}
+	if plan.TaskID != taskID {
+		t.Fatalf("resolved task = %q, want %q", plan.TaskID, taskID)
+	}
+	paths := make(map[string]bool, len(plan.Items))
+	for _, item := range plan.Items {
+		paths[item.Path] = true
+	}
+	if !paths[".dyad/CONTEXT.md"] || !paths[".dyad/tasks/assignment.md"] {
+		t.Fatalf("reading plan omitted root context or assignment: %#v", plan.Items)
+	}
+	if strings.Contains(out.String(), "Task body stays in its file.") {
+		t.Fatal("context resolver injected document body instead of returning references")
+	}
+}
+
 func TestCleanCloneValidatesWithoutOriginalLocalState(t *testing.T) {
 	root := initGitRepo(t)
 	var out, errOut bytes.Buffer

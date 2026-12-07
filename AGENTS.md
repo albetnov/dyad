@@ -92,9 +92,13 @@ skills/          # Agent Skill sources: one SKILL.md per skill, embedded by pack
 internal/
   document/      # new Dyad: versioned Markdown/YAML document protocol; no Classic imports
   workspace/     # new Dyad: discovery, safe init, scanning, validation, guarded task file writes
+  contextresolve/ # new Dyad: bounded, path-aware context discovery plans
   index/         # new Dyad: disposable per-worktree search and relationship index
   coordination/  # new Dyad: readiness, leases, guarded lifecycle, and operation-journal rules
   coordination/sqlite/ # adapter: local XDG coordinator, identity registry, lease and journal persistence
+  classicmigration/ # isolated one-way migration planner and read-only Classic source adapter
+  classicmigration/cli/ # edge Cobra adapter for the explicit Classic export command
+  classicmigration/classic/ # read-only Classic service and SQLite adapter; the only preview path into Classic
   previewcli/    # new Dyad: CLI adapter for workspace, index, and coordination services
   previewtui/    # new Dyad: Bubble Tea adapter over document, workspace, index, and coordination ports
   app/           # composition root: open DB, construct services, wire adapters
@@ -135,18 +139,24 @@ Adapters are grouped by delivery mechanism:
 
 ### Dependency rule
 
-The new-Dyad preview uses a separate composition root: `cmd/dyad-preview` -> `internal/previewcli`, which wires `internal/document`, `internal/workspace`, `internal/index`, `internal/coordination`, and the preview adapters. `internal/previewtui` depends on current document, workspace, index, and coordination contracts through its backend port; `internal/previewcli` implements that port and supplies the services. The CLI adapter wires `internal/index/sqlite` and `internal/coordination/sqlite`; the coordination domain depends on current workspace and document contracts, never on SQLite directly. New-Dyad packages do not import Classic feature, MCP, TUI, or storage packages. The `cmd/dyad` tree is the pre-rewrite implementation while the main development line replaces it in phases; the `classic` branch preserves that baseline.
+The new-Dyad preview uses a separate composition root. `cmd/dyad-preview` composes `internal/previewcli` with the isolated `internal/classicmigration/cli` edge. The ordinary preview CLI wires only `internal/document`, `internal/workspace`, `internal/contextresolve`, `internal/index`, and `internal/coordination`; it does not import Classic feature or storage packages. The migration command uses `internal/classicmigration` and its `internal/classicmigration/classic` source adapter to read Classic through existing domain services and `store/sqlite.OpenReadOnly`; it never runs Classic migrations or writes Classic attachment caches. This migration adapter is the sole exception that may import Classic packages. `internal/previewtui` depends on current document, workspace, index, and coordination contracts through its backend port; `internal/previewcli` implements that port and supplies the services. The CLI adapter wires `internal/index/sqlite` and `internal/coordination/sqlite`; the coordination domain depends on current workspace and document contracts, never on SQLite directly. The `cmd/dyad` tree is the pre-rewrite implementation while the main development line replaces it in phases; the `classic` branch preserves that baseline.
 
 ```text
 cmd/dyad-preview
-  └── internal/previewcli
-        ├── internal/previewtui ──> internal/document, internal/workspace, internal/index, internal/coordination
-        ├── internal/document
-        ├── internal/workspace
-        ├── internal/index ──> internal/document, internal/workspace
-        ├── internal/index/sqlite ──> internal/index
-        ├── internal/coordination ──> internal/document, internal/workspace
-        └── internal/coordination/sqlite ──> internal/coordination
+  ├── internal/previewcli
+  │     ├── internal/previewtui ──> internal/document, internal/workspace, internal/index, internal/coordination
+  │     ├── internal/document
+  │     ├── internal/workspace
+  │     ├── internal/contextresolve ──> internal/document, internal/pathscope, internal/workspace
+  │     ├── internal/index ──> internal/document, internal/workspace
+  │     ├── internal/index/sqlite ──> internal/index
+  │     ├── internal/coordination ──> internal/document, internal/workspace
+  │     └── internal/coordination/sqlite ──> internal/coordination
+  └── internal/classicmigration/cli
+        └── internal/classicmigration
+              └── internal/classicmigration/classic
+                    ├── Classic feature read services
+                    └── internal/store/sqlite.OpenReadOnly
 ```
 
 ```text

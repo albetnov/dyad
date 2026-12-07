@@ -1,6 +1,6 @@
 # DYAD — The Grand Rewrite
 
-> **Approved target product specification.** The Phase 0 architecture review approved this contract and authorized Phase 1 on 2026-12-06. `main` is the new-Dyad development line; `classic` preserves the pre-rewrite implementation and history. Phase 1–4 implementations are in the `experimental/dyad` checkout for review; they have not yet replaced the legacy `dyad` binary. See `docs/phase0-assessment.md` for review evidence and `docs/architecture-new-dyad.md` for the accepted target architecture.
+> **Approved target product specification.** The Phase 0 architecture review approved this contract and authorized Phase 1 on 2026-12-06. `main` is the new-Dyad development line; `classic` preserves the pre-rewrite implementation and history. Phases 1–4 are implemented in the `experimental/dyad` checkout; Phase 5 context/adoption and Classic migration work is underway there. The preview has not yet replaced the legacy `dyad` binary. See `docs/phase0-assessment.md` for review evidence and `docs/architecture-new-dyad.md` for the accepted target architecture.
 
 ## 1. Mission
 
@@ -596,7 +596,7 @@ Implemented 2026-12-07 on `experimental/dyad`; integration remains pending. Run 
 
 The interface can initialize a missing workspace without overwriting existing content; bootstrap or recover the local coordinator after explicit acknowledgement; claim, renew, release, review, block, cancel, complete, reopen, or recover a task; and accept an externally edited task revision only after explicit review. Refresh rereads the repository documents and synchronizes the disposable index. A changed task digest is called out against its lease, lifecycle actions wait for digest acceptance, and stale index results are not presented as current. Invalid documents, stale claims, coordinator failures, and index problems include remediation guidance. Reads leave source documents untouched.
 
-Keyboard navigation, task actions, Markdown rendering, `NO_COLOR`, and the compact list/detail route are covered by screen goldens at 60×12, 80×24, and wide sizes, plus the single-agent integration workflow. The per-workspace Glance is in scope; cross-project Global Glance, Classic migration, and install replacement remain later phases.
+Keyboard navigation, task actions, Markdown rendering, `NO_COLOR`, and the compact list/detail route are covered by screen goldens at 60×12, 80×24, and wide sizes, plus the single-agent integration workflow. The per-workspace Glance is in scope; cross-project Global Glance remains deferred. Classic migration is Phase 5 work; install replacement remains later.
 
 ### Phase 5 — Context and adoption
 
@@ -605,6 +605,12 @@ Keyboard navigation, task actions, Markdown rendering, `NO_COLOR`, and the compa
 - Implement essential context resolution.
 - Provide Dyad Classic export or migration.
 - Dogfood the new architecture in real engineering projects.
+
+The fresh-agent path starts with repository instructions and the root `.dyad/CONTEXT.md`. Once an assignment is known, use `dyad-preview context resolve TASK_UUID` with any relevant `--for-path PATH` values, then read the returned task, applicable directory context, and directly linked records. The resolver returns bounded references and provenance; it does not concatenate document bodies or follow every transitive link. Validate the workspace and update the task handoff before stopping.
+
+Classic migration is exposed as `dyad-preview migrate classic`. It defaults to a write-free dry run of the XDG Classic ledger, reports every source family and record mapping, and hashes each attachment revision. Unknown source tables remain unsupported until explicitly archived with `--archive-table NAME=REASON`. Apply requires `--apply`, a complete report, valid generated documents, and a conflict-free target. Classic's database and attachment tree remain read-only; attachments are quarantined under ignored `.dyad/local/migrations/`, while the migration report stays reviewable under `.dyad/migrations/`. Existing files are never overwritten, and matching reruns are no-ops.
+
+The current dogfood dry run covered all eight registered Classic projects and classified every source table. Three projects contain tasks with no acceptance criteria; five contain tasks marked done whose criteria are missing or not all satisfied, with overlap between those groups. Under DEC-120, the dry run preserves every task and its status and blocks apply until a human repairs each invalid task in the Classic ledger through its existing workflow, then reruns the dry run. Migration does not invent criteria, change historical statuses, accept edits to generated target documents, or silently drop records. Tests cover the fresh-agent CLI handoff, valid apply, partial-run resume, matching no-op retry, conflicting edits, and invalid-task preservation. No registered project was applied; live apply remains pending source repair and a successful rerun.
 
 ### Phase 6 — Public preview
 
