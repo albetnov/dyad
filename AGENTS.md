@@ -2,7 +2,7 @@
 
 Dyad is a local-first coordination ledger for developers and AI coding agents. It preserves shared work state, architectural decisions, open questions, and execution context across sessions.
 
-`main` is the development line for **Dyad**. The `classic` branch preserves the pre-rewrite **Dyad Classic** implementation and history; Classic is not a second public product line. The retained [docs/specification.md](docs/specification.md) and [docs/architecture.md](docs/architecture.md) document Classic for reference. The new product contract is [docs/new-dyad.md](docs/new-dyad.md), with its accepted architecture in [docs/architecture-new-dyad.md](docs/architecture-new-dyad.md). The existing `cmd/dyad` and feature packages are legacy implementation being replaced in phases; `cmd/dyad-preview`, `internal/previewcli`, `internal/document`, and `internal/workspace` follow the new Dyad contract in Phase 1. This file is the engineering contract for the transition; keep the product and persistence boundaries explicit.
+`main` is the development line for **Dyad**. The `classic` branch preserves the pre-rewrite **Dyad Classic** implementation and history; Classic is not a second public product line. The retained [docs/specification.md](docs/specification.md) and [docs/architecture.md](docs/architecture.md) document Classic for reference. The new product contract is [docs/new-dyad.md](docs/new-dyad.md), with its accepted architecture in [docs/architecture-new-dyad.md](docs/architecture-new-dyad.md). The existing `cmd/dyad` and feature packages are legacy implementation being replaced in phases; `cmd/dyad-preview`, `internal/previewcli`, `internal/document`, `internal/workspace`, `internal/index`, and `internal/coordination` follow the new Dyad contract through Phase 3. This file is the engineering contract for the transition; keep the product and persistence boundaries explicit.
 
 ## Self-tracking
 
@@ -83,7 +83,7 @@ The architecture is **feature-first domain packages with transport/storage adapt
 
 ```text
 cmd/dyad/main.go                 # existing Classic implementation, being replaced on main
-cmd/dyad-preview/main.go        # isolated new-Dyad Phase 1 executable
+cmd/dyad-preview/main.go        # isolated new-Dyad preview executable
 
 skills/          # Agent Skill sources: one SKILL.md per skill, embedded by package skills
   dyad-planning/SKILL.md
@@ -91,8 +91,11 @@ skills/          # Agent Skill sources: one SKILL.md per skill, embedded by pack
 
 internal/
   document/      # new Dyad: versioned Markdown/YAML document protocol; no Classic imports
-  workspace/     # new Dyad: discovery, safe init, scanning, validation; no SQLite in Phase 1
-  previewcli/    # new Dyad: thin init/validate adapter for dyad-preview
+  workspace/     # new Dyad: discovery, safe init, scanning, validation, guarded task file writes
+  index/         # new Dyad: disposable per-worktree search and relationship index
+  coordination/  # new Dyad: readiness, leases, guarded lifecycle, and operation-journal rules
+  coordination/sqlite/ # adapter: local XDG coordinator, identity registry, lease and journal persistence
+  previewcli/    # new Dyad: CLI adapter for workspace, index, and coordination services
   app/           # composition root: open DB, construct services, wire adapters
   config/        # XDG paths; config.toml later
   core/          # small shared kernel: IDs, Clock, sentinel errors
@@ -131,7 +134,18 @@ Adapters are grouped by delivery mechanism:
 
 ### Dependency rule
 
-Phase 1 uses a separate composition root: `cmd/dyad-preview` -> `internal/previewcli` -> `internal/workspace` and `internal/document`. These packages do not import legacy feature, SQLite, MCP, or TUI packages. The `cmd/dyad` tree is the pre-rewrite implementation while the main development line replaces it in phases; the `classic` branch preserves that baseline.
+The new-Dyad preview uses a separate composition root: `cmd/dyad-preview` -> `internal/previewcli` -> `internal/document`, `internal/workspace`, `internal/index`, and `internal/coordination`. The CLI adapter wires `internal/index/sqlite` and `internal/coordination/sqlite`; the coordination domain depends on current workspace and document contracts, never on SQLite directly. These packages do not import legacy feature, MCP, TUI, or Classic storage packages. The `cmd/dyad` tree is the pre-rewrite implementation while the main development line replaces it in phases; the `classic` branch preserves that baseline.
+
+```text
+cmd/dyad-preview
+  └── internal/previewcli
+        ├── internal/document
+        ├── internal/workspace
+        ├── internal/index ──> internal/document, internal/workspace
+        ├── internal/index/sqlite ──> internal/index
+        ├── internal/coordination ──> internal/document, internal/workspace
+        └── internal/coordination/sqlite ──> internal/coordination
+```
 
 ```text
 cmd/dyad

@@ -4,6 +4,8 @@ package document
 import (
 	"bytes"
 	"fmt"
+	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -39,6 +41,56 @@ type Diagnostic struct {
 	Field       string   `json:"field,omitempty"`
 	Message     string   `json:"message"`
 	Remediation string   `json:"remediation"`
+}
+
+// SetScalarField updates one existing top-level scalar while preserving every
+// other frontmatter line and the complete Markdown body byte-for-byte.
+func SetScalarField(path string, raw []byte, field, value string) ([]byte, error) {
+	doc, diagnostics := ParseMarkdown(path, raw)
+	if hasErrors(diagnostics) {
+		return nil, fmt.Errorf("cannot update invalid document %s", path)
+	}
+	if _, ok := doc.Fields[field]; !ok {
+		return nil, fmt.Errorf("document %s has no top-level field %q", path, field)
+	}
+	lines := bytes.SplitAfter(raw, []byte{'\n'})
+	frontmatter := false
+	updated := false
+	for index, line := range lines {
+		content := bytes.TrimSuffix(line, []byte{'\n'})
+		content = bytes.TrimSuffix(content, []byte{'\r'})
+		if !frontmatter {
+			if bytes.Equal(content, []byte("---")) {
+				frontmatter = true
+			}
+			continue
+		}
+		if bytes.Equal(content, []byte("---")) {
+			break
+		}
+		name, _, found := strings.Cut(string(content), ":")
+		if !found || strings.TrimSpace(name) != field || strings.TrimSpace(name) != name {
+			continue
+		}
+		ending := []byte{}
+		if bytes.HasSuffix(line, []byte("\n")) {
+			ending = []byte{'\n'}
+			if bytes.HasSuffix(line, []byte("\r\n")) {
+				ending = []byte("\r\n")
+			}
+		}
+		lines[index] = append([]byte(field+": "+strconv.Quote(value)), ending...)
+		updated = true
+		break
+	}
+	if !updated {
+		return nil, fmt.Errorf("cannot locate top-level field %q in document %s", field, path)
+	}
+	result := bytes.Join(lines, nil)
+	if _, diagnostics := ParseMarkdown(path, result); hasErrors(diagnostics) {
+		return nil, fmt.Errorf("updated field %q produced invalid document %s", field, path)
+	}
+	return result, nil
 }
 
 // Document is a parsed Markdown document. RawHeader and Body preserve the exact

@@ -1,6 +1,6 @@
 # DYAD — The Grand Rewrite
 
-> **Approved target product specification.** The Phase 0 architecture review approved this contract and authorized Phase 1 on 2026-12-06. `main` is the new-Dyad development line; `classic` preserves the pre-rewrite implementation and history. The Phase 1 implementation and this Phase 2 implementation are in the `experimental/dyad` checkout for review; they have not yet replaced the legacy `dyad` binary. See `docs/phase0-assessment.md` for review evidence and `docs/architecture-new-dyad.md` for the accepted target architecture.
+> **Approved target product specification.** The Phase 0 architecture review approved this contract and authorized Phase 1 on 2026-12-06. `main` is the new-Dyad development line; `classic` preserves the pre-rewrite implementation and history. Phase 1–3 implementations are in the `experimental/dyad` checkout for review; they have not yet replaced the legacy `dyad` binary. See `docs/phase0-assessment.md` for review evidence and `docs/architecture-new-dyad.md` for the accepted target architecture.
 
 ## 1. Mission
 
@@ -422,28 +422,13 @@ Do not claim stronger consistency guarantees than the implementation can actuall
 
 ## 11. Git and Worktree Awareness
 
-Parallel coding agents frequently operate through Git branches and worktrees.
+The supported organization model is hybrid: Git carries durable Dyad documents across branches and clones; the organization's existing issue/PR tracker assigns work across independent developer clones; Dyad's local coordinator manages agent claims only among linked worktrees in one clone. The tracker should reference the canonical Dyad task ID so an assignment maps unambiguously to its repository document. Dyad does not need a provider-specific tracker integration to enforce this boundary.
 
-The architecture must explicitly account for:
+The tracker is authoritative for cross-clone assignment. The task document remains authoritative for its objective, dependencies, acceptance criteria, and durable lifecycle history. A local Dyad claim coordinates agents inside one local clone and does not represent an organization-wide assignment. Separate clones have independent coordinators, even when their manifest contains the same workspace ID. GitHub, another PR host, or another issue tracker may provide the shared assignment workflow; Git itself does not.
 
-- Repository identity.
-- Worktree identity.
-- Branch-specific document state.
-- Shared operational coordination.
-- Document conflicts during merges.
-- Task identity across branches.
-- Divergent task and decision histories.
-- Branch switching and index invalidation.
+Repositories using this model require a CI status check that runs `dyad-preview validate` on the candidate merged tree for every pull request and merge-queue candidate. The check validates the complete workspace, including schema, canonical ID uniqueness, references, dependency cycles, and static lifecycle consistency. It must not depend on a contributor's XDG database or local coordinator state. This gate detects invalid combined document state; it does not detect duplicate work or synchronize claims across clones.
 
-Do not assume that multiple worktrees automatically share identical `.dyad/` contents.
-
-Investigate whether shared operational metadata should be scoped to the underlying repository, worktree, or both.
-
-Document the resulting semantics.
-
-Git should provide version history and collaboration for durable documents, but Git must not be misrepresented as a real-time distributed coordination mechanism.
-
-Distributed, cross-machine task ownership may be deferred beyond the initial release.
+When separate PRs edit the same document, ordinary Git conflict resolution and human review decide the content. The required validation check runs again on the resolved candidate merge result. Branch changes and checkouts refresh each local index from the current tracked documents; they do not import another clone's operational state. Native distributed or cross-machine claims remain outside the initial product scope.
 
 ---
 
@@ -593,15 +578,17 @@ Each search and status operation reads and hashes the current managed Markdown f
 
 The relationship index covers document parent, task dependency, decision, question, release, supersession, and artifact-reference edges. Missing or corrupt databases are reconstructed from the current workspace; orphaned SQLite sidecars are discarded when the main database is missing. `index rebuild` explicitly discards and reconstructs derived records. This phase does not add filesystem watchers: commands detect changes by scanning and hashing source files, so watcher delivery is not a correctness dependency.
 
-The Phase 2 exit scenarios cover edits, renames, deletions, invalid external edits, per-worktree cache isolation, promoted versus local artifacts, and missing/corrupt index recovery. Coordination leases, TUI, Classic migration, and install replacement remain later phases.
+The Phase 2 exit scenarios cover edits, renames, deletions, invalid external edits, per-worktree cache isolation, promoted versus local artifacts, and missing/corrupt index recovery. Phase 2 itself does not include coordination leases; these are covered by the Phase 3 contract below. The TUI, Classic migration, and install replacement remain later phases.
 
 ### Phase 3 — Coordination foundation
 
-- Establish task lifecycle semantics.
-- Implement guarded ownership operations.
-- Implement dependency-aware readiness.
-- Establish concurrency and worktree semantics.
-- Implement conflict detection.
+Implemented 2026-12-07 on `experimental/dyad`; integration remains pending. `internal/coordination` provides dependency-aware readiness, digest-bound task leases, guarded lifecycle transitions, stale-lease recovery, and operation-journal reconciliation. Its SQLite adapter keeps local coordination state under XDG state, while the repository's task documents remain authoritative. Linked worktrees share one local coordinator; separate clones receive independent local identities.
+
+The preview CLI exposes `ready`, `coord init/status/recover`, and `task claim`, `heartbeat`, `accept-revision`, `release`, `transfer`, `transition`, `complete`, `reopen`, and `recover`. First bootstrap and coordinator recovery ask for confirmation in an interactive terminal. Non-interactive use must pass `--confirm-no-prior-workers`; stale task transfer or recovery uses `--confirm-owner-stopped`. If all local identity evidence is gone, software cannot verify whether a worker remains, so the operator confirmation is required before creating a new empty local claim set.
+
+Guarded writes record the base and intended digests before atomically replacing task Markdown. Restart reconciliation finalizes a write when the intended digest is present, aborts it when the base digest remains, and blocks on any third digest. Heartbeat expiry never releases a task by itself. Completion may go directly from `in_progress` to `done` under DEC-117 when current validation passes, the task lease and digest match, dependencies are done, and every acceptance criterion is satisfied; `awaiting_review` is optional. Reopening a `done` or `cancelled` task requires its reviewed current digest and moves it back to `unassigned` through the same journal.
+
+Real SQLite, separate-process, linked-worktree, clone-identity, conflict, and interrupted-write scenarios cover the coordination contract. Readiness and guarded operations scan current workspace files and do not treat the Phase 2 index as authoritative.
 
 ### Phase 4 — Human experience
 
@@ -626,7 +613,7 @@ The Phase 2 exit scenarios cover edits, renames, deletions, invalid external edi
 - Establish a minimal compatibility policy.
 - Prepare the first public release as `0.1.0`.
 
-Advanced workflow engines, distributed coordination, sophisticated impact analysis, and additional integrations should remain deferred unless required to validate the initial product.
+Advanced workflow engines, networked cross-clone claims, sophisticated impact analysis, and additional integrations should remain deferred unless required to validate the initial product. For the supported multi-clone PR model, the existing issue/PR tracker assigns work across clones and CI validates the merged workspace as defined in §11.
 
 ---
 
@@ -665,6 +652,14 @@ A planner can terminate after persisting its work, and an executor can continue 
 ### Concurrent coordination
 
 Cooperating agents cannot successfully acquire conflicting ownership of the same task through guarded coordination operations.
+
+### Multi-clone PR collaboration
+
+In a fixture with five independent clones of one workspace, each with at least two linked agent worktrees, every clone has an independent local coordinator while linked worktrees within that clone share its local claims. Claims and XDG state do not travel with branches or PRs. The test records cross-clone assignments in the configured issue/PR tracker using the canonical Dyad task ID.
+
+The repository's required PR status check validates the candidate merge tree, not only the contributor's branch head. Two valid PRs adding different task documents pass independently and after merge. If a later candidate combines documents that duplicate a canonical ID, contain invalid schemas, or introduce unresolved references, dependency cycles, or static lifecycle errors, the required check fails with actionable diagnostics and blocks that candidate from merging. CI succeeds from tracked workspace files without any contributor's index or coordinator database.
+
+When two PRs change the same document, the check does not choose a winner or overwrite content. A human resolves the Git conflict, then validation passes only if the resolved candidate workspace is valid. The status check makes no claim about duplicate assignments; the external tracker remains the cross-clone assignment authority.
 
 ### External editing
 

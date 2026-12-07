@@ -51,6 +51,42 @@ func TestParseMarkdownFixtures(t *testing.T) {
 	}
 }
 
+func TestSetScalarFieldPreservesOtherFrontmatterAndBody(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("testdata", "valid-task.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated, err := SetScalarField(".dyad/tasks/task.md", raw, "status", "done")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, diagnostics := ParseMarkdown(".dyad/tasks/task.md", updated)
+	if hasErrors(diagnostics) {
+		t.Fatalf("updated document is invalid: %#v", diagnostics)
+	}
+	if doc.Fields["status"] != "done" {
+		t.Fatalf("status = %#v, want done", doc.Fields["status"])
+	}
+	if string(doc.Body) != "\n## Objective\n\nPreserve optimistic state after a request timeout.\n" {
+		t.Fatalf("body changed: %q", doc.Body)
+	}
+	if !strings.Contains(string(updated), "title: Implement timeout handling\n") {
+		t.Fatalf("unrelated frontmatter changed: %q", updated)
+	}
+
+	crlf := strings.ReplaceAll(string(raw), "\n", "\r\n")
+	updatedCRLF, err := SetScalarField(".dyad/tasks/task.md", []byte(crlf), "status", "blocked")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(updatedCRLF), "status: \"blocked\"\r\n") {
+		t.Fatalf("updated field did not preserve CRLF: %q", updatedCRLF)
+	}
+	if strings.Count(string(updatedCRLF), "\r\n") != strings.Count(crlf, "\r\n") {
+		t.Fatalf("line endings changed: before=%d after=%d", strings.Count(crlf, "\r\n"), strings.Count(string(updatedCRLF), "\r\n"))
+	}
+}
+
 func TestParseMarkdownRejectsInvalidEncodingAndFrontmatter(t *testing.T) {
 	cases := []struct {
 		name string

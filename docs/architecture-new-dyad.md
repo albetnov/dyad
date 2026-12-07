@@ -1,6 +1,6 @@
 # Dyad Architecture
 
-**Status:** accepted target architecture; Phase 1 authorized on 2026-12-06. [`protocol/v1.md`](protocol/v1.md) freezes the Phase 1 workspace and document format. Phase 1 implements workspace initialization, read, and validation; Phase 2 adds the disposable per-worktree index and search described below. Both phases are implemented in the `experimental/dyad` checkout and await integration into the `main` development line. Guarded ownership, TUI, and Classic migration remain later phases. The `classic` branch preserves the pre-rewrite implementation and history. [`phase0-assessment.md`](phase0-assessment.md) records the Classic inventory, migration mapping, acceptance plan, and remaining review questions.
+**Status:** accepted target architecture; Phase 1 authorized on 2026-12-06. [`protocol/v1.md`](protocol/v1.md) freezes the Phase 1 workspace and document format. Phase 1 implements workspace initialization, read, and validation; Phase 2 adds the disposable per-worktree index and search; Phase 3 adds local coordination. All three phases are implemented in the `experimental/dyad` checkout and await integration into the `main` development line. The TUI and Classic migration remain later phases. The `classic` branch preserves the pre-rewrite implementation and history. [`phase0-assessment.md`](phase0-assessment.md) records the Classic inventory, migration mapping, acceptance plan, and remaining review questions.
 
 ## 1. Product boundary
 
@@ -88,7 +88,9 @@ Lease expiry means stale/unverified, not free. Heartbeat expiry alone does not e
 
 An absent coordinator database is never treated as an empty claim set automatically. First use requires an explicit local coordinator bootstrap. If the database or its identity marker disappears or is corrupt after initialization, guarded operations return `coordination_unavailable` until recovery is acknowledged and active work is checked.
 
-There is a hard limit: if every local marker and database is deleted, software cannot prove whether a checkout is new or whether operational state was lost while agents remain active. Therefore an apparently uninitialized workspace must require explicit bootstrap confirmation that no prior local workers remain; it may not silently create a new claim domain. A persistent marker outside the database improves detection but cannot make total deletion detectable by itself. This limitation and recovery prompt are part of the coordination guarantee, not an implementation detail.
+The local coordinator ID is stored under the Git common directory, each worktree ID under its Git administrative directory, and an XDG state registry binds coordinator IDs to canonical Git common-directory paths. The coordinator database and a separate identity marker live in that XDG state domain. These independent records detect ordinary database loss and copied Git metadata. If all local evidence is deleted, software cannot prove whether a checkout is new or whether workers remain active. First bootstrap or recovery must then ask the operator to confirm that no prior worker remains. A terminal prompt is used interactively; non-interactive use requires `--confirm-no-prior-workers`. Declining or omitting the acknowledgement leaves the local state unchanged.
+
+`dyad-preview coord init` explicitly bootstraps a first-use domain and joins an existing linked-worktree domain when identity evidence is already valid. `dyad-preview coord recover` handles missing or corrupt state after the same acknowledgement. Corrupt databases and registries are preserved under recovery names before replacement. Recovery cannot infer that workers stopped; it relies on the operator's confirmation. This limitation and prompt are part of the coordination guarantee.
 
 ## 5. Open and guarded operations
 
@@ -103,7 +105,7 @@ Guarded operations use shared domain logic and local coordinator state:
 | Change lifecycle state affecting readiness (`blocked`, review, `done`, `cancelled`, reopen) | Expected digest and graph validation; completion additionally verifies lease, dependencies, acceptance criteria, and diagnostics |
 | Create/edit ordinary document content | No Dyad lock; validation follows |
 
-The target keeps Classic status values `unassigned`, `in_progress`, `awaiting_review`, `blocked`, `done`, and `cancelled` as a starting point. `ready` is computed from valid status, dependencies, and claim state, not stored in the task. Directly editing lifecycle fields remains possible; it bypasses guarded guarantees. Static validation can report facts but cannot prove that a guard ran or prevent an arbitrary external write. Whether `awaiting_review` must precede `done` is an architecture-review decision.
+The target keeps Classic status values `unassigned`, `in_progress`, `awaiting_review`, `blocked`, `done`, and `cancelled` as a starting point. `ready` is computed from valid status, dependencies, and claim state, not stored in the task. Directly editing lifecycle fields remains possible; it bypasses guarded guarantees. Static validation can report facts but cannot prove that a guard ran or prevent an arbitrary external write. Under DEC-117, guarded completion may transition directly from `in_progress` to `done` when the current workspace is valid, the lease and task digest match, all dependencies are done, and every acceptance criterion is satisfied. `awaiting_review` remains an optional workflow state.
 
 ## 6. Filesystem/SQLite consistency and recovery
 
@@ -125,11 +127,27 @@ The full scenario-by-scenario observable contract is in the [Phase 0 assessment]
 - Git checkout refreshes only the current worktree index. Another worktree's task digest remains distinct and is checked against the shared claim.
 - A malformed Git merge is preserved for repair and cannot be used for guarded coordination.
 
+### Phase 3 coordination implementation
+
+`internal/coordination` owns readiness, lease rules, lifecycle guards, and journal reconciliation. `internal/coordination/sqlite` persists local leases, identity bindings, and guarded-operation records; it does not import Classic storage. `internal/previewcli` exposes `ready`, `coord init/status/recover`, and guarded `task` commands over these services. Every guarded operation rereads and validates current workspace documents rather than relying on the disposable search index.
+
+Claims bind a canonical task ID, worktree ID, session ID, lease ID, and task digest. The coordinator serializes claims across linked worktrees in the same clone; independent clones have separate local identities. Expired leases remain reserved as stale/unverified until an acknowledged transfer or recovery. An owner may accept an externally edited revision only by supplying its exact digest. Claim, release, and lifecycle document writes use an operation journal and expected-digest atomic replacement; restart reconciliation commits when the intended digest is present, aborts when the base digest remains, and fails closed on any other content.
+
+Guarded completion supports direct `in_progress` → `done` under DEC-117. It requires a live matching lease, current valid workspace, completed dependencies, and all acceptance criteria marked satisfied. Review is optional; `awaiting_review` tasks can be claimed and completed through the same guards.
+
+`dyad-preview task reopen TASK_ID --digest DIGEST` returns a `done` or `cancelled` task to `unassigned`. The caller supplies the exact terminal task digest they reviewed. Reopen requires no remaining lease and uses the same journaled expected-digest replacement as other lifecycle writes; readiness then reevaluates its dependencies.
+
 ## 7. Validation, search, and readiness
 
 Validation is deterministic and independent of TUI/CLI. It covers schema and encoding, workspace structure, unique identities, references, parent and dependency cycles, decision supersession, attachment references, and static lifecycle consistency. Diagnostics include stable codes, file/field locations, severity, and remediation text, with human and machine-readable formats and meaningful exit codes. Callers distinguish `invalid_document` (source fails validation), `index_stale` (valid source is newer than its derived index), and `coordination_unavailable` (source may be valid, but guarded ownership cannot be established).
 
 The index is disposable and scoped to one worktree snapshot. Search and readiness must expose stale/incomplete index state. A guarded operation must validate its current source files directly and cannot rely on an older search result. Readiness excludes invalid, completed, cancelled, blocked, dependency-blocked, and actively claimed tasks. Parent/child structure and execution dependencies are distinct relationships.
+
+### Hybrid multi-clone collaboration
+
+Git is the transport for durable workspace documents. The organization's existing issue/PR tracker is the assignment authority across independent clones and should reference the canonical Dyad task ID. Dyad's local coordinator is limited to one local clone coordination domain: linked worktrees in that clone share claims; separate clones do not. The task document remains the durable contract and lifecycle record. A local claim never implies that an external contributor is unassigned or that a remote clone has observed the claim.
+
+Repositories that adopt this workflow require a PR status check running `dyad-preview validate` on the host's candidate merge tree, and on merge-queue candidates when used. The check validates the whole tracked workspace and blocks invalid schemas, duplicate canonical IDs, broken references, dependency cycles, and static lifecycle errors. It uses no XDG index or coordinator state, and it cannot detect duplicate assignments. Same-document edits remain ordinary Git conflicts resolved by a human; the check must run again on the resolved candidate tree. Cross-clone live claims or assignment synchronization would require a separate networked coordination design and are not implied by this contract.
 
 ### Phase 2 index implementation
 
@@ -155,4 +173,4 @@ Classic claim/session fields are historical audit metadata only and never become
 
 ## 10. Phase boundary and review
 
-This is the accepted architecture for the new-Dyad rewrite, with consequential decisions recorded in DEC-104 through DEC-115. Phase 1 is authorized and Phase 2 implementation is complete in the current review checkout; later phases remain gated by their own acceptance criteria. Exact migration large-file limits and the `awaiting_review` transition gate remain explicit follow-up decisions before migration or guarded lifecycle implementation. The `classic` branch preserves the pre-rewrite code and history; Classic XDG databases and attachments remain outside Git and must be preserved independently.
+This is the accepted architecture for the new-Dyad rewrite, with consequential decisions recorded in DEC-104 through DEC-118. DEC-116 defines interactive bootstrap/recovery confirmation and its non-interactive flag; DEC-117 allows guarded direct completion from `in_progress`. Phases 1–3 are implemented in the current `experimental/dyad` checkout, with repository integration still pending. Migration large-file limits and any concrete platform-specific atomic-write limitations remain future review items. The `classic` branch preserves the pre-rewrite code and history; Classic XDG databases and attachments remain outside Git and must be preserved independently.

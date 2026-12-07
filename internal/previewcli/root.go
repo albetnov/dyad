@@ -49,7 +49,15 @@ func NewRootCommand(out, errOut io.Writer) *cobra.Command {
 	}
 	root.SetOut(out)
 	root.SetErr(errOut)
-	root.AddCommand(newInitCommand(service, out), newValidateCommand(service, out), newSearchCommand(git, out), newIndexCommand(git, out))
+	root.AddCommand(
+		newInitCommand(service, out),
+		newValidateCommand(service, out),
+		newSearchCommand(git, out),
+		newIndexCommand(git, out),
+		newReadyCommand(git, out),
+		newCoordinationCommand(git, out, errOut),
+		newTaskCoordinationCommand(git, out, errOut),
+	)
 	return root
 }
 
@@ -390,6 +398,9 @@ func Execute(ctx context.Context, args []string, out, errOut io.Writer) int {
 	command := NewRootCommand(out, errOut)
 	command.SetArgs(args)
 	if err := command.ExecuteContext(ctx); err != nil {
+		if errors.Is(err, errCoordinationReported) {
+			return 1
+		}
 		if errors.Is(err, errValidation) {
 			return 1
 		}
