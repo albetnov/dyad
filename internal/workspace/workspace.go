@@ -225,7 +225,7 @@ func (s *Service) read(ctx context.Context, start string, cache ParseCache) (Sna
 	dir := filepath.Join(root, ".dyad")
 	info, err := os.Lstat(dir)
 	if errors.Is(err, os.ErrNotExist) {
-		report.Diagnostics = append(report.Diagnostics, diag("workspace_missing", ".dyad/manifest.yaml", "error", "Dyad workspace is not initialized", "Run `dyad-preview init` at the repository root."))
+		report.Diagnostics = append(report.Diagnostics, diag("workspace_missing", ".dyad/manifest.yaml", "error", "Dyad workspace is not initialized", "Run `dyad init` at the repository root."))
 		return Snapshot{Report: finish(report)}, nil
 	}
 	if err != nil {

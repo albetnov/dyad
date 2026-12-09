@@ -12,6 +12,25 @@ func TestCurrentReportsABuildIdentity(t *testing.T) {
 	}
 }
 
+func TestNewDyadModuleVersionSkipsClassicLine(t *testing.T) {
+	tests := []struct {
+		moduleVersion string
+		want          string
+		wantOK        bool
+	}{
+		{moduleVersion: "v0.5.1-0.20261207115650-0140b9e9df8f"},
+		{moduleVersion: "(devel)"},
+		{moduleVersion: "v1.0.0-preview.1", want: "1.0.0-preview.1", wantOK: true},
+		{moduleVersion: "v2.0.0", want: "2.0.0", wantOK: true},
+	}
+	for _, test := range tests {
+		got, ok := newDyadModuleVersion(test.moduleVersion)
+		if got != test.want || ok != test.wantOK {
+			t.Errorf("newDyadModuleVersion(%q) = (%q, %t), want (%q, %t)", test.moduleVersion, got, ok, test.want, test.wantOK)
+		}
+	}
+}
+
 func TestStringRendersAvailableDetails(t *testing.T) {
 	tests := []struct {
 		name string

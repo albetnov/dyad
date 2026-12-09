@@ -14,7 +14,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// DefaultLeaseTTL is the renewal window used by preview CLI claim operations.
+// DefaultLeaseTTL is the renewal window used by CLI claim operations.
 const DefaultLeaseTTL = 5 * time.Minute
 
 // WorkspaceReader is the current-filesystem boundary used by coordination.

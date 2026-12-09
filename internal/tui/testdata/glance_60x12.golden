@@ -1,12 +1,12 @@
-[1;7m [m[1;7mDyad[m[1;7m  [m[7mmaneku[m[1;7m  [m[7;2mupdated 2m ago[m[1;7m  [m[1;7m 1 in flight [m[1;7m  [m[1;7m 2 held [m[1;7m  [m[7;2mmono[m
-╔═ [1mLEDGER[m ═══════════════════════════════════════ 14D +12 ═╗
-║ [1;4;4mt[m[1;4;4ma[m[1;4;4ms[m[1;4;4mk[m[1;4;4ms[m[4m [m[1;4;4m4[m  [2mquestions 2[m  [2mreleases 3[m  [2mfiles 2[m                ║
-║[1;7m▌[m[1;7;2mTSK-4[m[1;7m  FTS search[m[1;7m                            [m[1;7m  [m[1;7m BLOCKED [m ║
-║ [2mTSK-2[m  OAuth middleware                    [1;7m IN PROGRESS [m ║
-║ [2mTSK-3[m  Route wiring                             [1;7m REVIEW [m ║
-║ [2mTSK-5[m  TUI shell                                  [1;7m OPEN [m ║
-║                                                          ║
-║                                                          ║
-║                                                          ║
-╚══════════════════════════════════════════════════════════╝
- [1mspace[m [2mkeys[m  [1m?[m [2mall keys[m  [1menter[m [2mopen[m  [1mtab[m [2mqueue[m  [1mq[m [2mquit[m      
+[1;7m [m[1;7mDyad[m[1;7m / [m[1;7mdyad[m[1;7m             [m[7;2mSOURCE CURRENT · COORDINATION READY[m
+[1m╔═[m [1;4;4mG[m[1;4;4mL[m[1;4;4mA[m[1;4;4mN[m[1;4;4mC[m[1;4;4mE[m [1m══════════════════════════════════════════════════╗[m
+[1m║[m SOURCE  VALID · 3 documents · 0 diagnostics              [1m║[m
+[1m║[m OPEN 1  ACTIVE 0                                         [1m║[m
+[1m║[m HELD 0  DONE 0                                           [1m║[m
+[1m║[m COORDINATION  1 ready                                    [1m║[m
+[1m║[m INDEX  fresh                                             [1m║[m
+[1m║[m                                                          [1m║[m
+[1m║[m READY TASKS                                              [1m║[m
+[1m║[m [1;7m0190a219  Ship the preview                     [m[1;7m READY [m   [1m║[m
+[1m╚══════════════════════════════════════════════════════════╝[m
+[2m1 glance  2 docket  enter open  / search  d decisions  ! di…[m

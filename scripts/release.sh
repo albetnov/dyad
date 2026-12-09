@@ -51,8 +51,20 @@ commit="$(git rev-parse HEAD)"
 remote="$(git remote get-url origin)"
 name="${tag#v}"
 
+classic_dyad="${DYAD_CLASSIC_BIN:-}"
+if [[ -z "$classic_dyad" && -x "${HOME}/.local/bin/dyad.classic-backup" ]]; then
+	classic_dyad="${HOME}/.local/bin/dyad.classic-backup"
+fi
+if [[ -z "$classic_dyad" ]]; then
+	classic_dyad="$(command -v dyad || true)"
+fi
+if [[ -z "$classic_dyad" || ! -x "$classic_dyad" ]] || ! "$classic_dyad" release --help >/dev/null 2>&1; then
+	printf 'error: Classic Dyad is required to record the release; set DYAD_CLASSIC_BIN to its executable\n' >&2
+	exit 1
+fi
+
 release_id="$(
-	dyad release declare \
+	"$classic_dyad" release declare \
 		--name "dyad $name" \
 		--version "$tag" \
 		--git-commit "$commit" \

@@ -44,4 +44,4 @@ jobs:
           cache: ${{ github.event_name != 'pull_request' }}
 
       - name: Exercise independent and conflicting workspace merges
-        run: go test ./internal/previewcli -run '^TestPullRequestCandidateMergeValidatesCombinedWorkspace$' -count=1
+        run: go test ./internal/cli -run '^TestPullRequestCandidateMergeValidatesCombinedWorkspace$' -count=1

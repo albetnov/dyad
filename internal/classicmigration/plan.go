@@ -862,8 +862,8 @@ func renderProject(id, legacyID string, p Project) string {
 
 func renderRootContext(id, projectName string) string {
 	return "---\nschema: dyad/context@1\nid: " + yamlString(id) + "\nscope: workspace\nparent_id: null\n---\n\n# " + markdownHeading(projectName) + " workspace\n\n" +
-		"For a fresh assignment, read the repository's agent instructions and this context first. Then run `dyad-preview context resolve <TASK_UUID>` and read the listed task, applicable directory context, and directly linked decisions progressively. The resolver returns paths; it does not combine document bodies or expand every transitive link.\n\n" +
-		"Edit shared knowledge as ordinary files. Run `dyad-preview validate` before handoff. Task ownership and lifecycle operations use the guarded `dyad-preview task` commands; Classic claims are historical audit data only.\n"
+		"For a fresh assignment, read the repository's agent instructions and this context first. Then run `dyad context resolve <TASK_UUID>` and read the listed task, applicable directory context, and directly linked decisions progressively. The resolver returns paths; it does not combine document bodies or expand every transitive link.\n\n" +
+		"Edit shared knowledge as ordinary files. Run `dyad validate` before handoff. Task ownership and lifecycle operations use the guarded `dyad task` commands; Classic claims are historical audit data only.\n"
 }
 
 func renderIgnore() string {

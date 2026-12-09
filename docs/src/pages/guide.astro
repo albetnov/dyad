@@ -1,12 +1,12 @@
 ---
 const repo = "https://github.com/albetnov/dyad";
 const sections = [
-  ["first-setup", "First setup"],
-  ["skills", "Skills"],
-  ["concepts", "Concepts"],
-  ["cli", "CLI reference"],
-  ["web", "Web interface"],
-  ["tui", "Terminal dashboard"],
+  ["install", "Install"],
+  ["workspace", "First workspace"],
+  ["commands", "Commands"],
+  ["collaboration", "Collaboration"],
+  ["classic", "Classic migration"],
+  ["releases", "Release channels"],
 ];
 ---
 
@@ -17,7 +17,7 @@ const sections = [
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       name="description"
-      content="Learn to set up Dyad’s local-first coordination ledger and use its CLI, terminal dashboard, and MCP tools."
+      content="Install Dyad and use its Git-backed workspace, CLI, and terminal interface."
     />
     <link rel="icon" href="/favicon.svg" />
     <title>Dyad documentation</title>
@@ -281,266 +281,152 @@ const sections = [
       <div class="intro">
         <h1>Dyad documentation</h1>
         <p>
-          Set up Dyad’s shared coordination ledger, then find the commands and keys for working with
-          it through the CLI, terminal dashboard, and agent tools.
+          Dyad keeps project work in version-controlled Markdown, with a local search index and
+          same-machine coordination state. Use the CLI, terminal interface, and your usual Git
+          workflow to carry context across sessions.
         </p>
       </div>
       <div class="layout">
         <aside aria-label="On this page">
           {sections.map(([id, label]) => (
-            <a href={`#${id}`}>{label}</a>
+            <a href={"#" + id}>{label}</a>
           ))}
         </aside>
         <article>
-          <section id="first-setup">
-            <h2>First setup</h2>
+          <section id="install">
+            <h2>Install</h2>
             <p>
-              Dyad keeps its database and attachments in your XDG configuration directory. Starting
-              it in an unregistered repository opens the setup wizard; you can also start setup
-              directly.
-            </p>
-            <pre><code># From the repository you want to track
-dyad
-
-# Or run setup explicitly
-dyad setup</code></pre>
-            <p>
-              The wizard registers the repository, configures detected agent CLIs to use Dyad’s MCP
-              server, installs the planning and migration skills, and adds the Dyad instructions to{" "}
-              <code>AGENTS.md</code>. Existing configuration is merged. You can rerun setup safely.
+              The first new-Dyad release is planned as the experimental prerelease
+              <code>v1.0.0-preview.1</code>. When it is published, download the archive for your
+              operating system and processor from GitHub Releases and verify it with
+              <code>checksums.txt</code>.
             </p>
             <p>
-              For a non-interactive setup, accept defaults with <code>dyad setup --yes</code>. Use{" "}
-              <code>--no-mcp</code>, <code>--no-skills</code>, or <code>--no-agents-md</code> to
-              skip an integration. <code>--scope user</code> and <code>--scope project</code> choose
-              where agent MCP configuration is written.
+              If you have a Classic executable named <code>dyad</code>, save a copy before
+              installing the new command. A source checkout can build and install it with:
             </p>
-            <h3>Configure another MCP client manually</h3>
+            <pre><code>scripts/install_local.sh --replace-existing</code></pre>
             <p>
-              First install Dyad and register the repository with <code>dyad setup</code> or{" "}
-              <code>dyad register</code>. In the agent’s MCP configuration, add a local stdio server
-              named <code>dyad</code>. Use the absolute path to the Dyad executable if the agent
-              does not inherit your shell’s <code>PATH</code>:
+              The script saves an existing <code>~/.local/bin/dyad</code> as
+              <code>~/.local/bin/dyad.classic-backup</code> and refuses to overwrite an existing
+              backup. To install a published build with Go, use its exact prerelease tag:
             </p>
-            <pre><code>{
-              JSON.stringify(
-                {
-                  mcpServers: {
-                    dyad: {
-                      type: "stdio",
-                      command: "/absolute/path/to/dyad",
-                      args: ["mcp"],
-                    },
-                  },
-                },
-                null,
-                2,
-              )
-            }</code></pre>
+            <pre><code>go install github.com/albetnov/dyad/cmd/dyad@v1.0.0-preview.1
+dyad version</code></pre>
             <p>
-              Keep the <code>mcpServers</code> wrapper only when the client’s format uses it; some
-              clients use TOML or a different server-list key. The server must use stdio, and the
-              arguments must include <code>mcp</code>. Configure the client to launch it with the
-              tracked repository as its working directory so Dyad resolves the right project.
-              Restart or reload the agent after saving its configuration.
-            </p>
-            <div class="note">
-              <strong>Already registered?</strong> Run <code>dyad</code> to open the current project
-              dashboard. Run <code>dyad global</code> from any directory for the cross-project view.
-            </div>
-          </section>
-          <section id="skills">
-            <h2>Using Dyad skills</h2>
-            <p>
-              <code>dyad setup</code> installs two reusable Agent Skills for supported coding
-              agents. Skills give an agent a focused playbook for a type of work; they do not
-              replace Dyad’s MCP connection, which provides access to the project ledger.
-            </p>
-            <h3>Planning work</h3>
-            <p>
-              Use <code>dyad-planning</code> when creating or reorganizing a project plan, breaking
-              work into phases, subtasks, and steps, or deciding how much detail to plan now. Ask
-              your agent to “use the dyad-planning skill” or invoke it by name if the agent supports
-              direct skill selection. The skill guides the agent to search existing ledger context,
-              keep only the active phase decomposed, and record decisions and questions in Dyad.
-            </p>
-            <h3>Migrating existing plans</h3>
-            <p>
-              Use <code>dyad-migration</code> when moving an existing task list, roadmap, decision
-              log, product specification, or project documentation into Dyad. Ask the agent to “use
-              the dyad-migration skill to migrate these files.” It inventories the sources, proposes
-              how each maps to tasks, decisions, questions, releases, or attachments, then guides
-              the migration while preserving source references.
-            </p>
-            <p>
-              To install only one skill, run <code>dyad setup --skills dyad-planning</code> or{" "}
-              <code>dyad setup --skills dyad-migration</code>. To skip skill installation, use{" "}
-              <code>dyad setup --no-skills</code>. If a skill is not available in an agent’s skill
-              menu, confirm setup installed it in that agent’s skill location and restart or reload
-              the agent.
+              Go installation replaces the executable at the selected Go bin path. Preserve Classic
+              separately before using it.
             </p>
           </section>
-          <section id="concepts">
-            <h2>Concepts</h2>
-            <h3>Decision log</h3>
+          <section id="workspace">
+            <h2>First workspace</h2>
             <p>
-              Decisions are architectural records with context, considered options, a chosen option,
-              and consequences. New decisions can be proposed or accepted. Accepted decisions are
-              stable; record a new decision and supersede the old one when the choice changes.
+              From a Git repository, initialize and validate the workspace, then explicitly
+              initialize local coordination:
             </p>
-            <h3>Open questions</h3>
+            <pre><code>dyad init
+dyad validate
+dyad coord init
+dyad ready
+dyad tui</code></pre>
             <p>
-              Questions capture an unknown that needs an answer. Give them a priority and path
-              scopes so the relevant work receives them. Resolve a question into a decision to
-              preserve the answer and its reasoning.
+              <code>init</code> creates <code>.dyad/</code> without replacing existing files. Review
+              and commit the documents you want to share with the repository. Search indexes stay in
+              the user cache; leases and operation journals stay in user state.
             </p>
-            <h3>Releases</h3>
             <p>
-              A release is a project milestone that groups work. Declare planned releases, attach
-              tasks to them, and cut a release when it is ready. Critical open questions can block a
-              cut; the CLI and Releases page show those blockers before the guarded cut.
+              For a fresh-agent handoff, read <code>AGENTS.md</code> and
+              <code>.dyad/CONTEXT.md</code>, then resolve the assigned task:
             </p>
-            <h3>Attachments</h3>
+            <pre><code>dyad context resolve TASK_UUID</code></pre>
             <p>
-              Attachments keep source files in Dyad’s central store and link them to a task or to
-              the project itself. Text files are indexed for search; visual attachments should
-              include a caption that describes what they show. Add a new revision when a text
-              attachment changes, preserving its revision history. The TUI can preview supported
-              text and images, while the CLI can inspect or check out stored content.
-            </p>
-            <h3>Workflow and execution context</h3>
-            <p>
-              Use <code>dyad task start TSK-n</code> to claim a task and receive its execution
-              context. The bundle includes the task, its acceptance criteria and scopes, relevant
-              decisions and questions, and attachments. Claims are self-reported coordination hints,
-              not locks. Record progress with task status and completion commands.
+              The result provides file references with provenance so an agent can read relevant
+              context progressively.
             </p>
           </section>
-          <section id="cli">
-            <h2>CLI reference</h2>
+          <section id="commands">
+            <h2>Commands</h2>
             <p>
-              Run <code>dyad --help</code> for the complete command tree and{" "}
-              <code>dyad &lt;command&gt; --help</code> for flags and arguments. Project commands
-              resolve the project from the current directory.
+              Run <code>dyad --help</code> for the current command tree and
+              <code>dyad &lt;command&gt; --help</code> for flags.
             </p>
-            <h3>Start and configure</h3>
-            <pre><code>dyad                         # Open project dashboard
-dyad setup [--yes]           # Register and configure integrations
-dyad register                # Register this repository
-dyad global                  # Open Global Glance
-dyad mcp     # Run MCP server (stdio)</code></pre>
-            <h3>Work with records</h3>
-            <pre><code>dyad task list
-dyad task add "Title"
-dyad task start TSK-1
-dyad task update TSK-1 --status in_progress
-dyad task complete TSK-1
-dyad decision list
-dyad question list
-dyad release list
-dyad attachment list
-dyad search "query"</code></pre>
+            <pre><code>dyad init
+dyad validate
+dyad ready
+dyad search "query"
+dyad index status
+dyad context resolve TASK_UUID
+dyad coord init
+dyad coord status
+dyad task claim TASK_UUID
+dyad task heartbeat TASK_UUID
+dyad task complete TASK_UUID
+dyad tui
+dyad migrate classic --destination PATH</code></pre>
             <p>
-              Add a file to a task with <code>dyad attachment add TSK-1 ./notes.md</code>, or add a
-              project-level file with <code>dyad project attach ./overview.md</code>. Use{" "}
-              <code>dyad attachment --help</code> for show, checkout, update, supersede, and delete
-              operations.
-            </p>
-            <p>
-              Use <code>dyad decision</code>, <code>dyad question</code>, <code>dyad release</code>,
-              and <code>dyad attachment</code> with <code>--help</code> to see each record’s create,
-              inspect, and lifecycle commands. Most list and show commands support{" "}
-              <code>--json</code> for scripts.
+              The terminal interface shows workspace tasks, their context, search results, and
+              coordination diagnostics. It uses the same workspace and coordination services as the
+              CLI.
             </p>
           </section>
-          <section id="web">
-            <h2>Web interface</h2>
+          <section id="collaboration">
+            <h2>Collaboration</h2>
             <p>
-              The browser interface is an optional build of Dyad for viewing and editing the same
-              central ledger from a desktop or phone. It can show every project registered on this
-              machine. Build it from a Dyad source checkout; the standard <code>dyad</code> build
-              does not include the web command or client assets.
+              Git carries durable workspace documents between clones. Dyad's local coordinator
+              shares leases among linked worktrees in one clone. Independent clones have separate
+              local coordination state; use your issue or pull request tracker to assign work across
+              clones.
             </p>
-            <h3>Build the optional server</h3>
             <p>
-              Build the Solid client first, then compile Dyad with the <code>dyad_web</code> build
-              tag. Replace <code>/path/to/dyad</code> with your source checkout:
+              Claims are local ownership evidence, not authentication. Expired leases remain
+              unverified until an operator reviews and recovers them. Guarded task changes reread
+              current files and require a matching task digest.
             </p>
-            <pre><code># From the Dyad source checkout
-cd /path/to/dyad
-(cd internal/web/ui && bun install --frozen-lockfile && bun run build)
-go build -tags dyad_web -o /tmp/dyad-web ./cmd/dyad</code></pre>
-            <h3>Start it for a registered project</h3>
             <p>
-              Run the built executable from a registered application repository. The server uses
-              that working directory to resolve the project, then makes all registered projects
-              available in the web interface:
-            </p>
-            <pre><code>cd /path/to/my-app
-/tmp/dyad-web serve</code></pre>
-            <p>
-              By default, the server listens on port <code>3923</code>: <code>DYAD</code> maps to 3-9-2-3 on a phone keypad. It
-              prints browser URLs and a random access code for this run. Open a printed URL on your
-              computer or phone and enter the code. The code expires when the server exits; start a
-              new server to get a new one.
-            </p>
-            <div class="note">
-              <strong>Local computer only?</strong> Bind to loopback with{" "}
-              <code>/tmp/dyad-web serve --listen 127.0.0.1:3923</code>. The default listener is
-              reachable by other devices on your local network, so keep the access code private.
-            </div>
-            <h3>What you can do</h3>
-            <p>
-              The web interface supports task triage and editing, decisions and questions, releases,
-              attachments, and search across registered projects. Changes go through Dyad’s feature
-              services and appear in the same ledger used by the CLI, terminal dashboard, and MCP.
-              Browser writes require the session created with the access code.
+              Repository checks can run <code>dyad validate</code> on a pull request merge
+              candidate. The reusable
+              <a href="https://github.com/albetnov/dyad/blob/main/.github/workflows/validate-workspace.yml">
+                validation workflow
+              </a>
+              uses read-only permissions.
             </p>
           </section>
-          <section id="tui">
-            <h2>Terminal dashboard</h2>
+          <section id="classic">
+            <h2>Dyad Classic migration</h2>
             <p>
-              The project dashboard opens on Glance. The Docket is the task tree and case file;
-              Releases is the milestone register. Press <code>?</code> in the dashboard for the full
-              contextual key reference.
+              The explicit <code>dyad migrate classic</code> importer reads the Classic XDG database
+              and attachment store in read-only mode. A normal run is a dry-run report; it writes no
+              destination files.
             </p>
-            <h3>Project dashboard</h3>
-            <dl class="keys">
-              <dt>1</dt>
-              <dd>Open Glance</dd>
-              <dt>2</dt>
-              <dd>Open the Docket</dd>
-              <dt>R</dt>
-              <dd>Open Releases</dd>
-              <dt>Esc</dt>
-              <dd>Return to the originating page or close the current overlay</dd>
-              <dt>Tab</dt>
-              <dd>Move focus between cards or queues</dd>
-              <dt>/</dt>
-              <dd>Filter the current task tree</dd>
-              <dt>Ctrl+F</dt>
-              <dd>Search across projects</dd>
-              <dt>?</dt>
-              <dd>Show all keys</dd>
-            </dl>
+            <pre><code>dyad migrate classic --destination PATH</code></pre>
             <p>
-              On Glance, select a queue and press <code>Enter</code> to open its record. In the
-              Docket, use <code>j</code>/<code>k</code> to move and <code>Enter</code> to inspect.
-              Use the contextual key index for create, edit, and drawer actions.
+              Review the complete report before deciding whether to apply. Apply writes new
+              <code>.dyad/</code> files into the selected destination and leaves the Classic
+              database, attachments, and source projects intact. See the
+              <a href="https://github.com/albetnov/dyad/blob/main/docs/migration-guide.md">
+                migration guide
+              </a>
+              for selection, review, and retry details.
             </p>
-            <h3>Global dashboard</h3>
             <p>
-              Run <code>dyad global</code> to see a cross-project Glance. It summarizes registered
-              projects and their work so you can choose where to focus. Use <code>j</code>/
-              <code>k</code> or the arrow keys to select a project and <code>Enter</code> to open
-              its project dashboard. Press <code>c</code> to register the current directory,{" "}
-              <code>p</code> to register another path, <code>r</code> to refresh, or <code>q</code>{" "}
-              to quit.
+              The <code>classic</code> branch and historical <code>v0.x</code> tags preserve Classic
+              source and release history. Migration does not remove or convert a Classic project in
+              place.
             </p>
-            <div class="note">
-              <strong>Need the exact current bindings?</strong> Press <code>?</code>; the dashboard
-              key reference follows the active page and focus.
-            </div>
+          </section>
+          <section id="releases">
+            <h2>Release channels</h2>
+            <p>
+              New Dyad is prepared for experimental GitHub prereleases and exact-version
+              <code>go install</code>. Homebrew is deferred. The first planned tag is
+              <code>v1.0.0-preview.1</code>; breaking changes may occur before stable
+              <code>v1.0.0</code>.
+            </p>
+            <p>
+              Release archives include six platform and processor builds, SHA-256 checksums, and
+              GitHub build provenance for public repositories. Verify the archive before
+              installation and keep a copy of any existing executable you may need to restore.
+            </p>
           </section>
         </article>
       </div>

@@ -1,4 +1,4 @@
-# GoReleaser configuration for tag-driven releases.
+# GoReleaser configuration for the new Dyad command.
 # Validate with `goreleaser check`; build every artifact locally with
 # `goreleaser release --snapshot --clean`.
 version: 2
@@ -36,29 +36,8 @@ builds:
       - arm64
     mod_timestamp: "{{ .CommitTimestamp }}"
 
-  - id: dyad-preview
-    main: ./cmd/dyad-preview
-    binary: dyad-preview
-    env:
-      - CGO_ENABLED=0
-    flags:
-      - -trimpath
-    ldflags:
-      - -s -w
-      - -X github.com/albetnov/dyad/internal/version.Version={{ .Version }}
-      - -X github.com/albetnov/dyad/internal/version.Commit={{ .ShortCommit }}
-      - -X github.com/albetnov/dyad/internal/version.Date={{ .CommitDate }}
-    goos:
-      - linux
-      - darwin
-      - windows
-    goarch:
-      - amd64
-      - arm64
-    mod_timestamp: "{{ .CommitTimestamp }}"
-
 archives:
-  - id: classic
+  - id: dyad
     ids:
       - dyad
     formats:
@@ -72,21 +51,6 @@ archives:
     files:
       - LICENSE
       - README.md
-
-  - id: preview
-    ids:
-      - dyad-preview
-    formats:
-      - tar.gz
-    format_overrides:
-      - goos: windows
-        formats:
-          - zip
-    name_template: >-
-      dyad-preview_{{ .Version }}_{{ .Os }}_{{ .Arch }}
-    files:
-      - LICENSE
-      - README.md
       - docs/preview-guide.md
       - docs/protocol/v1.md
       - docs/migration-guide.md
@@ -97,12 +61,7 @@ checksum:
 
 changelog:
   sort: asc
-  # The GitHub compare API resolves author handles. It needs both the previous
-  # and current tags on GitHub; without a previous tag GoReleaser falls back to
-  # `git log`, and handles are unavailable.
   use: github
-  # Prefer the GitHub handle over the author name and email. Authors without a
-  # linked GitHub account fall back to their name, never their email address.
   format: >-
     {{ .SHA }}: {{ .Message }}{{ if .Logins }} ({{ .Logins | englishJoin }}){{ else if .Authors }} ({{ range $i, $a := .Authors }}{{ if $i }}, {{ end }}{{ $a.Name }}{{ end }}){{ end }}
   filters:

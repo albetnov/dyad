@@ -2,21 +2,15 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"os"
 
-	"github.com/albetnov/dyad/internal/app"
+	classicmigrationcli "github.com/albetnov/dyad/internal/classicmigration/cli"
+	"github.com/albetnov/dyad/internal/cli"
 )
 
 func main() {
-	application, err := app.New(os.Stdout, os.Stderr)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "dyad: %v\n", err)
-		os.Exit(1)
-	}
-
-	if err := application.Run(context.Background(), os.Args[1:]); err != nil {
-		fmt.Fprintf(os.Stderr, "dyad: %v\n", err)
-		os.Exit(1)
-	}
+	os.Exit(cli.ExecuteWithCommands(
+		context.Background(), os.Args[1:], os.Stdout, os.Stderr,
+		classicmigrationcli.NewCommand(os.Stdout),
+	))
 }

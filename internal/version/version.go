@@ -12,8 +12,9 @@ import (
 //
 //	-ldflags "-X github.com/albetnov/dyad/internal/version.Version=0.2.0 ..."
 //
-// When a value is left at its default the package falls back to the module
-// build info embedded by the Go toolchain.
+// When a value is left at its default the package may use the module build
+// version embedded by the Go toolchain. It skips v0 module versions because
+// those tags belong to Dyad Classic.
 var (
 	// Version is the release version, such as 0.2.0.
 	Version = "dev"
@@ -42,8 +43,8 @@ func Current() Info {
 	}
 
 	if build, ok := debug.ReadBuildInfo(); ok {
-		if moduleVersion := strings.TrimSpace(build.Main.Version); moduleVersion != "" &&
-			moduleVersion != "(devel)" && (info.Version == "" || info.Version == "dev") {
+		if moduleVersion, ok := newDyadModuleVersion(build.Main.Version); ok &&
+			(info.Version == "" || info.Version == "dev") {
 			info.Version = strings.TrimPrefix(moduleVersion, "v")
 		}
 		for _, setting := range build.Settings {
@@ -64,6 +65,19 @@ func Current() Info {
 		info.Version = "dev"
 	}
 	return info
+}
+
+func newDyadModuleVersion(moduleVersion string) (string, bool) {
+	moduleVersion = strings.TrimSpace(moduleVersion)
+	if moduleVersion == "" || moduleVersion == "(devel)" {
+		return "", false
+	}
+	moduleVersion = strings.TrimPrefix(moduleVersion, "v")
+	major, _, ok := strings.Cut(moduleVersion, ".")
+	if !ok || major == "0" {
+		return "", false
+	}
+	return moduleVersion, true
 }
 
 // String renders the identity as "0.2.0 (commit abc1234, 2026-11-02)".

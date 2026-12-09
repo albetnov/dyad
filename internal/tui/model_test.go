@@ -2,618 +2,547 @@ package tui
 
 import (
 	"context"
-	"errors"
-	"image/color"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
-
-	"github.com/albetnov/dyad/internal/bundle"
-	"github.com/albetnov/dyad/internal/core"
-	"github.com/albetnov/dyad/internal/task"
+	"github.com/albetnov/dyad/internal/coordination"
+	"github.com/albetnov/dyad/internal/document"
+	"github.com/albetnov/dyad/internal/index"
+	"github.com/albetnov/dyad/internal/workspace"
+	xansi "github.com/charmbracelet/x/ansi"
 )
 
-func baseOptions() Options {
-	return Options{Color: false, Mouse: false, Motion: false, Now: fixedNow}
+type fakeBackend struct {
+	data    Data
+	query   string
+	results []index.Hit
+	actions []Action
 }
 
-func keyPress(r rune) tea.KeyPressMsg {
-	return tea.KeyPressMsg{Code: r, Text: string(r)}
+func (b *fakeBackend) Load(context.Context) (Data, error)  { return b.data, nil }
+func (b *fakeBackend) InitWorkspace(context.Context) error { return nil }
+func (b *fakeBackend) Search(_ context.Context, query string) (index.SearchResult, error) {
+	b.query = query
+	return index.SearchResult{Query: query, State: index.State{Fresh: true, Valid: true}, Results: b.results}, nil
 }
-
-func specialKey(code rune) tea.KeyPressMsg {
-	return tea.KeyPressMsg{Code: code}
+func (b *fakeBackend) Act(_ context.Context, action Action, _ string) error {
+	b.actions = append(b.actions, action)
+	return nil
 }
+func (b *fakeBackend) BootstrapCoordinator(context.Context) error { return nil }
+func (b *fakeBackend) RecoverCoordinator(context.Context) error   { return nil }
 
-func ctrlKey(r rune) tea.KeyPressMsg {
-	return tea.KeyPressMsg{Code: r, Mod: tea.ModCtrl}
-}
-
-func TestLoadBuildsTree(t *testing.T) {
-	m, loader := newTestModel(t, baseOptions())
-	m, _ = send(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
-	m, cmd := send(t, m, loadedMsgFor(t, loader))
-
-	wantDepths := []int{0, 0, 1, 1, 0}
-	wantChildren := []bool{false, true, false, false, false}
-	if len(m.tree.Rows()) != len(wantDepths) {
-		t.Fatalf("rows = %d, want %d", len(m.tree.Rows()), len(wantDepths))
+func TestWorkspaceGlanceOpensTaskAndSearchResult(t *testing.T) {
+	backend := fixtureBackend()
+	model := New(t.Context(), backend, Options{})
+	model.width, model.height = 80, 24
+	model, _ = update(t, model, loadedMsg{data: backend.data})
+	if model.page != pageGlance {
+		t.Fatalf("initial page = %v, want Glance", model.page)
 	}
-	for i := range wantDepths {
-		if m.tree.Rows()[i].Depth != wantDepths[i] {
-			t.Fatalf("row %d depth = %d, want %d", i, m.tree.Rows()[i].Depth, wantDepths[i])
-		}
-		if m.tree.Rows()[i].HasChildren != wantChildren[i] {
-			t.Fatalf("row %d hasChildren = %v, want %v", i, m.tree.Rows()[i].HasChildren, wantChildren[i])
-		}
-		if want := core.TaskID(i + 1); m.tree.Rows()[i].Task.ID != want {
-			t.Fatalf("row %d ID = %s, want %s", i, m.tree.Rows()[i].Task.ID, want)
-		}
+	if header := xansi.Strip(model.header()); !strings.Contains(header, "Dyad / dyad") {
+		t.Fatalf("workspace header omits repository identity: %q", header)
 	}
-	if m.tree.SelectedIndex() != 0 || m.tree.SelectedID() != 1 {
-		t.Fatalf("selection = (%d, %s), want (0, TSK-1)", m.tree.SelectedIndex(), m.tree.SelectedID())
+	if view := xansi.Strip(model.render()); !strings.Contains(view, "GLANCE") || !strings.Contains(view, "READY TASKS") {
+		t.Fatalf("initial view is missing the workspace cover or ready queue:\n%s", view)
+	}
+	model, _ = update(t, model, key('2'))
+	model, _ = update(t, model, key(tea.KeyEnter))
+	if model.page != pageTask {
+		t.Fatalf("enter on docket opened page %v, want task detail", model.page)
+	}
+	if view := xansi.Strip(model.render()); !strings.Contains(view, "Ship the preview") || !strings.Contains(view, "Single-agent workflow") {
+		t.Fatalf("task detail did not render document content:\n%s", model.render())
 	}
 
-	msg, ok := runCmd(t, cmd).(detailMsg)
-	if !ok {
-		t.Fatalf("load command returned %T, want detailMsg", msg)
+	model, _ = update(t, model, key('/'))
+	for _, r := range "ownership" {
+		model, _ = update(t, model, key(r))
 	}
-	if msg.taskID != 1 {
-		t.Fatalf("detail taskID = %s, want TSK-1", msg.taskID)
-	}
-	if msg.err != nil {
-		t.Fatalf("detail error = %v", msg.err)
-	}
-}
-
-func TestMoveSelectionLoadsDetail(t *testing.T) {
-	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
-
-	m, cmd := send(t, m, keyPress('j'))
-	if m.tree.SelectedID() != 2 {
-		t.Fatalf("selectedID = %s, want TSK-2", m.tree.SelectedID())
-	}
-	if msg := runCmd(t, cmd).(detailMsg); msg.taskID != 2 {
-		t.Fatalf("detail taskID = %s, want TSK-2", msg.taskID)
-	}
-
-	m, cmd = send(t, m, keyPress('k'))
-	if m.tree.SelectedID() != 1 {
-		t.Fatalf("selectedID = %s, want TSK-1", m.tree.SelectedID())
-	}
-	if msg := runCmd(t, cmd).(detailMsg); msg.taskID != 1 {
-		t.Fatalf("detail taskID = %s, want TSK-1", msg.taskID)
-	}
-}
-
-func TestCollapseAndExpand(t *testing.T) {
-	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
-	m, _ = send(t, m, keyPress('j'))
-
-	m, _ = send(t, m, keyPress('h'))
-	if len(m.tree.Rows()) != 3 {
-		t.Fatalf("rows after collapse = %d, want 3", len(m.tree.Rows()))
-	}
-	if m.tree.SelectedID() != 2 {
-		t.Fatalf("selectedID after collapse = %s, want TSK-2", m.tree.SelectedID())
-	}
-	for _, r := range m.tree.Rows() {
-		if r.Task.ID == 3 || r.Task.ID == 4 {
-			t.Fatalf("collapsed tree still shows %s", r.Task.ID)
-		}
-	}
-
-	m, _ = send(t, m, keyPress('l'))
-	if len(m.tree.Rows()) != 5 {
-		t.Fatalf("rows after expand = %d, want 5", len(m.tree.Rows()))
-	}
-
-	m, _ = send(t, m, specialKey(tea.KeyEnter))
-	if len(m.tree.Rows()) != 3 {
-		t.Fatalf("rows after enter collapse = %d, want 3", len(m.tree.Rows()))
-	}
-	m, _ = send(t, m, specialKey(tea.KeyEnter))
-	if len(m.tree.Rows()) != 5 {
-		t.Fatalf("rows after enter expand = %d, want 5", len(m.tree.Rows()))
-	}
-}
-
-func TestFoldMovesToParentAndUnfoldToChild(t *testing.T) {
-	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
-	m, _ = send(t, m, keyPress('j'))
-	m, _ = send(t, m, keyPress('j'))
-	if m.tree.SelectedID() != 3 {
-		t.Fatalf("selectedID = %s, want TSK-3", m.tree.SelectedID())
-	}
-
-	m, _ = send(t, m, keyPress('h'))
-	if m.tree.SelectedID() != 2 {
-		t.Fatalf("selectedID after fold = %s, want TSK-2", m.tree.SelectedID())
-	}
-	if len(m.tree.Rows()) != 5 {
-		t.Fatalf("folding a leaf changed the rows to %d, want 5", len(m.tree.Rows()))
-	}
-
-	m, _ = send(t, m, keyPress('l'))
-	if m.tree.SelectedID() != 3 {
-		t.Fatalf("selectedID after unfold = %s, want TSK-3", m.tree.SelectedID())
-	}
-}
-
-func TestSelectionSurvivesRefresh(t *testing.T) {
-	m, loader := sizedLoaded(t, baseOptions(), 80, 24)
-	m, _ = send(t, m, keyPress('j'))
-	m, _ = send(t, m, keyPress('j'))
-	if m.tree.SelectedID() != 3 {
-		t.Fatalf("selectedID = %s, want TSK-3", m.tree.SelectedID())
-	}
-
-	kept := make([]task.Task, 0, len(loader.tasks))
-	for _, task := range loader.tasks {
-		if task.ID != 3 {
-			kept = append(kept, task)
-		}
-	}
-	m, _ = send(t, m, loadedMsg{project: loader.project, tasks: kept})
-	if m.tree.SelectedID() != 4 {
-		t.Fatalf("selectedID after refresh = %s, want TSK-4", m.tree.SelectedID())
-	}
-}
-
-func TestTabTogglesFocus(t *testing.T) {
-	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
-
-	m, _ = send(t, m, specialKey(tea.KeyTab))
-	if m.focus != FocusInspector {
-		t.Fatalf("focus = %v, want FocusInspector", m.focus)
-	}
-	m, _ = send(t, m, specialKey(tea.KeyTab))
-	if m.focus != FocusTree {
-		t.Fatalf("focus = %v, want FocusTree", m.focus)
-	}
-}
-
-func TestEscReturnsToTreeOnlyWhenNarrow(t *testing.T) {
-	narrow, _ := sizedLoaded(t, baseOptions(), 60, 24)
-	narrow, _ = send(t, narrow, specialKey(tea.KeyTab))
-	narrow, _ = send(t, narrow, specialKey(tea.KeyEscape))
-	if narrow.focus != FocusTree {
-		t.Fatalf("narrow focus after esc = %v, want FocusTree", narrow.focus)
-	}
-
-	wide, _ := sizedLoaded(t, baseOptions(), 80, 24)
-	wide, _ = send(t, wide, specialKey(tea.KeyTab))
-	wide, _ = send(t, wide, specialKey(tea.KeyEscape))
-	if wide.focus != FocusInspector {
-		t.Fatalf("wide focus after esc = %v, want FocusInspector", wide.focus)
-	}
-}
-
-func TestQuitKeys(t *testing.T) {
-	for _, key := range []tea.KeyPressMsg{keyPress('q'), ctrlKey('c')} {
-		m, _ := sizedLoaded(t, baseOptions(), 80, 24)
-		_, cmd := send(t, m, key)
-		if _, ok := runCmd(t, cmd).(tea.QuitMsg); !ok {
-			t.Fatalf("key %q did not quit", key.String())
-		}
-	}
-}
-
-func TestTooSmallState(t *testing.T) {
-	m, _ := sizedLoaded(t, baseOptions(), 59, 10)
-	frame := m.View().Content
-	if !strings.Contains(frame, "terminal too small: need 60x12") {
-		t.Fatalf("frame missing size message:\n%s", frame)
-	}
-	if !strings.Contains(frame, "current: 59x10") {
-		t.Fatalf("frame missing current size:\n%s", frame)
-	}
-
-	_, cmd := send(t, m, keyPress('q'))
-	if _, ok := runCmd(t, cmd).(tea.QuitMsg); !ok {
-		t.Fatal("q did not quit while the terminal is too small")
-	}
-}
-
-func TestNoColorHasNoColorSequences(t *testing.T) {
-	m, _ := sizedLoaded(t, Options{Color: false, Now: fixedNow}, 80, 24)
-	frame := m.View().Content
-	if strings.Contains(frame, "\x1b[38") || strings.Contains(frame, "\x1b[48") {
-		t.Fatalf("frame contains color sequences with color disabled:\n%q", frame)
-	}
-	if !strings.Contains(frame, "\x1b[7m") {
-		t.Fatalf("frame is missing reverse video for the header and the selection:\n%q", frame)
-	}
-}
-
-func TestInspectorContent(t *testing.T) {
-	m, _ := sizedLoaded(t, baseOptions(), 120, 40)
-	m, _ = send(t, m, keyPress('j'))
-	m, _ = send(t, m, detailMsg{taskID: 2, detail: fixtureDetail()[2]})
-
-	frame := ansi.Strip(m.View().Content)
-	for _, want := range []string{
-		"IN PROGRESS",
-		"PARTIAL 60%",
-		"reason DEC-3",
-		"agent-a · omp · deepseek-v4.1-flash",
-		"[SELF-REPORTED]",
-		"claimed 42m ago · moved 6m ago",
-		"src/auth/**",
-		"[x] Unit tests pass",
-		"[ ] Integration test passes",
-		"DEC-1  Use WAL mode",
-		"DEC-3  Defer refresh token rotation",
-		"Q-1  Should claims expire?  high",
-		"Q-2  Which cookie flags?  medium",
-	} {
-		if !strings.Contains(frame, want) {
-			t.Fatalf("frame missing %q:\n%s", want, frame)
-		}
-	}
-	if strings.Contains(frame, "sess-") {
-		t.Fatalf("frame leaks the claim session ID:\n%s", frame)
-	}
-}
-
-func TestInspectorScroll(t *testing.T) {
-	m, _ := sizedLoaded(t, baseOptions(), 80, 14)
-	m, _ = send(t, m, keyPress('j'))
-	m, _ = send(t, m, detailMsg{taskID: 2, detail: fixtureDetail()[2]})
-	wantMax := m.inspect.MaxOffset()
-	if wantMax <= 0 {
-		t.Fatalf("maxInspectorOffset() = %d, want the card to overflow", wantMax)
-	}
-
-	m, _ = send(t, m, specialKey(tea.KeyTab))
-	m, _ = send(t, m, keyPress('j'))
-	if m.inspect.Offset() != 1 {
-		t.Fatalf("inspectorOffset after j = %d, want 1", m.inspect.Offset())
-	}
-
-	m, _ = send(t, m, keyPress('G'))
-	if m.inspect.Offset() != wantMax {
-		t.Fatalf("inspectorOffset after G = %d, want %d", m.inspect.Offset(), wantMax)
-	}
-	m, _ = send(t, m, keyPress('g'))
-	if m.inspect.Offset() != 0 {
-		t.Fatalf("inspectorOffset after g = %d, want 0", m.inspect.Offset())
-	}
-}
-
-func TestDetailErrorLine(t *testing.T) {
-	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
-	m, _ = send(t, m, keyPress('j'))
-	m, _ = send(t, m, detailMsg{taskID: 2, err: errors.New("boom")})
-
-	frame := m.View().Content
-	if !strings.Contains(frame, "! boom") {
-		t.Fatalf("frame missing detail error:\n%s", frame)
-	}
-}
-
-func TestStaleDetailIgnored(t *testing.T) {
-	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
-	m, _ = send(t, m, keyPress('j'))
-	fresh := fixtureDetail()[2]
-	m, _ = send(t, m, detailMsg{taskID: 2, detail: fresh})
-
-	m, _ = send(t, m, detailMsg{taskID: 1, detail: bundle.Bundle{Task: task.Task{ID: 1, Title: "stale"}}})
-	if m.inspect.Detail().Task.ID != 2 {
-		t.Fatalf("detail task = %s, want TSK-2", m.inspect.Detail().Task.ID)
-	}
-	if m.inspect.Detail().Task.Title != "OAuth middleware" {
-		t.Fatalf("detail title = %q, want OAuth middleware", m.inspect.Detail().Task.Title)
-	}
-}
-
-func TestLoadErrorState(t *testing.T) {
-	loader := &fakeLoader{loadErr: errors.New("db offline")}
-	options := baseOptions()
-	backend := Backend{Loader: loader, Editor: loader, Catalog: loader}
-	m := docketModel(New(context.Background(), backend, options))
-	m, _ = send(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
-	m, _ = send(t, m, loadedMsg{err: loader.loadErr})
-
-	frame := m.View().Content
-	if !strings.Contains(frame, "! db offline") {
-		t.Fatalf("frame missing the load error:\n%s", frame)
-	}
-	if !strings.Contains(frame, "r retry") {
-		t.Fatalf("frame missing the retry hint:\n%s", frame)
-	}
-	if line, _ := m.footerLayout(); line != " q quit  r refresh" {
-		t.Fatalf("footer = %q, want the offline hints", line)
-	}
-
-	_, cmd := send(t, m, keyPress('r'))
-	var msg loadedMsg
-	found := false
-	for _, reply := range runCmds(t, cmd) {
-		if load, ok := reply.(loadedMsg); ok {
-			msg, found = load, true
-		}
-	}
-	if !found {
-		t.Fatal("retry did not return a loadedMsg")
-	}
-	if msg.err == nil {
-		t.Fatal("retry did not report the load error")
-	}
-}
-
-func TestSpinnerAppearsAfterDelay(t *testing.T) {
-	options := baseOptions()
-	options.Motion = true
-	m, _ := sizedLoaded(t, options, 80, 24)
-	m.refreshing = true
-
-	m, _ = send(t, m, tickMsg{})
-	m, _ = send(t, m, tickMsg{})
-	header := strings.SplitN(m.View().Content, "\n", 2)[0]
-	if !strings.Contains(header, "loading") {
-		t.Fatalf("header = %q, want loading", header)
-	}
-	spinner := false
-	for _, frame := range spinnerFrames {
-		if strings.Contains(header, frame) {
-			spinner = true
-		}
-	}
-	if !spinner {
-		t.Fatalf("header = %q, want a spinner frame", header)
-	}
-
-	m, _ = send(t, m, loadedMsgFor(t, newFakeLoader()))
-	m, cmd := send(t, m, tickMsg{})
-	header = strings.SplitN(m.View().Content, "\n", 2)[0]
-	if !strings.Contains(header, "in flight") {
-		t.Fatalf("header = %q, want the live counts", header)
-	}
-	if cmd != nil {
-		t.Fatalf("idle tick returned a command, want nil")
-	}
-}
-
-func TestScrollEasesWithMotion(t *testing.T) {
-	options := baseOptions()
-	options.Motion = true
-	m, _ := sizedLoaded(t, options, 80, 14)
-	m, _ = send(t, m, keyPress('j'))
-	m, _ = send(t, m, detailMsg{taskID: 2, detail: fixtureDetail()[2]})
-	wantMax := m.inspect.MaxOffset()
-	m, _ = send(t, m, specialKey(tea.KeyTab))
-
-	m, cmd := send(t, m, keyPress('G'))
-	if m.inspect.Target() != wantMax {
-		t.Fatalf("scrollTarget = %d, want %d", m.inspect.Target(), wantMax)
-	}
-	if m.inspect.Offset() != 0 {
-		t.Fatalf("inspectorOffset = %d, want 0 before easing", m.inspect.Offset())
-	}
+	model, cmd := update(t, model, key(tea.KeyEnter))
 	if cmd == nil {
-		t.Fatal("G returned no tick command with motion enabled")
+		t.Fatal("search did not return a tea.Cmd")
 	}
-
-	for tickCount := 0; m.inspect.Offset() != wantMax; tickCount++ {
-		if tickCount > 100 {
-			t.Fatalf("easing stalled at %d, want %d", m.inspect.Offset(), wantMax)
-		}
-		m, cmd = send(t, m, tickMsg{})
-		if m.inspect.Offset() != wantMax && cmd == nil {
-			t.Fatalf("easing stopped early at %d, want %d", m.inspect.Offset(), wantMax)
-		}
+	model, _ = update(t, model, cmd())
+	if backend.query != "ownership" || len(model.searchResult.Results) != 1 {
+		t.Fatalf("search query=%q results=%d", backend.query, len(model.searchResult.Results))
 	}
-	if cmd := m.startTicks(); cmd != nil {
-		t.Fatal("settled easing still arms a tick")
+	model, _ = update(t, model, key(tea.KeyEnter))
+	if model.page != pageTask || model.taskID != backend.results[0].ID {
+		t.Fatalf("search result did not open its task: page=%v task=%s", model.page, model.taskID)
 	}
 }
 
-func TestScrollJumpsWithoutMotion(t *testing.T) {
-	m, _ := sizedLoaded(t, baseOptions(), 80, 14)
-	m, _ = send(t, m, keyPress('j'))
-	m, _ = send(t, m, detailMsg{taskID: 2, detail: fixtureDetail()[2]})
-	wantMax := m.inspect.MaxOffset()
-	m, _ = send(t, m, specialKey(tea.KeyTab))
-
-	m, cmd := send(t, m, keyPress('G'))
-	if m.inspect.Offset() != wantMax {
-		t.Fatalf("inspectorOffset = %d, want %d", m.inspect.Offset(), wantMax)
+func TestGlanceSelectionStaysWithinVisibleReadyTasks(t *testing.T) {
+	backend := fixtureBackend()
+	unready := document.Document{
+		Path: "tasks/blocked.md", Kind: document.KindTask, ID: fixtureChildTaskID,
+		Fields: map[string]any{"title": "Wait for repository analysis", "status": "blocked"},
 	}
-	if cmd != nil {
-		t.Fatal("G returned a tick command without motion")
+	backend.data.Snapshot.Documents = append(backend.data.Snapshot.Documents, unready)
+	backend.data.Readiness.Tasks = append(backend.data.Readiness.Tasks, coordination.TaskReadiness{
+		ID: fixtureChildTaskID, Path: unready.Path, Title: "Wait for repository analysis", Status: "blocked", Ready: false,
+	})
+	model := New(t.Context(), backend, Options{})
+	model.data = backend.data
+	model.loading = false
+	model.width, model.height = 80, 24
+	model.page = pageDocket
+	model.taskID = fixtureChildTaskID
+
+	updated, _ := model.handleKey(key('1'))
+	model = updated.(Model)
+	if model.page != pageGlance || model.taskID != fixtureTaskID {
+		t.Fatalf("Glance focused task = %s, want the visible ready task %s", model.taskID, fixtureTaskID)
+	}
+	updated, _ = model.handleKey(key('j'))
+	model = updated.(Model)
+	if task, ok := model.selectedReadyTask(); !ok || task.Document.ID != fixtureTaskID {
+		t.Fatalf("Glance moved outside its visible ready queue: %+v, ok=%t", task, ok)
+	}
+	view := xansi.Strip(model.render())
+	if strings.Contains(view, "Wait for repository analysis") {
+		t.Fatalf("Glance rendered an unready task in its queue:\n%s", view)
+	}
+	updated, _ = model.handleKey(key(tea.KeyEnter))
+	model = updated.(Model)
+	if model.page != pageTask || model.taskID != fixtureTaskID {
+		t.Fatalf("Glance opened page=%v task=%s, want the ready task detail", model.page, model.taskID)
+	}
+	model, _ = update(t, model, key('1'))
+	backend.data.Readiness.Tasks[0].Ready = false
+	backend.data.Readiness.Tasks[1].Ready = true
+	model, _ = update(t, model, loadedMsg{data: backend.data})
+	if task, ok := model.selectedReadyTask(); !ok || task.Document.ID != fixtureChildTaskID || model.taskID != fixtureChildTaskID {
+		t.Fatalf("refresh left Glance focused outside the ready queue: task=%+v ok=%t taskID=%s", task, ok, model.taskID)
 	}
 }
 
-func TestRailDrawsDelayWindows(t *testing.T) {
-	m, _ := sizedLoaded(t, baseOptions(), 120, 30)
-	if got := m.railWidth(); got != railCells {
-		t.Fatalf("railWidth() = %d, want %d", got, railCells)
+func TestGlanceReadyFocusRenderEvidence(t *testing.T) {
+	backend := fixtureBackend()
+	ready := document.Document{
+		Path: "tasks/ready-child.md", Kind: document.KindTask, ID: fixtureActiveTaskID,
+		Fields: map[string]any{"title": "Review indexed documents", "status": "unassigned", "parent_id": fixtureTaskID},
 	}
+	unready := document.Document{
+		Path: "tasks/blocked.md", Kind: document.KindTask, ID: fixtureBlockedTaskID,
+		Fields: map[string]any{"title": "Wait for repository analysis", "status": "blocked", "parent_id": fixtureTaskID},
+	}
+	backend.data.Snapshot.Documents = append(backend.data.Snapshot.Documents, ready, unready)
+	backend.data.Readiness.Tasks = append(backend.data.Readiness.Tasks,
+		coordination.TaskReadiness{ID: fixtureActiveTaskID, Path: ready.Path, Title: "Review indexed documents", Status: "unassigned", Ready: true},
+		coordination.TaskReadiness{ID: fixtureBlockedTaskID, Path: unready.Path, Title: "Wait for repository analysis", Status: "blocked", Ready: false},
+	)
+	model := New(t.Context(), backend, Options{})
+	model.data = backend.data
+	model.loading = false
+	model.width, model.height = 80, 24
+	model.page = pageDocket
+	model.taskID = fixtureBlockedTaskID
+	model, _ = update(t, model, key('1'))
+	model, _ = update(t, model, key('j'))
+	if model.taskID != fixtureActiveTaskID {
+		t.Fatalf("Glance focus = %s, want second visible ready task %s", model.taskID, fixtureActiveTaskID)
+	}
+	assertPreviewGolden(t, "glance_ready_focus_mixed_80x24", model.render())
 
-	lines := strings.Split(m.View().Content, "\n")
-	edge := ansi.Strip(lines[1])
-	if !strings.Contains(edge, "TASKS") || !strings.Contains(edge, "IDLE") || !strings.Contains(edge, "20m") {
-		t.Fatalf("card edge = %q, want TASKS, IDLE and the 20m delay", edge)
+	backend.data.Readiness.Tasks[1].Ready = false
+	backend.data.Readiness.Tasks[2].Ready = true
+	model.message = "Refreshing workspace…"
+	model, _ = update(t, model, loadedMsg{data: backend.data})
+	if task, ok := model.selectedReadyTask(); !ok || task.Document.ID != fixtureTaskID || model.taskID != fixtureTaskID {
+		t.Fatalf("refresh focus = %+v, ok=%t, ID=%s; want the remaining ready task %s", task, ok, model.taskID, fixtureTaskID)
 	}
-
-	// The task ID names the tile, so the meter is read from its claim row.
-	bars := map[string]int{}
-	delays := map[string]string{}
-	for i, line := range lines {
-		plain := ansi.Strip(line)
-		id := ""
-		for _, candidate := range []string{"TSK-1", "TSK-2", "TSK-3"} {
-			if at := strings.Index(plain, "\u256d\u2500 "+candidate); at >= 0 && at < m.treeWidth {
-				id = candidate
-			}
-		}
-		if id == "" || i+2 >= len(lines) {
-			continue
-		}
-		claim := strings.TrimRight(ansi.Truncate(ansi.Strip(lines[i+2]), m.treeWidth, ""), "\u2551\u2502 ")
-		bars[id] = strings.Count(claim, "\u2501")
-		if fields := strings.Fields(claim); len(fields) > 0 {
-			delays[id] = fields[len(fields)-1]
-		}
-		if strings.Contains(plain, "\u2501") {
-			t.Fatalf("%s drew a bar on its title row: %q", id, plain)
-		}
-	}
-	if bars["TSK-3"] != railCells {
-		t.Fatalf("longest delay (TSK-3) drew %d cells, want %d", bars["TSK-3"], railCells)
-	}
-	if bars["TSK-2"] <= 0 || bars["TSK-2"] >= railCells {
-		t.Fatalf("TSK-2 delay drew %d cells, want a shorter bar than the longest", bars["TSK-2"])
-	}
-	if bars["TSK-1"] != 0 {
-		t.Fatalf("done task TSK-1 drew %d cells, want no bar", bars["TSK-1"])
-	}
-	if delays["TSK-3"] != "20m" || delays["TSK-2"] != "6m" {
-		t.Fatalf("delays = %v, want TSK-3 20m and TSK-2 6m", delays)
-	}
+	assertPreviewGolden(t, "glance_refresh_ready_focus_80x24", model.render())
 }
 
-func TestRailWidthSteps(t *testing.T) {
-	at := func(width int) int {
-		m, _ := sizedLoaded(t, baseOptions(), width, 24)
-		return m.railWidth()
+func TestTaskStatusStampColorRenderEvidence(t *testing.T) {
+	backend := fixtureBackend()
+	active := document.Document{
+		Path: "tasks/active.md", Kind: document.KindTask, ID: fixtureActiveTaskID,
+		Fields: map[string]any{"title": "Review indexed documents", "status": "in_progress", "parent_id": fixtureTaskID},
 	}
-	if got := at(80); got != 0 {
-		t.Fatalf("railWidth() = %d, want 0 at 80 columns", got)
+	blocked := document.Document{
+		Path: "tasks/blocked.md", Kind: document.KindTask, ID: fixtureBlockedTaskID,
+		Fields: map[string]any{"title": "Wait for repository analysis", "status": "blocked", "parent_id": fixtureTaskID},
 	}
-	if got := at(90); got != railNarrow {
-		t.Fatalf("railWidth() = %d, want %d at 90 columns", got, railNarrow)
+	done := document.Document{
+		Path: "tasks/done.md", Kind: document.KindTask, ID: fixtureDoneTaskID,
+		Fields: map[string]any{"title": "Record workspace baseline", "status": "done", "parent_id": fixtureTaskID},
 	}
-	if got := at(120); got != railCells {
-		t.Fatalf("railWidth() = %d, want %d at 120 columns", got, railCells)
-	}
-
-	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
-	unclaimed, _ := sizedLoaded(t, baseOptions(), 120, 30)
-	unclaimed.tasks = []task.Task{{ID: 1, ProjectID: 1, Title: "Unclaimed", Status: task.StatusUnassigned}}
-	unclaimed.tree.SetTasks(unclaimed.tasks)
-	if got := unclaimed.railWidth(); got != 0 {
-		t.Fatalf("railWidth() = %d, want 0 when no record carries a claim", got)
-	}
-	for _, line := range strings.Split(m.View().Content, "\n") {
-		if strings.Contains(line, "----") {
-			t.Fatalf("frame drew a rail below the threshold: %q", line)
+	backend.data.Snapshot.Documents = append(backend.data.Snapshot.Documents, active, blocked, done)
+	backend.data.Readiness.Tasks = append(backend.data.Readiness.Tasks,
+		coordination.TaskReadiness{ID: fixtureActiveTaskID, Path: active.Path, Title: "Review indexed documents", Status: "in_progress"},
+		coordination.TaskReadiness{ID: fixtureBlockedTaskID, Path: blocked.Path, Title: "Wait for repository analysis", Status: "blocked"},
+		coordination.TaskReadiness{ID: fixtureDoneTaskID, Path: done.Path, Title: "Record workspace baseline", Status: "done"},
+	)
+	model := New(t.Context(), backend, Options{Color: true})
+	model.data = backend.data
+	model.loading = false
+	model.width, model.height = 80, 24
+	model.page = pageDocket
+	model.selectInitial()
+	actual := model.render()
+	for _, color := range []string{"48;5;214", "48;5;43", "48;5;203", "48;5;236"} {
+		if !strings.Contains(actual, color) {
+			t.Fatalf("status render omits filled palette color %s:\n%s", color, actual)
 		}
 	}
+	assertPreviewGolden(t, "docket_status_stamps_80x24", actual)
 }
 
-func TestColorFrameUsesCommittedPalette(t *testing.T) {
-	options := Options{Color: true, Now: fixedNow}
-	m, _ := sizedLoaded(t, options, 120, 30)
-	frame := m.View().Content
-
-	for _, want := range []struct{ name, code string }{
-		{"header ground", "48;5;235m"},
-		{"amber ink", "38;5;214"},
-		{"motion ink", "38;5;43"},
-		{"held ink", "38;5;203"},
-	} {
-		if !strings.Contains(frame, want.code) {
-			t.Fatalf("frame is missing the %s (%q):\n%q", want.name, want.code, frame)
+func TestConfirmationFooterOnlyOffersConfirmationControls(t *testing.T) {
+	model := New(t.Context(), fixtureBackend(), Options{})
+	model.width, model.height = 80, 24
+	model.page = pageTask
+	model.confirm = &confirmation{title: "COMPLETE TASK", body: "Review the current task before completing it."}
+	footer := xansi.Strip(model.footer())
+	if !strings.Contains(footer, "enter confirm  esc cancel") {
+		t.Fatalf("confirmation footer omits its controls: %q", footer)
+	}
+	for _, hint := range []string{"j/k scroll", "c claim", "x complete"} {
+		if strings.Contains(footer, hint) {
+			t.Fatalf("confirmation footer still advertises %q: %q", hint, footer)
 		}
 	}
 }
 
-func TestRailKeepsYoungClaimsVisible(t *testing.T) {
-	tasks := []task.Task{{
-		ID: 1, ProjectID: 1, Number: 1, Title: "Fresh claim", Status: task.StatusInProgress,
-		ClaimedAt: &baseTime, CreatedAt: baseTime, UpdatedAt: baseTime,
+func assertPreviewGolden(t *testing.T, name, actual string) {
+	t.Helper()
+	path := filepath.Join("testdata", name+".golden")
+	if os.Getenv("UPDATE_TUI_GOLDENS") == "1" {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(actual+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if actual+"\n" != string(want) {
+		t.Fatalf("render %s changed; run UPDATE_TUI_GOLDENS=1 go test ./internal/tui", name)
+	}
+}
+
+func TestDecisionNavigationRendersCurrentDecisionDocument(t *testing.T) {
+	backend := fixtureBackend()
+	model := New(t.Context(), backend, Options{})
+	model.data = backend.data
+	model.loading = false
+	model.width, model.height = 80, 24
+	model.page = pageDecisions
+	updated, _ := model.handleKey(key(tea.KeyEnter))
+	model = updated.(Model)
+	if model.page != pageDecision || model.decisionID != fixtureDecisionID {
+		t.Fatalf("decision selection opened page=%v decision=%s", model.page, model.decisionID)
+	}
+	view := xansi.Strip(model.render())
+	if !strings.Contains(view, "Keep documents authoritative") || !strings.Contains(view, "Repository Markdown remains the durable source.") {
+		t.Fatalf("decision detail omitted document fields:\n%s", view)
+	}
+}
+
+func TestDiagnosticsSurfaceSourceCoordinatorAndIndexRecovery(t *testing.T) {
+	backend := fixtureBackend()
+	backend.data.Snapshot.Report.Diagnostics = []document.Diagnostic{{
+		Code: "field_required", Severity: document.SeverityError, Path: ".dyad/tasks/preview.md", Message: "task title is required", Remediation: "Add a title to the task frontmatter.",
 	}}
-	loader := &fakeLoader{project: fixtureProject(), tasks: tasks}
-	options := baseOptions()
-	options.Now = func() time.Time { return baseTime }
-	m := docketModel(New(context.Background(), Backend{Loader: loader}, options))
-	m, _ = send(t, m, tea.WindowSizeMsg{Width: 120, Height: 24})
-	m, _ = send(t, m, loadedMsg{project: fixtureProject(), tasks: tasks})
-
-	lines := strings.Split(ansi.Strip(m.View().Content), "\n")
-	for i, line := range lines {
-		if at := strings.Index(line, "\u256d\u2500 TSK-1"); at < 0 || at >= m.treeWidth {
-			continue
+	backend.data.CoordinatorErr = &coordination.Failure{Code: "coordination_unavailable", Message: "coordinator state is unavailable", Remediation: "Confirm workers have stopped, then run coordinator recovery."}
+	backend.data.IndexErr = "index synchronization failed"
+	model := New(t.Context(), backend, Options{})
+	model.data = backend.data
+	model.loading = false
+	model.width, model.height = 80, 24
+	model.page = pageDiagnostics
+	view := xansi.Strip(model.render())
+	for _, fragment := range []string{"[field_required]", "Add a title to the task frontmatter.", "Confirm workers have stopped", "index synchronization failed"} {
+		if !strings.Contains(view, fragment) {
+			t.Fatalf("diagnostics omitted recovery detail %q:\n%s", fragment, view)
 		}
-		if i+2 >= len(lines) {
-			t.Fatal("the fresh claim tile has no claim row")
-		}
-		if got := strings.Count(lines[i+2], "\u2501"); got < 2 {
-			t.Fatalf("fresh claim drew %d cells, want at least 2: %q", got, lines[i+2])
-		}
-		return
-	}
-	t.Fatalf("fresh claim tile is not on screen:\n%s", strings.Join(lines, "\n"))
-}
-
-func TestNarrowTreeShowsStateStamps(t *testing.T) {
-	m, _ := sizedLoaded(t, baseOptions(), 60, 36)
-	frame := ansi.Strip(m.View().Content)
-	for _, want := range []string{"DONE", "IN PROGRESS", "REVIEW", "BLOCKED", "OPEN"} {
-		if !strings.Contains(frame, want) {
-			t.Fatalf("narrow tree is missing the %q stamp: \n%s", want, frame)
-		}
-	}
-	first := strings.Split(frame, "\n")[1]
-	if strings.Contains(first, "IDLE") {
-		t.Fatalf("narrow tree kept the idle meter: %q", first)
 	}
 }
 
-func TestFocusChangesSelectionTreatment(t *testing.T) {
-	tree := func(m Model) string {
-		for _, line := range strings.Split(m.View().Content, "\n") {
-			plain := ansi.Strip(line)
-			if strings.HasPrefix(plain, "\u2551") || strings.HasPrefix(plain, "\u2502") {
-				if strings.Contains(plain, "OAuth") {
-					return line
+func TestCompleteActionRequiresConfirmationAndUsesBackend(t *testing.T) {
+	backend := fixtureBackend()
+	lease := coordination.Lease{TaskID: fixtureTaskID, LeaseID: "lease-1", WorktreeID: "worktree-1"}
+	backend.data.Leases = []coordination.Lease{lease}
+	backend.data.Readiness.Tasks[0].Ready = false
+	backend.data.Readiness.Tasks[0].Claimed = true
+	model := New(t.Context(), backend, Options{})
+	model.data = backend.data
+	model.loading = false
+	model.taskID = fixtureTaskID
+	model.page = pageTask
+	updated, cmd := model.chooseAction(operation{action: ActionComplete, taskID: fixtureTaskID})
+	model = updated.(Model)
+	if cmd != nil || model.confirm == nil {
+		t.Fatal("completion did not wait for confirmation")
+	}
+	updated, cmd = model.Update(key(tea.KeyEnter))
+	model = updated.(Model)
+	if cmd == nil || model.confirm != nil {
+		t.Fatal("confirm did not dispatch the guarded operation")
+	}
+	updated, _ = model.Update(cmd())
+	model = updated.(Model)
+	if len(backend.actions) != 1 || backend.actions[0] != ActionComplete {
+		t.Fatalf("actions = %v", backend.actions)
+	}
+}
+
+func TestConfirmedActionReturnsToTaskDetailAfterRefresh(t *testing.T) {
+	backend := fixtureBackend()
+	model := New(t.Context(), backend, Options{})
+	model.data = backend.data
+	model.loading = false
+	model.taskID = fixtureTaskID
+	model.page = pageActions
+	model.actions = []operation{{action: ActionComplete, taskID: fixtureTaskID}}
+	updated, _ := model.actionKey(key(tea.KeyEnter))
+	model = updated.(Model)
+	if model.page != pageTask || len(model.actions) != 0 || model.confirm == nil {
+		t.Fatalf("confirmed action left stale menu state: page=%v actions=%v confirm=%+v", model.page, model.actions, model.confirm)
+	}
+
+	updated, cmd := model.handleKey(key(tea.KeyEnter))
+	model = updated.(Model)
+	if cmd == nil || model.page != pageTask || len(model.actions) != 0 || model.confirm != nil {
+		t.Fatalf("confirmation did not dispatch from task detail: page=%v actions=%v cmd=%v", model.page, model.actions, cmd)
+	}
+	updated, reload := model.Update(cmd())
+	model = updated.(Model)
+	if reload == nil || model.page != pageTask || len(model.actions) != 0 {
+		t.Fatalf("successful action did not keep refreshed task detail: page=%v actions=%v reload=%v", model.page, model.actions, reload)
+	}
+}
+
+func TestConfirmationTextWrapsAtMinimumTerminalSize(t *testing.T) {
+	model := New(t.Context(), fixtureBackend(), Options{})
+	model.width, model.height = 60, 12
+	model.confirm = &confirmation{
+		title: "ACCEPT CURRENT REVISION",
+		body:  "The task file changed outside Dyad. Confirm that you reviewed the current file; the coordinator will bind your lease to its exact digest without rewriting the source.",
+	}
+	view := strings.Join(strings.Fields(xansi.Strip(model.render())), " ")
+	for _, fragment := range []string{"The task file changed outside Dyad.", "bind your lease to its exact digest", "rewriting the source.", "ENTER confirm"} {
+		if !strings.Contains(view, fragment) {
+			t.Fatalf("confirmation clipped %q at 60x12:\n%s", fragment, view)
+		}
+	}
+}
+
+func TestExternalRevisionBlocksLifecycleUntilAccepted(t *testing.T) {
+	backend := fixtureBackend()
+	lease := coordination.Lease{TaskID: fixtureTaskID, LeaseID: "lease-1", WorktreeID: "worktree-1", TaskDigest: "old-digest"}
+	backend.data.Leases = []coordination.Lease{lease}
+	backend.data.Snapshot.Files = []workspace.SourceFile{{
+		Path: "tasks/preview.md", Digest: "new-digest", Document: backend.data.Snapshot.Documents[1],
+	}}
+	model := New(t.Context(), backend, Options{})
+	model.data = backend.data
+	model.loading = false
+	model.taskID = fixtureTaskID
+	model.page = pageTask
+
+	if task, ok := model.selectedTask(); !ok || !task.RevisionChanged {
+		t.Fatalf("selected task did not report revision change: %+v, found=%v", task, ok)
+	}
+	updated, cmd := model.handleKey(key('x'))
+	model = updated.(Model)
+	if cmd != nil || model.confirm != nil || !strings.Contains(model.message, "accept the current task revision") {
+		t.Fatalf("completion was not blocked pending revision review: cmd=%v confirm=%+v message=%q", cmd, model.confirm, model.message)
+	}
+
+	model.message = ""
+	model.openActions()
+	available := map[Action]bool{}
+	for _, op := range model.actions {
+		available[op.action] = true
+	}
+	if !available[ActionAcceptRevision] || available[ActionComplete] || available[ActionReview] || available[ActionBlock] || available[ActionRelease] {
+		t.Fatalf("revision-changed task has unsafe actions: %v", model.actions)
+	}
+}
+
+func TestNarrowDocketTabSwitchesListAndDetail(t *testing.T) {
+	backend := fixtureBackend()
+	model := New(t.Context(), backend, Options{})
+	model.data = backend.data
+	model.loading = false
+	model.width, model.height = 60, 12
+	model.page = pageDocket
+	model.selectInitial()
+	updated, _ := model.handleKey(tea.KeyPressMsg{Code: tea.KeyTab})
+	model = updated.(Model)
+	if model.page != pageTask {
+		t.Fatalf("Tab from narrow docket opened page %v, want task detail", model.page)
+	}
+	updated, _ = model.handleKey(tea.KeyPressMsg{Code: tea.KeyTab})
+	model = updated.(Model)
+	if model.page != pageDocket {
+		t.Fatalf("Tab from task detail opened page %v, want docket", model.page)
+	}
+}
+
+func TestTaskShortcutsDoNotFireFromDecisionScreens(t *testing.T) {
+	for _, scenario := range []struct {
+		name string
+		page page
+		key  rune
+	}{
+		{name: "decisions", page: pageDecisions, key: 'c'},
+		{name: "glance", page: pageGlance, key: 'x'},
+		{name: "docket", page: pageDocket, key: 'x'},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			backend := fixtureBackend()
+			model := New(t.Context(), backend, Options{})
+			model.data = backend.data
+			model.loading = false
+			model.taskID = fixtureTaskID
+			model.page = scenario.page
+			updated, cmd := model.handleKey(key(scenario.key))
+			model = updated.(Model)
+			if cmd != nil || model.confirm != nil || model.page != scenario.page || len(backend.actions) != 0 {
+				t.Fatalf("task shortcut fired outside task detail: page=%v actions=%v confirm=%+v cmd=%v", model.page, backend.actions, model.confirm, cmd)
+			}
+		})
+	}
+}
+
+func TestDocketPreservesAndFoldsTaskHierarchy(t *testing.T) {
+	backend := fixtureBackend()
+	child := document.Document{
+		Path: "tasks/child.md", Kind: document.KindTask, ID: fixtureChildTaskID,
+		Fields: map[string]any{"title": "Write tree coverage", "status": "unassigned", "parent_id": fixtureTaskID},
+	}
+	backend.data.Snapshot.Documents = append(backend.data.Snapshot.Documents, child)
+	backend.data.Readiness.Tasks = append(backend.data.Readiness.Tasks, coordination.TaskReadiness{ID: fixtureChildTaskID, Path: child.Path, Title: "Write tree coverage", Status: "unassigned", Ready: true})
+	model := New(t.Context(), backend, Options{})
+	model.data = backend.data
+	model.loading = false
+	model.page = pageDocket
+	model.taskID = fixtureTaskID
+
+	tasks := model.tasks()
+	if len(tasks) != 2 || tasks[0].Document.ID != fixtureTaskID || tasks[1].Document.ID != fixtureChildTaskID || tasks[1].Depth != 1 || tasks[1].TreePrefix != "└─ " {
+		t.Fatalf("task tree = %+v", tasks)
+	}
+	updated, _ := model.handleKey(key(' '))
+	model = updated.(Model)
+	if tasks = model.tasks(); len(tasks) != 1 || tasks[0].Document.ID != fixtureTaskID || !strings.Contains(model.taskRow(tasks[0], false, 50), "[+]") {
+		t.Fatalf("folded task tree = %+v", tasks)
+	}
+	updated, _ = model.handleKey(key(' '))
+	model = updated.(Model)
+	if tasks = model.tasks(); len(tasks) != 2 || tasks[0].Collapsed {
+		t.Fatalf("unfolded task tree = %+v", tasks)
+	}
+}
+
+func TestTerminalSizeGoldensAndNoColor(t *testing.T) {
+	for _, size := range []struct {
+		name          string
+		width, height int
+		page          page
+		confirmation  bool
+	}{
+		{name: "glance_60x12", width: 60, height: 12},
+		{name: "glance_80x24", width: 80, height: 24},
+		{name: "glance_120x30", width: 120, height: 30},
+		{name: "docket_60x12", width: 60, height: 12, page: pageDocket},
+		{name: "docket_80x24", width: 80, height: 24, page: pageDocket},
+		{name: "task_80x24", width: 80, height: 24, page: pageTask},
+		{name: "confirm_60x12", width: 60, height: 12, page: pageTask, confirmation: true},
+	} {
+		t.Run(size.name, func(t *testing.T) {
+			backend := fixtureBackend()
+			model := New(t.Context(), backend, Options{Color: false})
+			model.data = backend.data
+			model.loading = false
+			model.width, model.height = size.width, size.height
+			model.page = size.page
+			model.selectInitial()
+			if size.confirmation {
+				model.confirm = &confirmation{
+					title: "ACCEPT CURRENT REVISION",
+					body:  "The task file changed outside Dyad. Confirm that you reviewed the current file; the coordinator will bind your lease to its exact digest without rewriting the source.",
 				}
 			}
-		}
-		return ""
-	}
-
-	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
-	m, _ = send(t, m, keyPress('j'))
-	if line := tree(m); !strings.Contains(line, "7m") {
-		t.Fatalf("focused selection is not reverse video: %q", line)
-	}
-
-	m, _ = send(t, m, specialKey(tea.KeyTab))
-	if line := tree(m); !strings.Contains(line, "\x1b[4m") || strings.Contains(line, "\x1b[7m") {
-		t.Fatalf("unfocused selection is not underlined: %q", line)
-	}
-}
-
-func TestHeaderShowsFreshness(t *testing.T) {
-	m, _ := sizedLoaded(t, baseOptions(), 80, 24)
-	header := strings.SplitN(ansi.Strip(m.View().Content), "\n", 2)[0]
-	if !strings.Contains(header, "updated 2m ago") {
-		t.Fatalf("header = %q, want the freshness line", header)
-	}
-	if !strings.Contains(header, "mono") {
-		t.Fatalf("header = %q, want the mono tag that explains the missing colour", header)
+			actual := model.render()
+			if strings.Contains(actual, "\x1b[38;") || strings.Contains(actual, "\x1b[48;") {
+				t.Fatal("NO_COLOR render contains ANSI foreground or background color")
+			}
+			path := filepath.Join("testdata", size.name+".golden")
+			if os.Getenv("UPDATE_TUI_GOLDENS") == "1" {
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(actual+"\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			want, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if actual+"\n" != string(want) {
+				t.Fatalf("render changed; run UPDATE_TUI_GOLDENS=1 go test ./internal/tui -run TestTerminalSizeGoldensAndNoColor/%s", size.name)
+			}
+		})
 	}
 }
 
-func TestLightBackgroundSwapsPalette(t *testing.T) {
-	options := Options{Color: true, Now: fixedNow}
-	m, _ := sizedLoaded(t, options, 120, 30)
-	m, _ = send(t, m, tea.BackgroundColorMsg{Color: color.RGBA{R: 255, G: 255, B: 255, A: 255}})
-
-	frame := m.View().Content
-	if !strings.Contains(frame, "38;5;30") {
-		t.Fatalf("light frame is missing the adapted motion colour:\n%q", frame)
+func fixtureBackend() *fakeBackend {
+	task := document.Document{
+		Path: "tasks/preview.md", Kind: document.KindTask, ID: fixtureTaskID,
+		Fields: map[string]any{
+			"title": "Ship the preview", "status": "unassigned", "path_scopes": []any{"internal/tui/**"},
+			"acceptance_criteria": []any{map[string]any{"text": "Single-agent workflow", "satisfied": true}},
+		},
+		Body: []byte("# Ship the preview\n\nSupport **ownership** and dependencies.\n"),
 	}
-	if strings.Contains(frame, "38;5;43") {
-		t.Fatalf("light frame kept the dark motion colour:\n%q", frame)
+	decision := document.Document{
+		Path: "decisions/identity.md", Kind: document.KindDecision, ID: fixtureDecisionID,
+		Fields: map[string]any{"title": "Keep documents authoritative", "status": "accepted", "decision": "Repository Markdown remains the durable source."},
+		Body:   []byte("Local SQLite is derived state."),
 	}
-	if !m.light {
-		t.Fatal("model did not record the light background")
+	project := document.Document{Path: ".dyad/PROJECT.md", Kind: document.KindProject, ID: fixtureProjectID, Fields: map[string]any{"title": "Dyad"}, Body: []byte("# Dyad\n")}
+	ready := coordination.Readiness{Valid: true, Tasks: []coordination.TaskReadiness{{ID: fixtureTaskID, Path: task.Path, Title: "Ship the preview", Status: "unassigned", Ready: true}}}
+	return &fakeBackend{
+		data: Data{
+			Snapshot:  workspace.Snapshot{Report: workspace.Report{Root: "/work/dyad", WorkspaceID: "workspace-1", Valid: true}, Documents: []document.Document{project, task, decision}},
+			Readiness: &ready, Index: &index.State{Valid: true, Fresh: true, Documents: 3},
+		},
+		results: []index.Hit{{ID: fixtureTaskID, Kind: "task", Path: task.Path, Title: "Ship the preview", Snippet: "Support ownership and dependencies."}},
 	}
 }
+
+func update(t *testing.T, model Model, msg tea.Msg) (Model, tea.Cmd) {
+	t.Helper()
+	updated, cmd := model.Update(msg)
+	return updated.(Model), cmd
+}
+
+func key(value rune) tea.KeyPressMsg {
+	if value == tea.KeyEnter {
+		return tea.KeyPressMsg{Code: tea.KeyEnter}
+	}
+	return tea.KeyPressMsg{Code: value, Text: string(value)}
+}
+
+const (
+	fixtureTaskID        = "0190a219-7c00-7000-8000-000000000101"
+	fixtureChildTaskID   = "0190a219-7c00-7000-8000-000000000104"
+	fixtureActiveTaskID  = "0190a219-7c00-7000-8000-000000000105"
+	fixtureBlockedTaskID = "0190a219-7c00-7000-8000-000000000106"
+	fixtureDoneTaskID    = "0190a219-7c00-7000-8000-000000000107"
+	fixtureDecisionID    = "0190a219-7c00-7000-8000-000000000102"
+	fixtureProjectID     = "0190a219-7c00-7000-8000-000000000103"
+)

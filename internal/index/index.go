@@ -203,7 +203,7 @@ func (s *Service) staleState(ctx context.Context, snapshot workspace.Snapshot) S
 	state.IndexDiagnostics = append(state.IndexDiagnostics, document.Diagnostic{
 		Code: "index_stale", Severity: document.SeverityError, Path: ".dyad",
 		Message:     "the derived index could not be refreshed from the current workspace files",
-		Remediation: "Run `dyad-preview index rebuild`; workspace documents remain authoritative.",
+		Remediation: "Run `dyad index rebuild`; workspace documents remain authoritative.",
 	})
 	return state
 }

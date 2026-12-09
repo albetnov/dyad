@@ -43,7 +43,7 @@ func TestResolveReturnsBoundedProgressivePlan(t *testing.T) {
   "`+dependencyID+`"
 ]`, `[
   "`+oldDecisionID+`"
-]`, releaseID, "[\"internal/previewcli/**\"]"))
+]`, releaseID, "[\"internal/cli/**\"]"))
 	writeManaged(t, root, ".dyad/tasks/dependency.md", taskDoc(dependencyID, "Build parser", "null", "[]", "[]", "null", "[]"))
 	writeManaged(t, root, ".dyad/decisions/old.md", decisionDoc(oldDecisionID, "Use parser A", "superseded", "", currentDecisionID))
 	writeManaged(t, root, ".dyad/decisions/current.md", decisionDoc(currentDecisionID, "Use parser B", "accepted", oldDecisionID, ""))

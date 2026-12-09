@@ -1,6 +1,6 @@
 # Migrate Dyad Classic data
 
-`dyad-preview migrate classic` plans a one-way copy from the Classic XDG
+`dyad migrate classic` plans a one-way copy from the Classic XDG
 ledger into new `.dyad/` workspaces. It does not update or delete the Classic
 database or attachment store. A normal run is a read-only dry run. Apply is an
 explicit second step and refuses incomplete plans or conflicting target files.
@@ -24,7 +24,7 @@ the source database into Git.
 Run the planner without `--apply`:
 
 ```sh
-dyad-preview migrate classic --destination "$HOME/dyad-migration"
+dyad migrate classic --destination "$HOME/dyad-migration"
 ```
 
 The command reports each project's destination, source digest, record-family
@@ -48,7 +48,7 @@ target documents as a substitute for repairing the source.
 Apply only after the full report is complete, ready, and conflict-free:
 
 ```sh
-dyad-preview migrate classic \
+dyad migrate classic \
   --destination "$HOME/dyad-migration" \
   --apply
 ```
@@ -63,7 +63,7 @@ each project's `.dyad/` directory. Migrated attachments are quarantined under
 After apply, validate each generated workspace:
 
 ```sh
-dyad-preview validate "$HOME/dyad-migration/PROJ-1"
+dyad validate "$HOME/dyad-migration/PROJ-1"
 ```
 
 Use the actual `PROJ-N` directory names in the report. Review privacy and
@@ -80,8 +80,10 @@ then choose a fresh destination if you need a clean retry. Do not delete or
 rewrite the Classic source to make a retry appear successful.
 
 The migration report records source digests and output hashes so that a
-matching retry is safe. Classic remains usable after migration; users can
-continue using `dyad` while adopting `dyad-preview` project by project.
+matching retry is safe. The original Classic database, attachments, and
+project directories remain intact. To resume Classic operations, use the
+preserved Classic executable or rebuild it from the `classic` branch; the new
+`dyad` command operates on the migrated workspace.
 
 ## Current dogfood evidence
 

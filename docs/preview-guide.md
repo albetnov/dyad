@@ -1,8 +1,8 @@
-# Install and use the Dyad preview
+# Install and use new Dyad
 
-The new Dyad preview is installed as `dyad-preview`. Dyad Classic remains the
-separate `dyad` command. The preview does not replace Classic's executable,
-configuration, SQLite database, or attachment directory.
+The new Dyad command is `dyad`. The `classic` branch preserves the Classic
+implementation and history; Classic's XDG database and attachments remain
+outside the repository and are not changed by installing or using new Dyad.
 
 The first public build is `v1.0.0-preview.1`. It is an experimental prerelease;
 breaking changes may occur before stable `v1.0.0`. Install the exact preview
@@ -13,49 +13,51 @@ tag rather than relying on a moving `latest` selector.
 ### With Go
 
 Use Go 1.27.3 or newer. Once the repository is public, install the exact
-prerelease version:
+prerelease version. `go install` replaces an existing executable named
+`dyad`; preserve a Classic copy first or use the source installer below.
 
 ```sh
-go install github.com/albetnov/dyad/cmd/dyad-preview@v1.0.0-preview.1
+go install github.com/albetnov/dyad/cmd/dyad@v1.0.0-preview.1
 ```
 
-For a source checkout, install the current checked-out version with:
+For a source checkout, use the guarded installer:
 
 ```sh
-go install ./cmd/dyad-preview
+scripts/install_local.sh --replace-existing
 ```
 
-Go installs the executable into `$(go env GOBIN)` or `$(go env GOPATH)/bin`.
-Add that directory to `PATH`. The command name is `dyad-preview`, so this
-install leaves a Classic `dyad` binary untouched.
+The installer refuses to replace an existing `dyad` by default. With
+`--replace-existing`, it saves the previous executable as
+`~/.local/bin/dyad.classic-backup`. To keep both available, rename or copy the
+Classic executable to a distinct name before replacing it.
 
 ### From a release archive
 
-Download the `dyad-preview` archive for your operating system and processor
+Download the `dyad` archive for your operating system and processor
 from the [GitHub releases](https://github.com/albetnov/dyad/releases) page.
 The preview archives use these names:
 
 | Operating system | Processor | Archive |
 | --- | --- | --- |
-| Linux | amd64 | `dyad-preview_<version>_linux_amd64.tar.gz` |
-| Linux | arm64 | `dyad-preview_<version>_linux_arm64.tar.gz` |
-| macOS | amd64 | `dyad-preview_<version>_darwin_amd64.tar.gz` |
-| macOS | arm64 | `dyad-preview_<version>_darwin_arm64.tar.gz` |
-| Windows | amd64 | `dyad-preview_<version>_windows_amd64.zip` |
-| Windows | arm64 | `dyad-preview_<version>_windows_arm64.zip` |
+| Linux | amd64 | `dyad_<version>_linux_amd64.tar.gz` |
+| Linux | arm64 | `dyad_<version>_linux_arm64.tar.gz` |
+| macOS | amd64 | `dyad_<version>_darwin_amd64.tar.gz` |
+| macOS | arm64 | `dyad_<version>_darwin_arm64.tar.gz` |
+| Windows | amd64 | `dyad_<version>_windows_amd64.zip` |
+| Windows | arm64 | `dyad_<version>_windows_arm64.zip` |
 
 Replace `<version>` with `1.0.0-preview.1`. Verify the archive with the
 release's `checksums.txt` before extracting it:
 
 ```sh
-archive="dyad-preview_1.0.0-preview.1_linux_amd64.tar.gz"
+archive="dyad_1.0.0-preview.1_linux_amd64.tar.gz"
 grep -F "  $archive" checksums.txt | sha256sum -c -
 ```
 
 On macOS, use `shasum -a 256 -c -` in place of `sha256sum -c -`. On Windows,
 compare the archive's SHA-256 from `Get-FileHash -Algorithm SHA256` with its
-entry in `checksums.txt`. Install only the `dyad-preview` executable into a
-directory on `PATH`; do not rename it to `dyad`.
+entry in `checksums.txt`. Before replacing a Classic executable named `dyad`,
+save it separately; the archive does not manage backups.
 
 The public release also carries GitHub build provenance. After publication,
 verify it with GitHub CLI:
@@ -69,9 +71,9 @@ gh release verify v1.0.0-preview.1 --repo albetnov/dyad
 From a Git repository, create or validate its workspace:
 
 ```sh
-dyad-preview init
-dyad-preview validate
-dyad-preview ready
+dyad init
+dyad validate
+dyad ready
 ```
 
 `init` creates the `.dyad/` project profile and context files without replacing
@@ -83,7 +85,7 @@ state stay in the platform's user cache and state directories.
 Bootstrap local coordination interactively with:
 
 ```sh
-dyad-preview coord init
+dyad coord init
 ```
 
 In non-interactive scripts, pass `--confirm-no-prior-workers` only after
@@ -94,7 +96,7 @@ For a fresh-agent handoff, read the repository's `AGENTS.md` and root
 `.dyad/CONTEXT.md`, then resolve the assigned task:
 
 ```sh
-dyad-preview context resolve TASK_UUID
+dyad context resolve TASK_UUID
 ```
 
 The command returns file references and provenance. Read the referenced files
@@ -130,39 +132,40 @@ broken references, or dependency cycles, the candidate fails with diagnostics.
 The check cannot detect duplicate work across independent clones; the configured
 issue or pull request tracker remains the cross-clone assignment authority.
 
-## Classic and preview state
+## New Dyad and Classic state
 
 | Data | Location and authority |
 | --- | --- |
 | New Dyad tasks, decisions, questions, and releases | Version-controlled `.dyad/` Markdown; authoritative |
-| New Dyad search index | Platform user cache under `dyad/new/index/`; disposable and rebuildable |
-| New Dyad leases and operation journal | Platform user state under `dyad/new/`; local to one clone and its linked worktrees |
-| Classic records and attachments | Existing XDG `dyad` configuration directory; unchanged and separate |
+| New Dyad search index | Platform user cache; disposable and rebuildable |
+| New Dyad leases and operation journal | Platform user state; local to one clone and its linked worktrees |
+| Classic records and attachments | Existing XDG `dyad` configuration directory; unchanged |
 
-Removing the `dyad-preview` executable does not remove `.dyad/` documents or
-Classic state. Removing local preview cache or coordination state does not
+Removing the `dyad` executable does not remove `.dyad/` documents or
+Classic state. Removing local cache or coordination state does not
 remove repository documents, but loss of coordinator evidence requires
 explicit recovery confirmation before new claims can be made.
 
 ## Update, rollback, and uninstall
 
-To install or update with Go, use the exact tag you want to run. Replace the
-example tag with the next published preview tag when updating:
+To update with Go, use the exact tag you want to run. Replace the example tag
+with the next published prerelease tag when updating:
 
 ```sh
-go install github.com/albetnov/dyad/cmd/dyad-preview@v1.0.0-preview.1
-dyad-preview version
+go install github.com/albetnov/dyad/cmd/dyad@v1.0.0-preview.1
+dyad version
 ```
 
-To update from an archive, verify the new checksum, keep a copy of the current
-binary, then replace only `dyad-preview`. To roll back, restore that copy or
-install the earlier exact tag. `dyad-preview version` prints the installed
-version and build identity.
+To update from an archive, verify its checksum and keep a copy of the current
+binary before replacing `dyad`. To roll back to Classic, restore
+`dyad.classic-backup`; to roll back to an earlier new-Dyad build, restore that
+version's saved executable or install its exact tag. `dyad version` prints the
+installed version and build identity.
 
-To uninstall the preview, remove only the `dyad-preview` executable from the
-Go bin directory or the directory where the archive binary was installed.
-Classic remains available as `dyad`; its own `dyad --uninstall` command is a
-separate Classic operation.
+To uninstall new Dyad, remove only the `dyad` executable from its install
+directory. Restore `dyad.classic-backup` separately if you want to use the
+Classic executable again. Neither operation removes `.dyad/` documents or
+Classic XDG data.
 
 ## Classic migration
 

@@ -35,8 +35,8 @@ const repo = "https://github.com/albetnov/dyad";
           <div class="hero-message">
             <h1>A shared ledger for agent work.</h1>
             <p>
-              Dyad keeps work state, architectural decisions and open questions available across
-              agent sessions through the CLI, terminal dashboard and MCP.
+              Dyad keeps tasks, decisions, open questions, and project context in version-controlled
+              workspace files that stay useful across agent sessions.
             </p>
           </div>
           <div class="actions">
@@ -72,7 +72,7 @@ const repo = "https://github.com/albetnov/dyad";
                 <small>PROJECT</small>
                 <h2>Northstar</h2>
               </div>
-              <small>LOCAL LEDGER</small>
+              <small>DYAD WORKSPACE</small>
             </div>
             <div class="counts">
               <span>
@@ -94,7 +94,7 @@ const repo = "https://github.com/albetnov/dyad";
               </div>
               <strong>OAuth middleware</strong>
               <p>
-                agent-a · moved 6m ago <span>[SELF-REPORTED]</span>
+                local claim · updated recently <span>[SELF-REPORTED]</span>
               </p>
             </div>
             <div class="record">
@@ -130,8 +130,8 @@ const repo = "https://github.com/albetnov/dyad";
             Agents move fast. The context behind their work should last longer than a conversation.
           </p>
           <p>
-            Dyad keeps the task, the decisions around it, and the questions still open in one local
-            ledger. Your agents can pick up the context; you can see what needs attention.
+            Dyad keeps tasks, decisions, open questions, and context as files in the project. Agents
+            can read those files on a fresh session, and you can see what needs attention.
           </p>
         </div>
       </section>
@@ -174,29 +174,31 @@ const repo = "https://github.com/albetnov/dyad";
                   Progress out.
                 </h3>
                 <p>
-                  An agent claims a task, reads its execution bundle, and records progress against
-                  the same project ledger.
+                  An agent resolves a task's context, claims it locally, and edits the same
+                  workspace files used by the rest of the team.
                 </p>
-                <small>MCP connects the agent to Dyad’s structured tools.</small>
+                <small>
+                  Shell and filesystem access connect agents to current project documents.
+                </small>
               </div>
               <div class="terminal">
                 <div class="terminal-bar">
-                  <span>AGENT / MCP</span>
+                  <span>AGENT / SHELL</span>
                   <span>ABBREVIATED ACTIVITY</span>
                 </div>
                 <div class="terminal-body">
                   <p>
-                    <i>›</i> start_task <span>TSK-24</span>
+                    <i>›</i> dyad context resolve <span>TASK_UUID</span>
                   </p>
-                  <p class="dim">&nbsp; Read task, scopes &amp; open questions</p>
+                  <p class="dim">&nbsp; Read the task and related file references</p>
                   <p>
-                    <i>›</i> record_decision <span>→ DEC-7</span>
+                    <i>›</i> dyad task claim <span>TASK_UUID</span>
                   </p>
-                  <p class="dim">&nbsp; Document the token rotation choice</p>
+                  <p class="dim">&nbsp; Edit workspace files with normal tools</p>
                   <p>
-                    <i>›</i> update_task_status <span>→ TSK-24</span>
+                    <i>›</i> dyad task complete <span>TASK_UUID</span>
                   </p>
-                  <p class="success">✓ Progress recorded in the ledger</p>
+                  <p class="success">✓ Validated changes are ready for Git</p>
                 </div>
               </div>
             </div>
@@ -224,7 +226,7 @@ const repo = "https://github.com/albetnov/dyad";
                   <p class="selected-line">▌ TSK-24 &nbsp; OAuth middleware &nbsp; IN PROGRESS</p>
                   <p>&nbsp; Q-8 &nbsp;&nbsp;&nbsp;&nbsp; Token rotation policy &nbsp; OPEN</p>
                   <p class="dim">&nbsp; DEC-7 &nbsp; Refresh token rotation</p>
-                  <p class="success">Enter a record to inspect its context</p>
+                  <p class="success">Open a task to inspect its context</p>
                 </div>
               </div>
             </div>
@@ -283,14 +285,15 @@ const repo = "https://github.com/albetnov/dyad";
           </div>
           <div>
             <p>
-              Dyad stores its SQLite ledger and attachments under your XDG config directory. The
-              same records are available through the terminal, CLI and MCP.
+              Dyad stores durable tasks, decisions, questions, and project context in the
+              repository's
+              <code>.dyad/</code> directory. The CLI and terminal interface read the same files.
             </p>
             <p>
-              Want a reviewable copy in your repository? <code>dyad sync</code> is opt-in and
-              produces a derived mirror; the local database remains the source of truth.
+              Search indexes and local coordination data stay in user cache and state directories.
+              They can be rebuilt without changing the authoritative workspace documents.
             </p>
-            <div class="path">~/.config/dyad/ &nbsp; ↳ &nbsp; dyad.db + attachments/</div>
+            <div class="path">.dyad/ &nbsp; ↳ &nbsp; tasks/ · decisions/ · questions/</div>
           </div>
         </div>
       </section>
@@ -302,9 +305,9 @@ const repo = "https://github.com/albetnov/dyad";
             to the same page.
           </h2>
           <p>
-            Download a prebuilt binary from GitHub Releases—no Go installation needed. Choose the
-            archive for your operating system and architecture, verify it against
-            <code>checksums.txt</code>, and put the binary on your PATH.
+            When the first prerelease is published, download its binary from GitHub Releases—no Go
+            installation needed. Choose the archive for your operating system and architecture,
+            verify it against <code>checksums.txt</code>, and put the binary on your PATH.
           </p>
           <p class="access">
             Repository access may be required to download releases while Dyad is private.
@@ -319,21 +322,22 @@ const repo = "https://github.com/albetnov/dyad";
             <span>TERMINAL</span>
           </div>
           <pre><code><span># In your project</span>
-dyad setup
-dyad</code></pre>
+dyad init
+dyad tui</code></pre>
           <p>
-            Run <code>dyad --help</code> for commands and <code>?</code> in the dashboard for keys.
+            Run <code>dyad --help</code> for commands and <code>dyad tui</code> to open the terminal
+            interface.
           </p>
         </div>
         <div class="agent-install">
           <h3>Let your coding agent set it up</h3>
           <p>Paste this into an agent with shell access from your project directory:</p>
           <div class="prompt-container">
-            <pre><code id="agent-install-prompt">Install Dyad from https://github.com/albetnov/dyad/releases.
-Choose the archive for this machine, verify it against checksums.txt,
-and put the dyad binary on PATH. Then run `dyad setup --yes` in this
-repository and confirm with `dyad task list`. Keep Dyad state in
-~/.config/dyad/. Release downloads may require repository access.</code></pre>
+            <pre><code id="agent-install-prompt">When the new-Dyad prerelease is published, install its exact version from
+https://github.com/albetnov/dyad/releases. Verify the archive against
+checksums.txt and preserve any existing Classic dyad binary separately.
+In this repository, run dyad init, dyad validate, and dyad coord init.
+Review the Classic migration dry-run before deciding whether to apply.</code></pre>
             <button
               type="button"
               class="copy-prompt"
@@ -369,8 +373,10 @@ repository and confirm with `dyad task list`. Keep Dyad state in
             </button>
           </div>
           <span class="copy-status" role="status" aria-live="polite"></span>
-          <p>Prefer building from source? With Go 1.27+, run:</p>
-          <pre class="source-command"><code>go install github.com/albetnov/dyad/cmd/dyad@latest</code></pre>
+          <p>
+            After publication, install the exact prerelease from source with Go 1.27.3 or newer:
+          </p>
+          <pre class="source-command"><code>go install github.com/albetnov/dyad/cmd/dyad@v1.0.0-preview.1</code></pre>
         </div>
       </section>
     </main>

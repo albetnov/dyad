@@ -1,120 +1,99 @@
 # Dyad
 
 Dyad is a local-first coordination system for developers and AI coding agents.
-The new Dyad preview keeps durable project knowledge in version-controlled
-Markdown, rebuilds its search index from those files, and stores local agent
-leases outside the repository.
+Durable tasks, decisions, questions, and project context live as versioned
+Markdown under `.dyad/`; indexes and local coordination state can be rebuilt
+or kept outside the repository.
 
-## Preview status
+## Preview release
 
-The first public build is `v1.0.0-preview.1`. It is experimental; command and
-workflow changes may happen before stable `v1.0.0`. Dyad Classic remains
-available as the separate `dyad` executable while the new product is released
-as `dyad-preview`.
+The first new-Dyad release is planned as `v1.0.0-preview.1`. It is experimental
+and may include breaking changes before stable `v1.0.0`.
 
-## Install
-
-With Go 1.27.3 or newer:
+When the release is published, install its exact version with Go 1.27.3 or
+newer. `go install` writes a binary named `dyad`; preserve a Classic copy
+before installing over an existing executable.
 
 ```bash
-go install github.com/albetnov/dyad/cmd/dyad-preview@v1.0.0-preview.1
+go install github.com/albetnov/dyad/cmd/dyad@v1.0.0-preview.1
 ```
 
-Or download the matching Linux, macOS, or Windows archive (amd64 or arm64) from
-[GitHub Releases](https://github.com/albetnov/dyad/releases). Verify the
-archive using the release's `checksums.txt` before installing the
-`dyad-preview` executable. Full install, update, rollback, and uninstall steps
-are in the [preview guide](docs/preview-guide.md).
+For a source checkout, run `scripts/install_local.sh`. It refuses to replace an
+existing `dyad` binary unless `--replace-existing` is given; replacement keeps
+the previous executable at `~/.local/bin/dyad.classic-backup` for rollback.
 
 Confirm the installed build:
 
 ```bash
-dyad-preview version
+dyad version
 ```
 
 ## Quick start
 
 ```bash
 cd ~/projects/my-app
-dyad-preview init
-dyad-preview validate
-dyad-preview coord init
-dyad-preview ready
-dyad-preview tui
+dyad init
+dyad validate
+dyad coord init
+dyad ready
+dyad tui
 ```
 
-`init` creates `.dyad/` without overwriting existing content. Review and
-commit the workspace documents that belong in the repository. The coordinator
-asks for confirmation before creating a local ownership domain; scripts must
-pass `--confirm-no-prior-workers` only after confirming no old worker remains.
+`init` creates `.dyad/` without overwriting existing content. Review and commit
+the workspace documents that belong in the repository. Search indexes and
+local coordination data use platform user cache and state directories.
 
-For a fresh agent, read `AGENTS.md` and `.dyad/CONTEXT.md`, then run:
+For a fresh agent, read `AGENTS.md` and `.dyad/CONTEXT.md`, then resolve its
+assigned task:
 
 ```bash
-dyad-preview context resolve TASK_UUID
+dyad context resolve TASK_UUID
 ```
 
-The result points to relevant files and preserves progressive reading instead
-of injecting all project history into one prompt.
+The result points to relevant files so agents can read context progressively.
 
-## Agent playbooks
+## Classic preservation and migration
 
-The repository includes two optional Agent Skills. An agent can read the
-selected `SKILL.md` from this checkout; `dyad-preview` does not install agent
-settings or skills.
+The `classic` branch and existing `v0.x` tags preserve Dyad Classic's source
+history. The read-only migration command can copy selected Classic records
+into new `.dyad/` workspaces. It leaves the Classic XDG database, attachments,
+and source projects intact.
 
-| Skill | Purpose |
-| --- | --- |
-| [`dyad-planning`](skills/dyad-planning/SKILL.md) | Track meaningful work with tasks and acceptance criteria. |
-| [`dyad-migration`](skills/dyad-migration/SKILL.md) | Port existing Markdown specifications, task lists, and decision logs. |
-
-## Classic coexistence and migration
-
-Classic remains `dyad`, with its existing XDG database and attachment store.
-The new product is `dyad-preview`; it does not replace that command or write to
-the Classic ledger. New workspace documents live in `.dyad/`. The preview's
-index and local coordination data use platform user cache/state directories.
-
-Classic migration is read-only by default and writes only when explicitly run
-with `--apply` after a complete, valid dry run:
+Start with a dry run and a destination outside all registered Classic project
+roots:
 
 ```bash
-dyad-preview migrate classic --destination "$HOME/dyad-migration"
+mkdir -p "$HOME/dyad-migration"
+dyad migrate classic --destination "$HOME/dyad-migration"
 ```
 
 Read the [migration guide](docs/migration-guide.md) before applying a plan.
-The Classic source database and attachments remain available after migration.
+The migration guide explains project selection, review, apply, validation,
+and recovery.
 
-## Common commands
+## Skills
 
-```text
-dyad-preview init [PATH]                 create a workspace safely
-dyad-preview validate [PATH]             validate documents and references
-dyad-preview ready                       list tasks ready to claim
-dyad-preview search QUERY                search the current workspace
-dyad-preview context resolve TASK_UUID   discover bounded task context
-dyad-preview tui                         open the terminal interface
-dyad-preview migrate classic             dry-run Classic migration
-```
-
-Run `dyad-preview --help` or `dyad-preview <command> --help` for the full
-command and flag reference.
+The repository includes `dyad-planning` and `dyad-migration` Agent Skills.
+Agents can read their `SKILL.md` files from this checkout; the Dyad CLI does
+not install agent settings or skills.
 
 ## Documentation
 
-- [Preview install and onboarding guide](docs/preview-guide.md)
+- [Install, update, rollback, and uninstall](docs/preview-guide.md)
 - [Workspace protocol v1](docs/protocol/v1.md)
 - [Classic migration guide](docs/migration-guide.md)
 - [New Dyad product contract](docs/new-dyad.md)
 - [New Dyad architecture](docs/architecture-new-dyad.md)
 - [Classic specification](docs/specification.md)
+- [Classic architecture reference](docs/architecture.md)
 - [Engineering guide](AGENTS.md)
 
 ## Uninstall
 
-Remove only the `dyad-preview` executable from your Go bin directory or the
-location where the release archive was installed. This leaves `.dyad/`, the
-preview's local cache/state, and Classic's `dyad` executable and data alone.
+Remove the `dyad` executable from its installation directory. Keep
+`dyad.classic-backup` if you may need to restore the Classic executable. This
+does not remove `.dyad/` documents, local index/coordinator data, or Classic
+XDG data.
 
 ## License
 
