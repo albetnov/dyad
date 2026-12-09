@@ -28,9 +28,11 @@ var ErrNoProjects = errors.New("no Classic projects selected")
 var ErrPlanNotReady = errors.New("Classic migration plan is not ready to apply")
 
 // Options selects source projects, destinations, and explicit unknown-table
-// archives. Empty ProjectIDs means every source project.
+// archives. SelectionPath chooses the unique registered project containing
+// that path. With neither SelectionPath nor ProjectIDs, every project is used.
 type Options struct {
 	ProjectIDs    []int64
+	SelectionPath string
 	Destination   string
 	ArchiveTables map[string]string
 }
@@ -214,7 +216,16 @@ func Build(ctx context.Context, source Source, options Options) (Plan, error) {
 	if err != nil {
 		return Plan{}, fmt.Errorf("read Classic migration source: %w", err)
 	}
+	if options.SelectionPath != "" && len(options.ProjectIDs) != 0 {
+		return Plan{}, fmt.Errorf("select Classic project: selection path and project IDs cannot be combined")
+	}
 	projects := selectProjects(snapshot.Projects, options.ProjectIDs)
+	if options.SelectionPath != "" {
+		projects, err = selectProjectByPath(snapshot.Projects, options.SelectionPath)
+		if err != nil {
+			return Plan{}, err
+		}
+	}
 	if len(projects) == 0 {
 		return Plan{}, ErrNoProjects
 	}

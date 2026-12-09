@@ -32,9 +32,18 @@ func TestCommandHelpDocumentsDryRunAndExplicitApply(t *testing.T) {
 	if err := command.Execute(); err != nil {
 		t.Fatalf("Execute help error = %v", err)
 	}
-	for _, expected := range []string{"--apply", "--archive-table", "--database", "--json"} {
+	for _, expected := range []string{"--apply", "--archive-table", "--database", "--json", "--project", "--all", "current project"} {
 		if !strings.Contains(output.String(), expected) {
 			t.Fatalf("help output missing %q:\n%s", expected, output.String())
 		}
+	}
+}
+
+func TestAllAndProjectFlagsCannotBeCombined(t *testing.T) {
+	var output bytes.Buffer
+	command := NewCommand(&output)
+	command.SetArgs([]string{"classic", "--all", "--project", "1"})
+	if err := command.Execute(); err == nil || !strings.Contains(err.Error(), "--all cannot be combined") {
+		t.Fatalf("expected selection error, got %v", err)
 	}
 }

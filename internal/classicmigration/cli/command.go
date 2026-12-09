@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strconv"
 	"strings"
 
@@ -24,12 +25,15 @@ func NewCommand(out io.Writer) *cobra.Command {
 	root := &cobra.Command{Use: "migrate", Short: "Export preserved Classic data into new-Dyad workspaces", Args: cobra.NoArgs}
 	var databasePath, attachmentsPath, configPath, destination string
 	var projectArgs, archiveArgs []string
-	var apply, asJSON bool
+	var apply, asJSON, all bool
 	classic := &cobra.Command{
 		Use:   "classic",
 		Short: "Dry-run or explicitly apply a one-way Classic migration",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if all && len(projectArgs) > 0 {
+				return fmt.Errorf("--all cannot be combined with --project")
+			}
 			paths, err := config.ResolvePaths()
 			if err != nil {
 				return err
@@ -47,6 +51,13 @@ func NewCommand(out io.Writer) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			var selectionPath string
+			if !all && len(projectIDs) == 0 {
+				selectionPath, err = os.Getwd()
+				if err != nil {
+					return fmt.Errorf("determine current directory: %w", err)
+				}
+			}
 			archiveTables, err := parseArchiveTables(archiveArgs)
 			if err != nil {
 				return err
@@ -56,7 +67,7 @@ func NewCommand(out io.Writer) *cobra.Command {
 				return err
 			}
 			plan, buildErr := classicmigration.Build(cmd.Context(), source, classicmigration.Options{
-				ProjectIDs: projectIDs, Destination: destination, ArchiveTables: archiveTables,
+				ProjectIDs: projectIDs, SelectionPath: selectionPath, Destination: destination, ArchiveTables: archiveTables,
 			})
 			var applied *classicmigration.ApplyResult
 			if buildErr == nil && apply && plan.Report.Ready {
@@ -92,7 +103,8 @@ func NewCommand(out io.Writer) *cobra.Command {
 	classic.Flags().StringVar(&databasePath, "database", "", "read-only Classic SQLite database path (default: XDG config)")
 	classic.Flags().StringVar(&attachmentsPath, "attachments", "", "Classic attachment directory (default: XDG config)")
 	classic.Flags().StringVar(&configPath, "config", "", "Classic config.toml path (default: XDG config)")
-	classic.Flags().StringArrayVar(&projectArgs, "project", nil, "Classic numeric project ID to include (repeatable; default: all)")
+	classic.Flags().StringArrayVar(&projectArgs, "project", nil, "Classic numeric project ID to include (repeatable; default: current project)")
+	classic.Flags().BoolVar(&all, "all", false, "select all Classic projects instead of the current project")
 	classic.Flags().StringVar(&destination, "destination", "", "existing destination directory; multiple projects use PROJ-n subdirectories")
 	classic.Flags().StringArrayVar(&archiveArgs, "archive-table", nil, "archive an unknown Classic table as NAME=REASON (repeatable)")
 	classic.Flags().BoolVar(&apply, "apply", false, "write the migration only when the dry-run report is complete and conflict-free")

@@ -21,17 +21,22 @@ the source database into Git.
 
 ## Dry run
 
-Run the planner without `--apply`:
+From the registered Classic project root or a directory inside it, run the
+planner without `--apply`:
 
 ```sh
 dyad migrate classic --destination "$HOME/dyad-migration"
 ```
 
-The command reports each project's destination, source digest, record-family
+The current directory must match exactly one registered Classic project; if it
+matches none or multiple projects, the command asks for explicit selection. Use
+`--project N` to select a numeric Classic project ID (repeat for several), or
+`--all` to select every registered project. `--all` and `--project` cannot be
+combined. Omitting `--destination` targets each selected project's registered
+root. The command reports each project's destination, source digest, record-family
 counts, identifier mappings, attachment hashes, diagnostics, and unsupported
-tables. Add `--json` for machine-readable output. Use `--project N` to select a
-numeric Classic project ID; repeat the flag to select more than one project.
-When multiple projects are selected, the destination contains `PROJ-N` child
+tables. Add `--json` for machine-readable output. When multiple projects are
+selected with a destination, it contains `PROJ-N` child
 directories. For an unknown source table, migration remains blocked until its
 data is explicitly archived with `--archive-table NAME=REASON`.
 
@@ -45,7 +50,9 @@ target documents as a substitute for repairing the source.
 
 ## Apply
 
-Apply only after the full report is complete, ready, and conflict-free:
+Apply only after the full report is complete, ready, and conflict-free. Run
+from the same project directory and use the same selection and destination as
+the dry run:
 
 ```sh
 dyad migrate classic \

@@ -497,7 +497,16 @@ Inspect the existing Dyad Classic TUI and preserve valuable interaction patterns
 
 Do not rebuild working UI infrastructure without justification.
 
-The TUI, CLI, and optional MCP interface should operate over the same underlying domain logic.
+The TUI, CLI, and optional MCP interface operate over the same underlying domain logic.
+
+The optional `dyad mcp` stdio server provides typed `validate_workspace`,
+`resolve_context`, `claim_task`, and `complete_task` tools with structured
+inputs and successful results. The `workspace` and `coordination` command
+gateways remain available for other operations and existing clients. Both use
+the same lease and explicit confirmation requirements as the CLI. The server
+does not access the Classic ledger; clients configure it separately from a
+Classic server. Filesystem authoring remains the interface for creating or
+editing workspace documents.
 
 Do not implement separate coordination semantics for each interface.
 
@@ -608,7 +617,23 @@ Keyboard navigation, task actions, Markdown rendering, `NO_COLOR`, and the compa
 
 The fresh-agent path starts with repository instructions and the root `.dyad/CONTEXT.md`. Once an assignment is known, use `dyad context resolve TASK_UUID` with any relevant `--for-path PATH` values, then read the returned task, applicable directory context, and directly linked records. The resolver returns bounded references and provenance; it does not concatenate document bodies or follow every transitive link. Validate the workspace and update the task handoff before stopping.
 
-Classic migration is exposed as `dyad migrate classic`. It defaults to a write-free dry run of the XDG Classic ledger, reports every source family and record mapping, and hashes each attachment revision. Unknown source tables remain unsupported until explicitly archived with `--archive-table NAME=REASON`. Apply requires `--apply`, a complete report, valid generated documents, and a conflict-free target. Classic's database and attachment tree remain read-only; attachments are quarantined under ignored `.dyad/local/migrations/`, while the migration report stays reviewable under `.dyad/migrations/`. Existing files are never overwritten, and matching reruns are no-ops.
+`dyad setup [PATH]` interactively initializes the project workspace and offers
+agent instructions and the embedded planning and migration skills. Project
+scope is the default: it adds a managed section to `AGENTS.md` and installs
+skills under `.agents/skills/`. Explicit user scope installs universal user
+skills and configures Codex user `AGENTS.md`, honoring `CODEX_HOME`; it does not
+configure instructions for other agent types. Both scopes prepare the selected
+project workspace. `--dry-run` previews without writes; `--yes` accepts project
+defaults non-interactively, and `--scope user --yes` explicitly selects user
+scope. `setup skills`, `setup instructions`, and `setup update` are focused CLI
+actions. Setup records content hashes in `.dyad/setup.json` for project scope or
+`.agents/dyad/setup.json` under the user home for user scope. Updates require
+unchanged managed content and preserve surrounding user instructions; existing
+conflicts are reported rather than overwritten. Coordinator initialization
+remains a separate, explicitly acknowledged operation. User-scoped setup
+requires the user home and Codex home to be on the same filesystem volume.
+
+Classic migration is exposed as `dyad migrate classic`. It selects the unique Classic project containing the current directory by default; `--project` explicitly selects IDs and `--all` selects all projects. It defaults to a write-free dry run of the XDG Classic ledger, reports every source family and record mapping, and hashes each attachment revision. Unknown source tables remain unsupported until explicitly archived with `--archive-table NAME=REASON`. Apply requires `--apply`, a complete report, valid generated documents, and a conflict-free target. Classic's database and attachment tree remain read-only; attachments are quarantined under ignored `.dyad/local/migrations/`, while the migration report stays reviewable under `.dyad/migrations/`. Existing files are never overwritten, and matching reruns are no-ops.
 
 The initial dry run found 231 validation errors across 177 tasks. Under DEC-120, all affected acceptance criteria were repaired in the Classic source with original statuses preserved. The final read-only dry run covered all eight registered projects and 840 task documents: `ready=true`, `complete=true`, zero validation errors, zero conflicts, balanced source-family coverage, and zero unsupported tables. It created no target workspace files. Migration apply has not run for any registered project. Tests cover the fresh-agent handoff, valid apply, interrupted-run resume, matching no-op retry, conflicts, and invalid-task preservation.
 

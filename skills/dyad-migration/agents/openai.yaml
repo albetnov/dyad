@@ -1,4 +1,4 @@
 interface:
   display_name: Dyad Migration
-  short_description: Port existing Markdown plans into the Dyad ledger.
-  default_prompt: Use $dyad-migration to port this repository's Markdown into Dyad.
+  short_description: Migrate Classic or Markdown plans into Dyad.
+  default_prompt: Use $dyad-migration to migrate this project's planning data into Dyad.

@@ -32,16 +32,18 @@ dyad version
 
 ```bash
 cd ~/projects/my-app
-dyad init
+dyad setup
 dyad validate
 dyad coord init
 dyad ready
 dyad tui
 ```
 
-`init` creates `.dyad/` without overwriting existing content. Review and commit
-the workspace documents that belong in the repository. Search indexes and
-local coordination data use platform user cache and state directories.
+`setup` interactively prepares `.dyad/`, agent instructions, and skills; it
+defaults to project scope. Use `dyad setup --dry-run` to preview, or
+`dyad setup --yes` for non-interactive project defaults. Review and commit the
+project files that belong in the repository. Search indexes and local
+coordination data use platform user cache and state directories.
 
 For a fresh agent, read `AGENTS.md` and `.dyad/CONTEXT.md`, then resolve its
 assigned task:
@@ -59,8 +61,8 @@ history. The read-only migration command can copy selected Classic records
 into new `.dyad/` workspaces. It leaves the Classic XDG database, attachments,
 and source projects intact.
 
-Start with a dry run and a destination outside all registered Classic project
-roots:
+From inside a registered Classic project, start with a dry run and a destination
+outside all registered Classic project roots:
 
 ```bash
 mkdir -p "$HOME/dyad-migration"
@@ -73,9 +75,8 @@ and recovery.
 
 ## Skills
 
-The repository includes `dyad-planning` and `dyad-migration` Agent Skills.
-Agents can read their `SKILL.md` files from this checkout; the Dyad CLI does
-not install agent settings or skills.
+The repository includes `dyad-planning` and `dyad-migration` Agent Skills;
+project setup can install them for agents.
 
 ## Documentation
 

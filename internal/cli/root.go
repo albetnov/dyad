@@ -14,6 +14,7 @@ import (
 	"github.com/albetnov/dyad/internal/document"
 	"github.com/albetnov/dyad/internal/index"
 	indexsqlite "github.com/albetnov/dyad/internal/index/sqlite"
+	"github.com/albetnov/dyad/internal/setup"
 	"github.com/albetnov/dyad/internal/version"
 	"github.com/albetnov/dyad/internal/workspace"
 	"github.com/spf13/cobra"
@@ -53,6 +54,7 @@ func NewRootCommand(out, errOut io.Writer, extensions ...*cobra.Command) *cobra.
 	root.AddCommand(
 		newVersionCommand(out),
 		newInitCommand(service, out),
+		newSetupCommand(setup.NewService(git, service), out),
 		newValidateCommand(service, out),
 		newContextCommand(service, out),
 		newSearchCommand(git, out),

@@ -37,8 +37,8 @@ does not change the product's repository-document authority contract.
 - The migration source adapter is read-only. Migration apply may write only to
   the explicitly selected destination and never edits or deletes Classic
   source data.
-- MCP is not part of the new runtime. Preserve stdout for command output;
-  diagnostics go to stderr.
+- The new MCP adapter uses workspace and coordination operations. Preserve
+  stdout for command output and MCP protocol messages; diagnostics go to stderr.
 - Never do blocking I/O in Bubble Tea `Update`; use `tea.Cmd`.
 - Business logic belongs in domain packages, not CLI or TUI adapters.
 - Run `gofmt`, `go vet ./...`, and `go test ./...` before declaring code work
@@ -100,8 +100,10 @@ internal/
   index/sqlite/                 # XDG cache adapter
   coordination/                 # readiness, leases, guarded lifecycle
   coordination/sqlite/          # XDG state adapter
+  setup/                        # workspace and agent onboarding
   cli/                   # CLI adapter
   tui/                   # Bubble Tea UI adapter
+  mcp/                   # new-Dyad MCP adapter
   classicmigration/             # one-way migration plan and apply rules
   classicmigration/cli/         # explicit migration command
   classicmigration/classic/     # read-only Classic source adapter
@@ -117,7 +119,8 @@ Classic storage into ordinary commands.
 
 The Classic feature and store packages remain because the importer uses their
 read services. Runtime-only Classic surfaces—including its app composition,
-CLI, MCP server, TUI, setup, and web server—are retired from `main`.
+CLI, MCP server, TUI, setup, and web server—are retired from `main`. The new
+MCP adapter is separate from the Classic server used for self-tracking.
 
 ## 4. Go conventions
 

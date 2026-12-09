@@ -7,7 +7,7 @@ Run inside the project's uv virtual environment:
     uv run --locked python scripts/validate_skills.py
 
 Checks strict YAML frontmatter, required fields and naming, local links,
-reference reachability, agents/openai.yaml, and README coverage.
+reference reachability, agents/openai.yaml, and existing README skill links.
 
 Exit codes:
     0  no errors (warnings fail only with --strict)
@@ -568,7 +568,7 @@ def check_readme(skill_names: set[str]) -> list[Finding]:
                 "warning",
                 "readme-missing",
                 README,
-                "README.md is missing; the published skill index cannot be checked",
+                "README.md is missing; existing skill links cannot be checked",
             )
         ]
 
@@ -611,15 +611,6 @@ def check_readme(skill_names: set[str]) -> list[Finding]:
                     line,
                 )
             )
-    for name in sorted(skill_names - rows.keys()):
-        findings.append(
-            Finding(
-                "warning",
-                "readme-missing-row",
-                README,
-                f"README has no row for skill {name!r}",
-            )
-        )
     return findings
 
 

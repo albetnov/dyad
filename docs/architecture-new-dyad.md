@@ -169,7 +169,17 @@ Missing databases, including orphaned WAL/SHM sidecars, are recreated from sourc
 
 The native filesystem and shell are the primary integration model. The minimal command surface is expected to cover `init`, `validate`, `ready`, `search`, `task claim/release/transfer/complete`, and `doctor`; final names and flags are not fixed here. Commands validate input, call shared domain services, and produce human and structured output.
 
-The TUI is required for the first preview and uses the same services. It provides per-workspace task queues/tree/detail, rendered Markdown, decision navigation, search, diagnostics, essential lifecycle/ownership operations, and recovery guidance. Cross-project Glance, release cutting, rich attachment-revision management, advanced graph visualization, and optional web are deferred by default. MCP may be added when adoption evidence shows a workflow that shell/filesystem access cannot support; existing tool-name parity is not a requirement.
+Project onboarding is a separate `setup` service and CLI form. It composes the
+existing workspace initializer with embedded repository skill files and a
+bounded managed instruction section. Project scope is the default; explicit
+user scope targets universal user skills and Codex user instructions. Setup
+preflights target files, refuses conflicts and symlinks, and records hashes of
+its managed content so later updates do not replace user edits. Project setup
+metadata lives at `.dyad/setup.json`; user setup metadata is under the user
+home. These metadata files track setup ownership, not task state or leases.
+The workspace-only `init` contract remains unchanged (DEC-130, DEC-131).
+
+The TUI is required for the first preview and uses the same services. It provides per-workspace task queues/tree/detail, rendered Markdown, decision navigation, search, diagnostics, essential lifecycle/ownership operations, and recovery guidance. Cross-project Glance, release cutting, rich attachment-revision management, advanced graph visualization, and optional web are deferred by default. An optional stdio MCP adapter exposes typed validation, context resolution, claiming, and completion tools alongside command gateways through the same service composition (DEC-128); existing Classic tool-name parity is not a requirement. The adapter never opens Classic storage, and its catalog is separate from the Classic server used for this repository's transition-era ledger.
 
 ICM contributes hierarchical context discovery, progressive disclosure, scoped instructions, persistent artifacts, explicit contracts, validation gates, and fresh-agent traversal. Dyad deliberately adds stable document identity, dependency edges, validated lifecycle, Git worktree awareness, and local guarded ownership. MCPFS informs filesystem-native interaction patterns only; its read-only/developer-demo status does not establish the target's writable coordination model.
 
