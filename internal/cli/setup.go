@@ -14,23 +14,32 @@ import (
 func newSetupCommand(service *setup.Service, out io.Writer) *cobra.Command {
 	var dryRun, asJSON, yes bool
 	var scope string
+	var agents []string
 	command := &cobra.Command{
-		Use: "setup [PATH]", Short: "Prepare a Dyad workspace and universal project agent guidance",
-		Long: "Initialize a workspace and install agent instructions and skills without replacing user content. Project scope is the default; user scope installs universal skills and Codex user instructions. Run without flags in a terminal for an interactive form; use --yes for defaults or --dry-run to preview. Coordinator initialization remains separate.",
+		Use: "setup [PATH]", Short: "Prepare a Dyad workspace and configure agent clients",
+		Long: "Initialize a workspace, install agent instructions and skills, and configure selected clients for dyad mcp without replacing user content. Project scope is the default; user scope is explicit. Run without flags in a terminal for the interactive form; use --yes for detected-client defaults or --dry-run to preview. Use setup mcp --agent ID for one client. Client IDs: omp, opencode, claude, codex, pi, agy (Antigravity), cursor, copilot, zed; agy and zed support user scope only. Coordinator initialization remains separate.",
 		Args: cobra.MaximumNArgs(1),
 	}
 	command.PersistentFlags().BoolVarP(&yes, "yes", "y", false, "accept defaults for the selected scope without prompting")
-	command.PersistentFlags().BoolVar(&dryRun, "dry-run", false, "preview setup without writing project files")
+	command.PersistentFlags().BoolVar(&dryRun, "dry-run", false, "preview setup without writing files")
 	command.PersistentFlags().BoolVar(&asJSON, "json", false, "write a machine-readable result")
 	command.PersistentFlags().StringVar(&scope, "scope", "project", "agent configuration scope: project or user (user instructions apply to Codex)")
+	command.PersistentFlags().StringSliceVar(&agents, "agent", nil, "MCP client to configure (repeatable; setup mcp defaults to detected clients)")
 	run := func(mode string) func(*cobra.Command, []string) error {
 		return func(cmd *cobra.Command, args []string) error {
 			start := "."
 			if len(args) > 0 {
 				start = args[0]
 			}
+			if mode == "mcp" {
+				return runMCPSetup(cmd, service, out, start, scope, agents, dryRun, asJSON)
+			}
 			options := setup.Options{Instructions: mode != "skills", Skills: mode != "instructions", Update: mode == "update", Scope: scope}
+			configureMCP := mode == "full" || mode == "update"
 			interactive := mode == "full" && !yes && !dryRun
+			var selectedMCP []string
+			var mcpExpected string
+			var err error
 			if interactive {
 				if asJSON || !setupTerminal(cmd.InOrStdin()) || !setupTerminal(cmd.ErrOrStderr()) {
 					return fmt.Errorf("interactive setup requires a terminal; use --yes or --dry-run")
@@ -43,6 +52,31 @@ func newSetupCommand(service *setup.Service, out io.Writer) *cobra.Command {
 					return fmt.Errorf("setup scope: %w", err)
 				}
 				options.Scope = chosenScope
+				scope = chosenScope
+				clients, err := service.MCPClients(chosenScope)
+				if err != nil {
+					return err
+				}
+				defaults, err := service.DefaultMCPSelection(chosenScope)
+				if err != nil {
+					return err
+				}
+				selectedMCP = defaults
+				choices := make([]huh.Option[string], 0, len(clients))
+				for _, client := range clients {
+					label := client.Name
+					if !client.Supported {
+						label += fmt.Sprintf(" (%s scope unsupported)", chosenScope)
+					} else if !client.Detected {
+						label += " (not found)"
+					}
+					option := huh.NewOption(label, client.ID).Selected(client.Supported && client.Detected)
+					choices = append(choices, option)
+				}
+				mcpForm := huh.NewForm(huh.NewGroup(huh.NewMultiSelect[string]().Title("MCP clients to configure").Description("All Classic-supported clients are listed; unsupported scopes are labeled.").Options(choices...).Height(12).Value(&selectedMCP))).WithInput(cmd.InOrStdin()).WithOutput(cmd.ErrOrStderr()).WithAccessible(os.Getenv("ACCESSIBLE") != "")
+				if err := mcpForm.RunWithContext(cmd.Context()); err != nil {
+					return fmt.Errorf("MCP client selection: %w", err)
+				}
 				selected := []string{"instructions", "skills"}
 				instructionLabel, skillLabel := "Add Dyad guidance to AGENTS.md", "Install Dyad skills under .agents/skills"
 				if chosenScope == "user" {
@@ -65,6 +99,14 @@ func newSetupCommand(service *setup.Service, out io.Writer) *cobra.Command {
 						options.Skills = true
 					}
 				}
+				mcpPreview, err := service.ConfigureMCP(cmd.Context(), start, options.Scope, selectedMCP, "dyad", true, "")
+				if err != nil {
+					return err
+				}
+				mcpExpected = mcpPreview.PlanDigest
+				if err := writeMCPResult(cmd.ErrOrStderr(), mcpPreview); err != nil {
+					return err
+				}
 				preview, err := service.Run(cmd.Context(), start, true, options)
 				if err != nil {
 					return err
@@ -83,21 +125,68 @@ func newSetupCommand(service *setup.Service, out io.Writer) *cobra.Command {
 				}
 				options.ExpectedPlan = preview.PlanDigest
 			}
-			result, err := service.Run(cmd.Context(), start, dryRun, options)
+			if configureMCP && !interactive {
+				selectedMCP = agents
+				if len(selectedMCP) == 0 {
+					selectedMCP, err = service.DefaultMCPSelection(scope)
+					if err != nil {
+						return err
+					}
+				}
+			}
+			var mcpPreview setup.MCPResult
+			if configureMCP {
+				mcpPreview, err = service.ConfigureMCP(cmd.Context(), start, scope, selectedMCP, "dyad", true, mcpExpected)
+				if err != nil {
+					return err
+				}
+				mcpExpected = mcpPreview.PlanDigest
+			}
+			setupPreview, err := service.Run(cmd.Context(), start, true, options)
 			if err != nil {
 				return err
 			}
-			if asJSON {
-				return writeJSON(out, result)
+			if options.ExpectedPlan == "" {
+				options.ExpectedPlan = setupPreview.PlanDigest
 			}
-			return writeSetupResult(out, result)
+			result := setupPreview
+			mcpResult := mcpPreview
+			if !dryRun {
+				if configureMCP {
+					mcpResult, err = service.ConfigureMCP(cmd.Context(), start, scope, selectedMCP, "dyad", false, mcpExpected)
+					if err != nil {
+						return err
+					}
+				}
+				result, err = service.Run(cmd.Context(), start, false, options)
+				if err != nil {
+					if configureMCP && len(mcpResult.Actions) > 0 {
+						return fmt.Errorf("MCP entries were applied but workspace setup failed: %w", err)
+					}
+					return err
+				}
+			}
+			if asJSON {
+				if !configureMCP {
+					return writeJSON(out, result)
+				}
+				return writeJSON(out, map[string]any{"root": result.Root, "scope": result.Scope, "dry_run": result.DryRun, "plan_digest": result.PlanDigest, "actions": result.Actions, "mcp": mcpResult})
+			}
+			if err := writeSetupResult(out, result); err != nil {
+				return err
+			}
+			if configureMCP {
+				return writeMCPResult(out, mcpResult)
+			}
+			return nil
 		}
 	}
 	command.RunE = run("full")
 	for _, action := range []struct{ name, short string }{
+		{"mcp", "Configure Dyad's MCP server in supported clients"},
 		{"skills", "Add Dyad skills in the selected scope"},
 		{"instructions", "Add Dyad agent instructions in the selected scope"},
-		{"update", "Update unchanged Dyad-managed instructions and skills"},
+		{"update", "Update managed instructions, skills, and MCP entries"},
 	} {
 		child := &cobra.Command{Use: action.name + " [PATH]", Short: action.short, Args: cobra.MaximumNArgs(1)}
 		if action.name == "instructions" {
@@ -107,6 +196,46 @@ func newSetupCommand(service *setup.Service, out io.Writer) *cobra.Command {
 		command.AddCommand(child)
 	}
 	return command
+}
+
+func runMCPSetup(cmd *cobra.Command, service *setup.Service, out io.Writer, start, scope string, agents []string, dryRun, asJSON bool) error {
+	selected := agents
+	if len(selected) == 0 {
+		var err error
+		selected, err = service.DefaultMCPSelection(scope)
+		if err != nil {
+			return err
+		}
+	}
+	result, err := service.ConfigureMCP(cmd.Context(), start, scope, selected, "dyad", dryRun, "")
+	if err != nil {
+		return err
+	}
+	if asJSON {
+		return writeJSON(out, result)
+	}
+	return writeMCPResult(out, result)
+}
+
+func writeMCPResult(out io.Writer, result setup.MCPResult) error {
+	label := "Dyad MCP setup"
+	if result.DryRun {
+		label = "Dyad MCP setup preview"
+	}
+	if _, err := fmt.Fprintf(out, "%s (scope: %s):\n", label, result.Scope); err != nil {
+		return err
+	}
+	for _, item := range result.Actions {
+		if _, err := fmt.Fprintf(out, "  %-13s %-10s %s\n", item.Action, item.Client, item.Path); err != nil {
+			return err
+		}
+	}
+	for _, note := range result.Notes {
+		if _, err := fmt.Fprintf(out, "  note          %s\n", note); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func setupTerminal(stream any) bool {

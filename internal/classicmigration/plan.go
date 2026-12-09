@@ -132,6 +132,15 @@ type Plan struct {
 	source   Source
 }
 
+// DestinationRoots returns the project directories selected by the plan.
+func (p Plan) DestinationRoots() []string {
+	roots := make([]string, 0, len(p.projects))
+	for _, project := range p.projects {
+		roots = append(roots, project.Root)
+	}
+	return roots
+}
+
 type ProjectPlan struct {
 	Root              string              `json:"-"`
 	RunID             string              `json:"-"`

@@ -6,26 +6,133 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
+	"charm.land/huh/v2"
 	"github.com/albetnov/dyad/internal/classicmigration"
 	classicreader "github.com/albetnov/dyad/internal/classicmigration/classic"
 	"github.com/albetnov/dyad/internal/config"
+	"github.com/albetnov/dyad/internal/setup"
+	"github.com/mattn/go-isatty"
 	"github.com/spf13/cobra"
 )
 
 type migrationCommandResult struct {
-	Report classicmigration.Report       `json:"report"`
-	Apply  *classicmigration.ApplyResult `json:"apply,omitempty"`
+	Report  classicmigration.Report       `json:"report"`
+	Apply   *classicmigration.ApplyResult `json:"apply,omitempty"`
+	Cutover []cutoverResult               `json:"cutover,omitempty"`
+}
+
+type cutoverResult struct {
+	Setup        setup.Result    `json:"setup"`
+	MCP          setup.MCPResult `json:"mcp"`
+	options      setup.Options
+	selected     []string
+	configureMCP bool
+}
+
+func planCutovers(cmd *cobra.Command, service *setup.Service, roots, agents []string, userSkills, userMCP bool) ([]cutoverResult, error) {
+	var results []cutoverResult
+	for index, root := range roots {
+		for _, scope := range []string{"project", "user"} {
+			if scope == "user" && (index != 0 || (!userSkills && !userMCP)) {
+				continue
+			}
+			options := setup.Options{Scope: scope, Migrating: true, Instructions: scope == "project", Skills: scope == "project" || userSkills}
+			preview, err := service.Run(cmd.Context(), root, true, options)
+			if err != nil {
+				return nil, fmt.Errorf("preview %s agent instructions and skills: %w", scope, err)
+			}
+			target, err := filepath.EvalSymlinks(root)
+			if err != nil {
+				return nil, err
+			}
+			repository, err := filepath.EvalSymlinks(preview.Root)
+			if err != nil {
+				return nil, err
+			}
+			if target != repository {
+				return nil, fmt.Errorf("migration destination %s must be a Git repository root for agent cutover", root)
+			}
+			configureMCP := scope == "project" || userMCP
+			var mcp setup.MCPResult
+			selected := agents
+			if configureMCP {
+				if len(selected) == 0 {
+					selected, err = service.ClassicMCPSelection(root, scope)
+					if err != nil {
+						return nil, err
+					}
+					if scope == "project" {
+						detected, err := service.DefaultMCPSelection(scope)
+						if err != nil {
+							return nil, err
+						}
+						for _, id := range detected {
+							found := false
+							for _, existing := range selected {
+								if existing == id {
+									found = true
+									break
+								}
+							}
+							if !found {
+								selected = append(selected, id)
+							}
+						}
+					}
+				}
+				mcp, err = service.MigrateMCP(cmd.Context(), root, scope, selected, "dyad", true, "")
+				if err != nil {
+					return nil, fmt.Errorf("preview %s MCP: %w", scope, err)
+				}
+				if cmd.Flags().Changed("apply") {
+					for _, action := range mcp.Actions {
+						if action.Action == "unavailable" {
+							return nil, fmt.Errorf("%s MCP client is unavailable; install it before applying migration", action.Client)
+						}
+					}
+				}
+			}
+			results = append(results, cutoverResult{Setup: preview, MCP: mcp, options: options, selected: selected, configureMCP: configureMCP})
+		}
+	}
+	return results, nil
+}
+
+func applyCutovers(cmd *cobra.Command, service *setup.Service, results []cutoverResult, _ []string, _, _ bool) error {
+	for i := range results {
+		item := &results[i]
+		item.options.ExpectedPlan = item.Setup.PlanDigest
+		result, err := service.Run(cmd.Context(), item.Setup.Root, false, item.options)
+		if err != nil {
+			return err
+		}
+		item.Setup = result
+		if item.configureMCP {
+			mcp, err := service.MigrateMCP(cmd.Context(), item.Setup.Root, item.options.Scope, item.selected, "dyad", false, item.MCP.PlanDigest)
+			if err != nil {
+				return err
+			}
+			item.MCP = mcp
+		}
+	}
+	return nil
 }
 
 // NewCommand creates the read-only Classic migration command subtree.
-func NewCommand(out io.Writer) *cobra.Command {
+func NewCommand(out io.Writer, services ...*setup.Service) *cobra.Command {
 	root := &cobra.Command{Use: "migrate", Short: "Export preserved Classic data into new-Dyad workspaces", Args: cobra.NoArgs}
 	var databasePath, attachmentsPath, configPath, destination string
 	var projectArgs, archiveArgs []string
-	var apply, asJSON, all bool
+	var apply, asJSON, all, userSkills, userMCP bool
+	var agents []string
+	var onboarding *setup.Service
+	if len(services) > 0 {
+		onboarding = services[0]
+	}
 	classic := &cobra.Command{
 		Use:   "classic",
 		Short: "Dry-run or explicitly apply a one-way Classic migration",
@@ -33,6 +140,9 @@ func NewCommand(out io.Writer) *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if all && len(projectArgs) > 0 {
 				return fmt.Errorf("--all cannot be combined with --project")
+			}
+			if onboarding == nil {
+				return fmt.Errorf("migration agent setup service is unavailable")
 			}
 			paths, err := config.ResolvePaths()
 			if err != nil {
@@ -69,6 +179,44 @@ func NewCommand(out io.Writer) *cobra.Command {
 			plan, buildErr := classicmigration.Build(cmd.Context(), source, classicmigration.Options{
 				ProjectIDs: projectIDs, SelectionPath: selectionPath, Destination: destination, ArchiveTables: archiveTables,
 			})
+			if buildErr == nil && apply && plan.Report.Ready && !asJSON && migrationTerminal(cmd.InOrStdin()) && migrationTerminal(cmd.ErrOrStderr()) {
+				if !cmd.Flags().Changed("user-skills") {
+					if err := huh.NewForm(huh.NewGroup(huh.NewConfirm().Title("Replace shared user Dyad skills?").Value(&userSkills))).WithInput(cmd.InOrStdin()).WithOutput(cmd.ErrOrStderr()).RunWithContext(cmd.Context()); err != nil {
+						buildErr = err
+					}
+				}
+				if buildErr == nil && !cmd.Flags().Changed("user-mcp") {
+					if err := huh.NewForm(huh.NewGroup(huh.NewConfirm().Title("Switch shared user Dyad MCP registrations?").Value(&userMCP))).WithInput(cmd.InOrStdin()).WithOutput(cmd.ErrOrStderr()).RunWithContext(cmd.Context()); err != nil {
+						buildErr = err
+					}
+				}
+			}
+			var cutovers []cutoverResult
+			if buildErr == nil && plan.Report.Ready {
+				cutovers, buildErr = planCutovers(cmd, onboarding, plan.DestinationRoots(), agents, userSkills, userMCP)
+			}
+			if buildErr == nil && apply && plan.Report.Ready && !asJSON && migrationTerminal(cmd.InOrStdin()) && migrationTerminal(cmd.ErrOrStderr()) {
+				if err := writeClassicMigrationReport(cmd.ErrOrStderr(), plan.Report, nil); err != nil {
+					_ = source.Close()
+					return err
+				}
+				if err := writeCutoverReport(cmd.ErrOrStderr(), cutovers); err != nil {
+					_ = source.Close()
+					return err
+				}
+				confirmed := false
+				if err := huh.NewForm(huh.NewGroup(huh.NewConfirm().Title("Apply this migration and agent cutover?").Value(&confirmed))).WithInput(cmd.InOrStdin()).WithOutput(cmd.ErrOrStderr()).RunWithContext(cmd.Context()); err != nil {
+					_ = source.Close()
+					return err
+				}
+				if !confirmed {
+					if err := source.Close(); err != nil {
+						return err
+					}
+					_, err := fmt.Fprintln(out, "Migration cancelled; no files changed.")
+					return err
+				}
+			}
 			var applied *classicmigration.ApplyResult
 			if buildErr == nil && apply && plan.Report.Ready {
 				result, applyErr := classicmigration.Apply(cmd.Context(), plan)
@@ -76,6 +224,9 @@ func NewCommand(out io.Writer) *cobra.Command {
 					buildErr = applyErr
 				} else {
 					applied = &result
+					if err := applyCutovers(cmd, onboarding, cutovers, agents, userSkills, userMCP); err != nil {
+						buildErr = fmt.Errorf("workspace migration was applied, but agent cutover did not finish; review and retry: %w", err)
+					}
 				}
 			}
 			closeErr := source.Close()
@@ -83,11 +234,17 @@ func NewCommand(out io.Writer) *cobra.Command {
 				return errors.Join(buildErr, closeErr)
 			}
 			if asJSON {
-				if err := writeJSON(out, migrationCommandResult{Report: plan.Report, Apply: applied}); err != nil {
+				if err := writeJSON(out, migrationCommandResult{Report: plan.Report, Apply: applied, Cutover: cutovers}); err != nil {
 					return err
 				}
 			} else {
 				if err := writeClassicMigrationReport(out, plan.Report, applied); err != nil {
+					return err
+				}
+				if err := writeCutoverReport(out, cutovers); err != nil {
+					return err
+				}
+				if _, err := fmt.Fprintln(out, "\nShared user skills and MCP registrations are changed only when selected; other projects may still use Classic."); err != nil {
 					return err
 				}
 			}
@@ -105,12 +262,44 @@ func NewCommand(out io.Writer) *cobra.Command {
 	classic.Flags().StringVar(&configPath, "config", "", "Classic config.toml path (default: XDG config)")
 	classic.Flags().StringArrayVar(&projectArgs, "project", nil, "Classic numeric project ID to include (repeatable; default: current project)")
 	classic.Flags().BoolVar(&all, "all", false, "select all Classic projects instead of the current project")
-	classic.Flags().StringVar(&destination, "destination", "", "existing destination directory; multiple projects use PROJ-n subdirectories")
+	classic.Flags().StringVar(&destination, "destination", "", "existing Git repository root; multiple projects use PROJ-n repository roots")
 	classic.Flags().StringArrayVar(&archiveArgs, "archive-table", nil, "archive an unknown Classic table as NAME=REASON (repeatable)")
 	classic.Flags().BoolVar(&apply, "apply", false, "write the migration only when the dry-run report is complete and conflict-free")
 	classic.Flags().BoolVar(&asJSON, "json", false, "write a machine-readable report")
+	classic.Flags().BoolVar(&userSkills, "user-skills", false, "also replace recognized shared user Dyad skills")
+	classic.Flags().BoolVar(&userMCP, "user-mcp", false, "also switch recognized shared user MCP registrations")
+	classic.Flags().StringSliceVar(&agents, "agent", nil, "MCP client to switch (repeatable; default: registered Classic and detected project clients)")
 	root.AddCommand(classic)
 	return root
+}
+
+func writeCutoverReport(out io.Writer, results []cutoverResult) error {
+	for _, item := range results {
+		if _, err := fmt.Fprintf(out, "\nAgent cutover (%s, %s):\n", item.Setup.Scope, item.Setup.Root); err != nil {
+			return err
+		}
+		for _, action := range item.Setup.Actions {
+			if _, err := fmt.Fprintf(out, "  %-12s %s\n", action.Action, action.Path); err != nil {
+				return err
+			}
+		}
+		for _, action := range item.MCP.Actions {
+			if _, err := fmt.Fprintf(out, "  %-12s %s %s\n", action.Action, action.Client, action.Path); err != nil {
+				return err
+			}
+		}
+		for _, note := range item.MCP.Notes {
+			if _, err := fmt.Fprintf(out, "  note         %s\n", note); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func migrationTerminal(stream any) bool {
+	file, ok := stream.(*os.File)
+	return ok && (isatty.IsTerminal(file.Fd()) || isatty.IsCygwinTerminal(file.Fd()))
 }
 
 func writeJSON(out io.Writer, value any) error {

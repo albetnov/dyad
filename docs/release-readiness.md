@@ -24,6 +24,21 @@ prerelease `v1.0.0-preview.1`; stable `v1.0.0` remains reserved (DEC-123). Proto
 schema evolution is independent of CLI semver (DEC-124). Repository
 visibility and external publication are still release actions, not CI checks.
 
+## Preparing a new-Dyad release
+
+Before running `scripts/release.sh`, add a `planned` release document under
+`.dyad/releases/` using the [release schema](protocol/v1.md#release--dyadreleasesmd).
+Set `version_tag` to the intended tag and leave `git_commit` empty; `git_tag`
+may be empty or match the version. Validate the workspace and commit the plan
+so the release tag includes it. The script requires a clean working tree, a
+valid workspace, exactly one matching planned release, and a tracked release
+document before it creates and pushes a tag.
+
+After the publishing workflow succeeds, review the release and its open
+questions, then update the document to `status: cut`, set `cut_at` and record
+the tag and commit. Validate and commit that follow-up change. New Dyad does
+not yet provide a guarded release-cut command, so this update is manual.
+
 ## Classic release CI
 
 The existing v0.2.0–v0.5.0 tags retain their historical CI results. In this checkout, the `classic` branch is local-only. Its tagged release workflow and `scripts/release.sh` require tag commits to be on `main`; a future Classic-only commit will not publish through that guard. A new Classic release from the `classic` line needs a separate ancestry check and release flow on that line before pushing a version tag. This cutover created or pushed no tags and changed no remote state.

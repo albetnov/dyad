@@ -2,6 +2,13 @@ package cli
 
 import (
 	"bytes"
+	"context"
+	"os"
+	"path/filepath"
+
+	"github.com/albetnov/dyad/internal/setup"
+	"github.com/albetnov/dyad/internal/workspace"
+	"github.com/spf13/cobra"
 	"strings"
 	"testing"
 )
@@ -45,5 +52,35 @@ func TestAllAndProjectFlagsCannotBeCombined(t *testing.T) {
 	command.SetArgs([]string{"classic", "--all", "--project", "1"})
 	if err := command.Execute(); err == nil || !strings.Contains(err.Error(), "--all cannot be combined") {
 		t.Fatalf("expected selection error, got %v", err)
+	}
+}
+
+type cutoverGit struct{ root string }
+
+func (g cutoverGit) TopLevel(context.Context, string) (string, error)        { return g.root, nil }
+func (g cutoverGit) IsIgnored(context.Context, string, string) (bool, error) { return false, nil }
+
+func TestCutoverPreviewAndApply(t *testing.T) {
+	root := t.TempDir()
+	git := cutoverGit{root: root}
+	svc := setup.NewService(git, workspace.NewService(git))
+	cmd := &cobra.Command{}
+	plans, err := planCutovers(cmd, svc, []string{root}, []string{"codex"}, false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".dyad")); !os.IsNotExist(err) {
+		t.Fatalf("preview wrote workspace: %v", err)
+	}
+	if err := os.Mkdir(filepath.Join(root, ".dyad"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := applyCutovers(cmd, svc, plans, nil, false, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"AGENTS.md", ".agents/skills/dyad-planning/SKILL.md", ".codex/config.toml"} {
+		if _, err := os.Stat(filepath.Join(root, name)); err != nil {
+			t.Fatalf("missing %s: %v", name, err)
+		}
 	}
 }

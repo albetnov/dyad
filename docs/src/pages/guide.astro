@@ -370,7 +370,7 @@ dyad task claim TASK_UUID
 dyad task heartbeat TASK_UUID
 dyad task complete TASK_UUID
 dyad tui
-dyad migrate classic --destination PATH</code></pre>
+dyad migrate classic</code></pre>
             <p>
               The terminal interface shows workspace tasks, their context, search results, and
               coordination diagnostics. It uses the same workspace and coordination services as the
@@ -406,11 +406,13 @@ dyad migrate classic --destination PATH</code></pre>
               and attachment store in read-only mode. A normal run is a dry-run report; it writes no
               destination files.
             </p>
-            <pre><code>dyad migrate classic --destination PATH</code></pre>
+            <pre><code>dyad migrate classic
+dyad migrate classic --apply</code></pre>
             <p>
               Review the complete report before deciding whether to apply. Apply writes new
-              <code>.dyad/</code> files into the selected destination and leaves the Classic
-              database, attachments, and source projects intact. See the
+              <code>.dyad/</code> files and switches recognized project agent setup. Shared
+              user skills and MCP registrations are separate optional choices. The Classic
+              database and attachments remain intact. See the
               <a href="https://github.com/albetnov/dyad/blob/main/docs/migration-guide.md">
                 migration guide
               </a>

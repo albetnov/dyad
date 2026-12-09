@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
-# Tag a release, record it in the Dyad ledger, and push the tag.
+# Tag and push a release with a committed Dyad release plan.
 #
 # CI runs the full verification suite for the pushed tag before GoReleaser
-# publishes the GitHub release. Cut the recorded milestone once the workflow
-# succeeds, using the printed command.
+# publishes the GitHub release. Update the release document after publication.
 set -euo pipefail
 
 usage() {
@@ -48,36 +47,20 @@ go vet ./...
 go test ./...
 
 commit="$(git rev-parse HEAD)"
-remote="$(git remote get-url origin)"
 name="${tag#v}"
-
-classic_dyad="${DYAD_CLASSIC_BIN:-}"
-if [[ -z "$classic_dyad" && -x "${HOME}/.local/bin/dyad.classic-backup" ]]; then
-	classic_dyad="${HOME}/.local/bin/dyad.classic-backup"
-fi
-if [[ -z "$classic_dyad" ]]; then
-	classic_dyad="$(command -v dyad || true)"
-fi
-if [[ -z "$classic_dyad" || ! -x "$classic_dyad" ]] || ! "$classic_dyad" release --help >/dev/null 2>&1; then
-	printf 'error: Classic Dyad is required to record the release; set DYAD_CLASSIC_BIN to its executable\n' >&2
+release_path="$(go run ./scripts/releasecheck "$tag")"
+if ! git ls-files --error-unmatch -- ":(literal)$release_path" >/dev/null 2>&1; then
+	printf 'error: release document %s must be committed before tagging\n' "$release_path" >&2
 	exit 1
 fi
 
-release_id="$(
-	"$classic_dyad" release declare \
-		--name "dyad $name" \
-		--version "$tag" \
-		--git-commit "$commit" \
-		--git-tag "$tag" \
-		--git-remote "$remote" \
-		--json |
-		python3 -c 'import json, sys; print(json.load(sys.stdin)["id"])'
-)"
-
-git tag -a "$tag" -m "dyad $name"
+if [[ "$(git rev-parse HEAD)" != "$commit" || -n "$(git status --porcelain)" ]]; then
+	printf 'error: HEAD or working tree changed during release checks\n' >&2
+	exit 1
+fi
+git tag -a "$tag" "$commit" -m "dyad $name"
 git push origin "$tag"
 
-printf 'declared %s for %s\n' "$release_id" "$tag"
+printf 'release plan: %s\n' "$release_path"
 printf 'pushed %s; the release workflow builds it from %s\n' "$tag" "$commit"
-printf 'after the workflow succeeds, cut the milestone:\n'
-printf '  dyad release cut %s\n' "$release_id"
+printf 'after publication succeeds, update %s to status cut with cut_at and the tag commit, then validate and commit the change.\n' "$release_path"

@@ -7,13 +7,10 @@ explicit second step and refuses incomplete plans or conflicting target files.
 
 ## Prepare a destination
 
-Keep the Classic XDG configuration and attachments in place. Choose an
-existing destination directory outside any registered Classic project roots;
-the migration writes one `.dyad/` workspace per selected project. For example:
-
-```sh
-mkdir -p "$HOME/dyad-migration"
-```
+Keep the Classic XDG configuration and attachments in place. By default, each
+selected project's registered Git repository is its destination. An explicit
+destination must be an existing Git repository root; when selecting multiple
+projects, each `PROJ-N` child destination must be a Git repository root.
 
 The source defaults to the current user's Classic configuration, database,
 and attachment paths. Do not point it at a repository-local database or copy
@@ -25,7 +22,7 @@ From the registered Classic project root or a directory inside it, run the
 planner without `--apply`:
 
 ```sh
-dyad migrate classic --destination "$HOME/dyad-migration"
+dyad migrate classic
 ```
 
 The current directory must match exactly one registered Classic project; if it
@@ -55,14 +52,20 @@ from the same project directory and use the same selection and destination as
 the dry run:
 
 ```sh
-dyad migrate classic \
-  --destination "$HOME/dyad-migration" \
-  --apply
+dyad migrate classic --apply
 ```
 
 Apply rebuilds the plan from the current Classic source. Recheck the report if
-the source digest changed after the dry run. Existing files are never
-overwritten. Task, decision, question, release, and profile documents go into
+the source digest changed after the dry run. Existing migrated workspace files
+are never overwritten. Project agent instructions, skills and selected MCP clients are
+previewed and switched alongside the records. Recognized unmodified Classic
+content is replaced; customized or unrecognized content requires review.
+In a terminal, choose separately whether to switch shared user skills and shared
+user MCP registrations, then review and confirm the combined plan. For
+noninteractive use, `--user-skills` and `--user-mcp` opt into those respective
+shared changes; `--agent` selects MCP clients explicitly. User-level MCP
+changes affect all projects using that client. If they are not selected,
+shared Classic registrations remain active. Task, decision, question, release, and profile documents go into
 each project's `.dyad/` directory. Migrated attachments are quarantined under
 `.dyad/local/migrations/`; the review report is stored under
 `.dyad/migrations/`.
@@ -70,10 +73,10 @@ each project's `.dyad/` directory. Migrated attachments are quarantined under
 After apply, validate each generated workspace:
 
 ```sh
-dyad validate "$HOME/dyad-migration/PROJ-1"
+dyad validate
 ```
 
-Use the actual `PROJ-N` directory names in the report. Review privacy and
+For multiple projects, validate each destination in the report. Review privacy and
 provenance before promoting any quarantined attachment into tracked project
 content.
 

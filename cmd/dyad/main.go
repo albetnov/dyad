@@ -12,6 +12,6 @@ import (
 func main() {
 	os.Exit(cli.ExecuteWithCommands(
 		context.Background(), os.Args[1:], os.Stdout, os.Stderr,
-		classicmigrationcli.NewCommand(os.Stdout), mcp.NewCommand(),
+		classicmigrationcli.NewCommand(os.Stdout, cli.NewSetupService()), mcp.NewCommand(),
 	))
 }

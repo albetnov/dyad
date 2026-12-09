@@ -86,31 +86,66 @@ func (metaRow) TableName() string { return "index_meta" }
 // PathForWorktree returns the XDG user-cache path for one canonical worktree
 // path. It refuses any cache location that resolves inside the repository.
 func PathForWorktree(root string) (string, error) {
-	root, err := canonicalExistingPath(root)
+	_, dir, err := WorktreeIndexLocation(root)
 	if err != nil {
-		return "", fmt.Errorf("resolve worktree root: %w", err)
-	}
-	cacheRoot, err := os.UserCacheDir()
-	if err != nil {
-		return "", fmt.Errorf("resolve user cache directory: %w", err)
-	}
-	cacheRoot, err = canonicalPathForCreate(cacheRoot)
-	if err != nil {
-		return "", fmt.Errorf("resolve user cache path: %w", err)
-	}
-	if pathWithin(root, cacheRoot) {
-		return "", fmt.Errorf("user cache directory resolves inside the worktree; set XDG_CACHE_HOME outside the repository")
-	}
-	key := sha256.Sum256([]byte(root))
-	dir := filepath.Join(cacheRoot, "dyad", "new", "index", fmt.Sprintf("%x", key[:]))
-	dir, err = canonicalPathForCreate(dir)
-	if err != nil {
-		return "", fmt.Errorf("resolve derived index directory: %w", err)
+		return "", err
 	}
 	if pathWithin(root, dir) {
 		return "", fmt.Errorf("derived index directory resolves inside the worktree; set XDG_CACHE_HOME outside the repository")
 	}
 	return filepath.Join(dir, "index.sqlite"), nil
+}
+
+// WorktreeIndexLocation returns the canonical user-cache root and the lexical
+// per-worktree index directory beneath it. Existing symlinks in the derived
+// path are rejected instead of being resolved to a different destination.
+func WorktreeIndexLocation(root string) (string, string, error) {
+	root, err := canonicalExistingPath(root)
+	if err != nil {
+		return "", "", fmt.Errorf("resolve worktree root: %w", err)
+	}
+	cacheRoot, err := os.UserCacheDir()
+	if err != nil {
+		return "", "", fmt.Errorf("resolve user cache directory: %w", err)
+	}
+	cacheRoot, err = canonicalPathForCreate(cacheRoot)
+	if err != nil {
+		return "", "", fmt.Errorf("resolve user cache path: %w", err)
+	}
+	if pathWithin(root, cacheRoot) {
+		return "", "", fmt.Errorf("user cache directory resolves inside the worktree; set XDG_CACHE_HOME outside the repository")
+	}
+	key := sha256.Sum256([]byte(root))
+	dir := filepath.Join(cacheRoot, "dyad", "new", "index", fmt.Sprintf("%x", key[:]))
+	if err := rejectIndexPathLinks(cacheRoot, dir); err != nil {
+		return "", "", err
+	}
+	return cacheRoot, dir, nil
+}
+
+func rejectIndexPathLinks(cacheRoot, dir string) error {
+	rel, err := filepath.Rel(cacheRoot, dir)
+	if err != nil || filepath.IsAbs(rel) || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("derived index directory escapes the user cache root")
+	}
+	current := cacheRoot
+	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+		current = filepath.Join(current, part)
+		info, statErr := os.Lstat(current)
+		if errors.Is(statErr, os.ErrNotExist) {
+			continue
+		}
+		if statErr != nil {
+			return fmt.Errorf("inspect derived index path %s: %w", current, statErr)
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("derived index path component %s is a symlink", current)
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("derived index path component %s is not a directory", current)
+		}
+	}
+	return nil
 }
 
 // Open opens or creates the derived index. A missing or corrupt database is

@@ -618,22 +618,72 @@ Keyboard navigation, task actions, Markdown rendering, `NO_COLOR`, and the compa
 The fresh-agent path starts with repository instructions and the root `.dyad/CONTEXT.md`. Once an assignment is known, use `dyad context resolve TASK_UUID` with any relevant `--for-path PATH` values, then read the returned task, applicable directory context, and directly linked records. The resolver returns bounded references and provenance; it does not concatenate document bodies or follow every transitive link. Validate the workspace and update the task handoff before stopping.
 
 `dyad setup [PATH]` interactively initializes the project workspace and offers
-agent instructions and the embedded planning and migration skills. Project
-scope is the default: it adds a managed section to `AGENTS.md` and installs
-skills under `.agents/skills/`. Explicit user scope installs universal user
-skills and configures Codex user `AGENTS.md`, honoring `CODEX_HOME`; it does not
-configure instructions for other agent types. Both scopes prepare the selected
-project workspace. `--dry-run` previews without writes; `--yes` accepts project
-defaults non-interactively, and `--scope user --yes` explicitly selects user
-scope. `setup skills`, `setup instructions`, and `setup update` are focused CLI
-actions. Setup records content hashes in `.dyad/setup.json` for project scope or
-`.agents/dyad/setup.json` under the user home for user scope. Updates require
-unchanged managed content and preserve surrounding user instructions; existing
-conflicts are reported rather than overwritten. Coordinator initialization
-remains a separate, explicitly acknowledged operation. User-scoped setup
-requires the user home and Codex home to be on the same filesystem volume.
+agent instructions, embedded planning and migration skills, and MCP client
+configuration for the new `dyad mcp` stdio server. The client catalog matches
+Classic: OMP, OpenCode, Claude Code, Codex, Pi, Antigravity (`agy`), Cursor,
+GitHub Copilot CLI, and Zed. Project scope is the default. Antigravity (`agy`)
+and Zed are supported at user scope only by Dyad's Classic-compatible catalog.
+[Antigravity documents a workspace config](https://antigravity.google/docs/mcp/)
+too, but Dyad leaves that scope unsupported to preserve Classic's scope
+behavior. Unsupported scopes are
+labeled; detected supported clients are selected by default, while missing
+clients remain listed and selectable. Run `dyad setup mcp [PATH] --agent ID`
+to configure selected clients; without `--agent`, it selects detected clients.
+`--dry-run` previews target paths and
+actions without writing. The new server key is `dyad_workspace`, so Classic's
+existing `dyad` server and unrelated entries can coexist. Existing JSON/JSONC
+and TOML settings are merged while preserving unrelated entries, formatting,
+comments, and file mode where the format allows it. A different existing
+`dyad_workspace` entry is a conflict and setup leaves it unchanged. Project
+targets reject symlinks and writes use guarded atomic replacement. OpenCode,
+Claude Code, and user-scope Copilot CLI registration use their noninteractive
+CLI command in an isolated temporary config directory and verify the resulting
+entry before Dyad applies its guarded merge; if the CLI is missing, preview
+reports the limitation and apply asks the user to install it or skip that
+client. `setup update` also configures selected MCP clients using the same
+conflict and preservation rules.
 
-Classic migration is exposed as `dyad migrate classic`. It selects the unique Classic project containing the current directory by default; `--project` explicitly selects IDs and `--all` selects all projects. It defaults to a write-free dry run of the XDG Classic ledger, reports every source family and record mapping, and hashes each attachment revision. Unknown source tables remain unsupported until explicitly archived with `--archive-table NAME=REASON`. Apply requires `--apply`, a complete report, valid generated documents, and a conflict-free target. Classic's database and attachment tree remain read-only; attachments are quarantined under ignored `.dyad/local/migrations/`, while the migration report stays reviewable under `.dyad/migrations/`. Existing files are never overwritten, and matching reruns are no-ops.
+For agent files, project scope adds a managed section to `AGENTS.md` and
+installs skills under `.agents/skills/`. Explicit user scope installs universal
+user skills and configures Codex user `AGENTS.md`, honoring `CODEX_HOME`; it does
+not configure instructions for other agent types. Both scopes prepare the
+selected project workspace. `--dry-run` previews without writes; `--yes` accepts
+detected-client defaults non-interactively. `setup skills`, `setup instructions`,
+and `setup update` are focused CLI actions. Setup records content hashes in
+`.dyad/setup.json` for project scope or `.agents/dyad/setup.json` under the user
+home for user scope. Updates require unchanged managed content and preserve
+surrounding user instructions; existing conflicts are reported rather than
+overwritten. The setup manifest records which files Dyad created or appended
+and the exact instruction separator, so teardown can remove its section while
+restoring surrounding user content and preserving pre-existing identical
+skills. Coordinator initialization remains a separate, explicitly
+acknowledged operation.
+User-scoped setup requires the user home and Codex home to be on the same
+filesystem volume.
+
+`dyad teardown [PATH]` previews and confirms removal of `.dyad/` authoritative
+workspace records and the selected worktree's derived search index. Deleting
+`.dyad/` destroys tasks, decisions, releases, migration records, and local
+attachments. `--dry-run` is write-free; `--yes` authorizes noninteractive apply.
+Teardown removes `.dyad/` only when a valid new-Dyad workspace manifest
+identifies it. A legacy `.dyad/ledger` Classic raw mirror or an unidentified
+`.dyad/` directory blocks all changes and gives guidance to preserve or inspect
+that data. Symlinked index path components are refused; tree removal uses a
+unique sibling quarantine and verifies the moved tree before deletion.
+`--remove-all` also previews and removes setup-owned instructions and skills
+whose recorded content still matches, plus exact `dyad_workspace` entries for
+supported MCP clients. Edited, legacy-ambiguous, malformed, or custom MCP
+entries are reported as conflicts and preserved; project and explicitly
+selected shared-user configurations have separate target lists. User setup
+metadata is read before removal and removed only after its owned files. The
+shared coordination database, claims, registry, and Git identity markers are
+retained because they may serve linked worktrees or active workers. Apply
+revalidates the reviewed plan before writing; a partial failure reports
+completed targets and can be retried idempotently.
+
+Classic migration is exposed as `dyad migrate classic`. It selects the unique Classic project containing the current directory by default; `--project` explicitly selects IDs and `--all` selects all projects. It defaults to a write-free dry run of the XDG Classic ledger, reports every source family and record mapping, and hashes each attachment revision. Unknown source tables remain unsupported until explicitly archived with `--archive-table NAME=REASON`. Apply requires `--apply`, a complete report, valid generated documents, and a conflict-free target. Classic's database and attachment tree remain read-only; attachments are quarantined under ignored `.dyad/local/migrations/`, while the migration report stays reviewable under `.dyad/migrations/`. Existing migrated workspace files are never overwritten, and matching reruns are no-ops.
+
+Migration previews and applies project agent instructions, skills and MCP configuration. Only recognized, unmodified Classic-generated content is replaced; customized content blocks automatic cutover. Shared user skills and MCP registrations are separate optional choices, with `--user-skills` and `--user-mcp` for noninteractive use. User-level MCP changes affect every project using those registrations. Destinations must be Git repository roots. Agent configuration failures after record apply are reported as partial cutovers.
 
 The initial dry run found 231 validation errors across 177 tasks. Under DEC-120, all affected acceptance criteria were repaired in the Classic source with original statuses preserved. The final read-only dry run covered all eight registered projects and 840 task documents: `ready=true`, `complete=true`, zero validation errors, zero conflicts, balanced source-family coverage, and zero unsupported tables. It created no target workspace files. Migration apply has not run for any registered project. Tests cover the fresh-agent handoff, valid apply, interrupted-run resume, matching no-op retry, conflicts, and invalid-task preservation.
 
@@ -648,6 +698,11 @@ The initial dry run found 231 validation errors across 177 tasks. Under DEC-120,
 - Defer Homebrew packaging; initial distribution uses GitHub releases and the Go module.
 
 The public install and Classic migration procedures are in [`preview-guide.md`](preview-guide.md) and [`migration-guide.md`](migration-guide.md). Requirement-by-requirement evidence and remaining release checks are tracked in [`release-readiness.md`](release-readiness.md).
+
+The repository release script validates a committed, planned `.dyad/` release
+document for the requested tag before tagging. After publication, maintainers
+review and update that document manually; guarded release cutting remains
+deferred. The script does not access the Classic ledger.
 
 Advanced workflow engines, networked cross-clone claims, sophisticated impact analysis, and additional integrations should remain deferred unless required to validate the initial product. For the supported multi-clone PR model, the existing issue/PR tracker assigns work across clones and CI validates the merged workspace as defined in §11.
 

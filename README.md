@@ -61,11 +61,36 @@ dyad ready
 dyad tui
 ```
 
-`setup` interactively prepares `.dyad/`, agent instructions, and skills; it
-defaults to project scope. Use `dyad setup --dry-run` to preview, or
-`dyad setup --yes` for non-interactive project defaults. Review and commit the
-project files that belong in the repository. Search indexes and local
-coordination data use platform user cache and state directories.
+`setup` interactively prepares `.dyad/`, agent instructions, skills, and the
+`dyad mcp` server for supported coding agents; project scope is the default.
+The MCP catalog matches Classic: OMP, OpenCode, Claude Code, Codex, Pi,
+Antigravity (`agy`), Cursor, GitHub Copilot CLI, and Zed. Antigravity and Zed
+support user scope only. Use `dyad setup mcp --agent codex --dry-run` to preview
+one client, or `dyad setup mcp --agent codex` to configure it. `--scope user`
+explicitly selects user configuration. `dyad setup --dry-run` previews the
+full setup; `dyad setup --yes` accepts detected-client defaults in project
+scope. Dyad installs its server under the distinct `dyad_workspace` name, so a
+Classic `dyad` entry can remain alongside it. Conflicting `dyad_workspace`
+entries stop setup for review. Native CLI clients require their CLI to be
+installed; previews report when registration cannot be verified. Review and
+commit the project files that belong in the repository.
+Search indexes and local coordination data use platform user cache and state
+directories.
+
+`dyad teardown [PATH]` previews removal of the project's authoritative `.dyad/`
+documents and that worktree's disposable search index, then asks for explicit
+confirmation. This destroys task, decision, release, migration, and local
+attachment data under `.dyad/`. Use `--dry-run` for a write-free preview or
+`--yes` to authorize noninteractive removal. `--remove-all` also previews and
+removes setup-owned instructions and skills whose recorded content still
+matches, plus exact `dyad_workspace` MCP entries for supported clients.
+Teardown preserves `.dyad/ledger` legacy Classic data and any `.dyad/` directory
+without a valid new-Dyad manifest; either condition blocks all changes.
+Customized or unrecognized entries are reported as conflicts and preserved.
+`--scope user` explicitly selects shared user settings and the preview reports
+their cross-project impact. Local
+coordination databases, claims, registries, and Git identity markers are
+retained because linked worktrees can share them and claims can be active.
 
 For a fresh agent, read `AGENTS.md` and `.dyad/CONTEXT.md`, then resolve its
 assigned task:
@@ -83,12 +108,10 @@ history. The read-only migration command can copy selected Classic records
 into new `.dyad/` workspaces. It leaves the Classic XDG database, attachments,
 and source projects intact.
 
-From inside a registered Classic project, start with a dry run and a destination
-outside all registered Classic project roots:
+From inside a registered Classic project, start with a dry run:
 
 ```bash
-mkdir -p "$HOME/dyad-migration"
-dyad migrate classic --destination "$HOME/dyad-migration"
+dyad migrate classic
 ```
 
 Read the [migration guide](docs/migration-guide.md) before applying a plan.

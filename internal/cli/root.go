@@ -25,6 +25,12 @@ var (
 	errInitConflict = errors.New("workspace initialization conflict")
 )
 
+// NewSetupService creates the setup service used by CLI adapters.
+func NewSetupService() *setup.Service {
+	git := gitCLI{}
+	return setup.NewService(git, workspace.NewService(git))
+}
+
 type initFailure struct {
 	Root        string                `json:"root"`
 	Valid       bool                  `json:"valid"`
@@ -55,6 +61,7 @@ func NewRootCommand(out, errOut io.Writer, extensions ...*cobra.Command) *cobra.
 		newVersionCommand(out),
 		newInitCommand(service, out),
 		newSetupCommand(setup.NewService(git, service), out),
+		newTeardownCommand(setup.NewService(git, service), out),
 		newValidateCommand(service, out),
 		newContextCommand(service, out),
 		newSearchCommand(git, out),

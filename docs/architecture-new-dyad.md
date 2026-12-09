@@ -72,7 +72,7 @@ The default ignored set is `.dyad/local/`, temporary files, indexes, caches, wat
 
 Migration places attachments and execution artifacts in an ignored quarantine by default. A human explicitly promotes selected items, after seeing path, byte size, media type, checksum, and privacy classification. A missing/ignored/external reference remains unresolved/local-only with a remediation diagnostic; it is not copied into public workspace content. The first preview must define a large-file limit and decide whether Git LFS or external storage is supported. Until then, oversized binaries stay quarantined and appear in migration warnings.
 
-Initialization previews new files and ignore changes. It refuses to overwrite existing workspace content, unrelated ignore rules, or user-owned agent configuration. A legacy `.dyad/ledger` mirror is detected as Classic data and is never reinterpreted as the new protocol automatically.
+Initialization previews new files and ignore changes. It refuses to overwrite existing workspace content, unrelated ignore rules, or user-owned agent configuration. Setup owns the MCP client catalog and its scope/path policy in `internal/setup`; it merges the new `dyad mcp` stdio entry as `dyad_workspace` into the Classic-supported client set, previews all destinations before writes, and stops on a conflicting `dyad_workspace` entry. Antigravity (`agy`) and Zed have user-scope targets only, matching Classic's scope policy. Guarded `os.Root` paths reject symlinked project targets, verify exact preview digests, and use same-directory atomic writes. OpenCode, Claude Code, and Copilot CLI are registered in an isolated temporary configuration and read back before the resulting file is applied; missing CLI binaries are reported as an explicit limitation. A legacy `.dyad/ledger` mirror is detected as Classic data and is never reinterpreted as the new protocol automatically.
 
 ## 4. Per-worktree metadata and local ownership
 
@@ -176,10 +176,36 @@ user scope targets universal user skills and Codex user instructions. Setup
 preflights target files, refuses conflicts and symlinks, and records hashes of
 its managed content so later updates do not replace user edits. Project setup
 metadata lives at `.dyad/setup.json`; user setup metadata is under the user
-home. These metadata files track setup ownership, not task state or leases.
+home. The manifest records content digests, setup ownership, created-file
+status, and instruction separators. These metadata files track setup
+ownership, not task state or leases.
 The workspace-only `init` contract remains unchanged (DEC-130, DEC-131).
 
-The TUI is required for the first preview and uses the same services. It provides per-workspace task queues/tree/detail, rendered Markdown, decision navigation, search, diagnostics, essential lifecycle/ownership operations, and recovery guidance. Cross-project Glance, release cutting, rich attachment-revision management, advanced graph visualization, and optional web are deferred by default. An optional stdio MCP adapter exposes typed validation, context resolution, claiming, and completion tools alongside command gateways through the same service composition (DEC-128); existing Classic tool-name parity is not a requirement. The adapter never opens Classic storage, and its catalog is separate from the Classic server used for this repository's transition-era ledger.
+`dyad teardown` removes only an identified new-Dyad `.dyad/` tree and the
+current worktree's hashed derived-index directory after a digest-checked
+preview. A `.dyad/ledger` legacy Classic raw mirror blocks all mutation, and a
+`.dyad/` directory without a valid new-Dyad manifest is preserved as ambiguous
+content. The index path stays lexical beneath the canonical user-cache root;
+symlinks in any derived path component are conflicts. Trees are atomically
+renamed to unique sibling quarantine names without replacement, then the moved
+inode and digest are checked before deletion; changed objects are restored when
+safe or retained in quarantine with an error. On platforms without an atomic
+no-replace directory rename implementation, or when a target filesystem does
+not support that operation, an apply-time capability probe fails before any
+agent or configuration targets are changed; dry-run remains write-free.
+`--remove-all` removes files marked setup-owned in the setup manifest only
+when their content still matches; instruction cleanup removes only the marked
+section and restores its recorded separator. It removes exact `dyad_workspace`
+entries from each supported client's project or explicitly selected user
+configuration, preserving other servers and settings. Customized, malformed,
+or legacy-ambiguous content is reported as a conflict and aborts apply before
+changes. Root-relative traversal refuses symlinks/special files, binds apply to
+file and root identities, revalidates every target before mutation, and reports
+completed targets if an unexpected failure occurs. The shared coordinator,
+claims, registry, and Git identity remain outside teardown because linked
+worktrees share them and live claims may exist.
+
+The TUI is required for the first preview and uses the same services. It provides per-workspace task queues/tree/detail, rendered Markdown, decision navigation, search, diagnostics, essential lifecycle/ownership operations, and recovery guidance. Cross-project Glance, release cutting, rich attachment-revision management, advanced graph visualization, and optional web are deferred by default. An optional stdio MCP adapter exposes typed validation, context resolution, claiming, and completion tools alongside command gateways through the same service composition (DEC-128); existing Classic tool-name parity is not a requirement. The adapter never opens Classic storage, and its catalog is separate from Classic's MCP server.
 
 ICM contributes hierarchical context discovery, progressive disclosure, scoped instructions, persistent artifacts, explicit contracts, validation gates, and fresh-agent traversal. Dyad deliberately adds stable document identity, dependency edges, validated lifecycle, Git worktree awareness, and local guarded ownership. MCPFS informs filesystem-native interaction patterns only; its read-only/developer-demo status does not establish the target's writable coordination model.
 
@@ -190,6 +216,8 @@ Classic migration is one-way, dry-run-first, non-destructive, and repeatable. Th
 Classic claim/session fields are historical audit metadata only and never become active leases. MCP replay records, local preferences, secrets, live sessions, and active claims are excluded or kept in local archive according to the migration policy. A source digest and destination hashes make reruns idempotent. Changed existing targets are conflicts; migration never overwrites them and never edits the original database.
 
 The migration edge lives in `internal/classicmigration` and is composed by `cmd/dyad` through `internal/classicmigration/cli`. The regular `internal/cli` package has no Classic imports. `internal/classicmigration/classic` opens the XDG database in SQLite read-only/query-only mode and uses Classic domain read services; it does not run schema migrations. Attachment revisions are streamed through the read-only export path without creating or trusting Classic cache files. Dry run writes nothing. Apply requires a complete, valid plan, writes new files without replacement, and installs the review report last. Deterministic UUIDv7 identities and output hashes allow safe no-op retries; changed targets stop the retry.
+
+The migration adapter coordinates setup previews for Git repository destinations before applying records, then applies the digest-checked agent changes. Classic-generated instruction and skill fingerprints permit bounded replacement; edited material stops the cutover. MCP entries are switched only when recognized, and shared user skills and MCP registrations require separate selection. Record and agent writes are not a single transaction; failures after record apply report the partial cutover.
 
 The context resolver is a separate read model used by `dyad context resolve`. It returns bounded file references for root and applicable directory context, the selected task and parent chain, direct dependencies and record links, and the linked release or question context. Agents read those files progressively; the resolver does not concatenate document bodies or recursively expand every relationship.
 

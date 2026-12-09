@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -275,6 +276,62 @@ func TestSetupRejectsChangesSincePreview(t *testing.T) {
 	}
 }
 
+func TestSetupMCPPreflightsBothConfirmedDigestsBeforeAnyWrite(t *testing.T) {
+	for _, stale := range []string{"workspace", "mcp"} {
+		t.Run(stale, func(t *testing.T) {
+			s, root := service(t)
+			options := Options{Instructions: true, Skills: true}
+			workspacePreview, err := s.Run(context.Background(), root, true, options)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cursorPath := filepath.Join(root, ".cursor", "mcp.json")
+			if stale == "mcp" {
+				if err := os.MkdirAll(filepath.Dir(cursorPath), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(cursorPath, []byte(`{"mcpServers":{"other":{"command":"original"}}}`), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			mcpPreview, err := s.ConfigureMCP(context.Background(), root, "project", []string{"cursor"}, "dyad", true, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if stale == "workspace" {
+				if err := os.WriteFile(filepath.Join(root, "AGENTS.md"), []byte("# user edit\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := s.ConfigureMCP(context.Background(), root, "project", []string{"cursor"}, "dyad", true, mcpPreview.PlanDigest); err != nil {
+					t.Fatal(err)
+				}
+				options.ExpectedPlan = workspacePreview.PlanDigest
+				if _, err := s.Run(context.Background(), root, true, options); err == nil {
+					t.Fatal("stale workspace confirmation was accepted")
+				}
+				if _, err := os.Stat(cursorPath); !os.IsNotExist(err) {
+					t.Fatalf("MCP config changed after stale workspace confirmation: %v", err)
+				}
+			} else {
+				concurrent := []byte(`{"mcpServers":{"other":{"command":"user edit"}}}`)
+				if err := os.WriteFile(cursorPath, concurrent, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := s.ConfigureMCP(context.Background(), root, "project", []string{"cursor"}, "dyad", true, mcpPreview.PlanDigest); err == nil {
+					t.Fatal("stale MCP confirmation was accepted")
+				}
+				if _, err := os.Stat(filepath.Join(root, ".dyad")); !os.IsNotExist(err) {
+					t.Fatalf("workspace changed after stale MCP confirmation: %v", err)
+				}
+				data, err := os.ReadFile(cursorPath)
+				if err != nil || !bytes.Equal(data, concurrent) {
+					t.Fatalf("concurrent MCP edit was changed: %s err=%v", data, err)
+				}
+			}
+		})
+	}
+}
+
 func TestUserScopeAllowsCodexHomeOutsideUserHome(t *testing.T) {
 	s, root := service(t)
 	base := t.TempDir()
@@ -304,5 +361,498 @@ func TestUserScopeAllowsCodexHomeOutsideUserHome(t *testing.T) {
 	}
 	if _, err := s.Run(context.Background(), root, false, Options{Scope: "user", Instructions: true, Skills: true, Update: true}); err != nil {
 		t.Fatalf("user update: %v", err)
+	}
+}
+
+func TestMCPClientCatalogAndProjectScopeLimits(t *testing.T) {
+	s, _ := service(t)
+	s.mcpLookPathFn = func(string) (string, error) { return "", os.ErrNotExist }
+	clients, err := s.MCPClients("project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"omp", "opencode", "claude", "codex", "pi", "agy", "cursor", "copilot", "zed"}
+	if len(clients) != len(want) {
+		t.Fatalf("catalog length=%d: %+v", len(clients), clients)
+	}
+	for i, client := range clients {
+		if client.ID != want[i] {
+			t.Fatalf("catalog[%d]=%q, want %q", i, client.ID, want[i])
+		}
+		unsupported := client.ID == "agy" || client.ID == "zed"
+		if client.Supported == unsupported {
+			t.Fatalf("%s supported=%t", client.ID, client.Supported)
+		}
+	}
+	userClients, err := s.MCPClients("user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, client := range userClients {
+		if !client.Supported {
+			t.Fatalf("%s missing user-scope support", client.ID)
+		}
+	}
+}
+
+func TestMCPJSONConfigPreviewMergeRepeatAndConflict(t *testing.T) {
+	s, root := service(t)
+	path := filepath.Join(root, ".cursor", "mcp.json")
+	original := []byte("{\n  // preserve this comment\n  \"other\": {\"enabled\": true},\n  \"mcpServers\": {\"dyad\": {\"command\": \"classic\", \"args\": [\"mcp\"]}}\n}\n")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	preview, err := s.ConfigureMCP(context.Background(), root, "project", []string{"cursor"}, "dyad", true, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(preview.Actions) != 1 || preview.Actions[0].Action != "add" {
+		t.Fatalf("preview=%+v", preview)
+	}
+	afterPreview, _ := os.ReadFile(path)
+	if !bytes.Equal(original, afterPreview) {
+		t.Fatal("dry run changed existing config")
+	}
+	_, err = s.ConfigureMCP(context.Background(), root, "project", []string{"cursor"}, "dyad", false, preview.PlanDigest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	merged, _ := os.ReadFile(path)
+	if !bytes.Contains(merged, []byte("preserve this comment")) || !bytes.Contains(merged, []byte(`"other"`)) || !bytes.Contains(merged, []byte(`"dyad_workspace"`)) || !bytes.Contains(merged, []byte(`"dyad": {"command": "classic"`)) {
+		t.Fatalf("merge lost content: %s", merged)
+	}
+	repeat, err := s.ConfigureMCP(context.Background(), root, "project", []string{"cursor"}, "dyad", false, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if repeat.Actions[0].Action != "unchanged" {
+		t.Fatalf("repeat=%+v", repeat)
+	}
+	beforeConflict := bytes.Clone(merged)
+	if err := os.WriteFile(path, []byte(`{"mcpServers":{"dyad_workspace":{"command":"some-other-command","args":[]}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ConfigureMCP(context.Background(), root, "project", []string{"cursor"}, "dyad", true, ""); err == nil {
+		t.Fatal("conflicting entry was accepted")
+	}
+	unchangedConflict, _ := os.ReadFile(path)
+	if bytes.Equal(beforeConflict, unchangedConflict) {
+		t.Fatal("conflict fixture was not installed")
+	}
+}
+
+func TestMCPPreflightsAllClientsAndPreservesCodexTOML(t *testing.T) {
+	s, root := service(t)
+	codex := filepath.Join(root, ".codex", "config.toml")
+	original := []byte("# user comment\n[other]\nvalue = true\n\n[mcp_servers.dyad]\ncommand = \"classic\"\nargs = [\"mcp\"]\n")
+	if err := os.MkdirAll(filepath.Dir(codex), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(codex, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	conflict := filepath.Join(root, ".cursor", "mcp.json")
+	if err := os.MkdirAll(filepath.Dir(conflict), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(conflict, []byte(`{"mcpServers":{"dyad_workspace":{"command":"edited","args":[]}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ConfigureMCP(context.Background(), root, "project", []string{"codex", "cursor"}, "dyad", false, ""); err == nil {
+		t.Fatal("expected a preflight conflict")
+	}
+	if after, _ := os.ReadFile(codex); !bytes.Equal(after, original) {
+		t.Fatalf("codex was written before conflict: %s", after)
+	}
+	if err := os.Remove(conflict); err != nil {
+		t.Fatal(err)
+	}
+	result, err := s.ConfigureMCP(context.Background(), root, "project", []string{"codex"}, "dyad", false, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Actions[0].Action != "add" {
+		t.Fatalf("action=%+v", result.Actions)
+	}
+	after, _ := os.ReadFile(codex)
+	if !bytes.HasPrefix(after, original) || !bytes.Contains(after, []byte("[mcp_servers.dyad_workspace]")) || !bytes.Contains(after, []byte("[mcp_servers.dyad]")) {
+		t.Fatalf("TOML not appended safely: %s", after)
+	}
+}
+
+func TestMCPUnsupportedProjectAndUserScopePaths(t *testing.T) {
+	s, root := service(t)
+	home := t.TempDir()
+	s.userHome = func() (string, error) { return home, nil }
+	s.mcpEnv = func(key string) string { return "" }
+	project, err := s.ConfigureMCP(context.Background(), root, "project", []string{"agy", "zed"}, "dyad", true, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(project.Actions) != 0 || len(project.Notes) != 2 {
+		t.Fatalf("unsupported project preview=%+v", project)
+	}
+	user, err := s.ConfigureMCP(context.Background(), root, "user", []string{"agy", "zed"}, "dyad", true, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(user.Actions) != 2 {
+		t.Fatalf("user preview=%+v", user)
+	}
+	for _, action := range user.Actions {
+		if !strings.HasPrefix(action.Path, home) {
+			t.Fatalf("user path escaped temp home: %+v", action)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(home, ".gemini")); !os.IsNotExist(err) {
+		t.Fatalf("user dry run wrote config: %v", err)
+	}
+}
+
+func TestMCPProjectScopeRejectsSymlinkTargetsAndParents(t *testing.T) {
+	for _, target := range []string{"target", "parent"} {
+		t.Run(target, func(t *testing.T) {
+			s, root := service(t)
+			outside := t.TempDir()
+			outsideConfig := filepath.Join(outside, "mcp.json")
+			original := []byte(`{"keep":true}`)
+			if err := os.WriteFile(outsideConfig, original, 0o640); err != nil {
+				t.Fatal(err)
+			}
+			if target == "target" {
+				if err := os.MkdirAll(filepath.Join(root, ".cursor"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(outsideConfig, filepath.Join(root, ".cursor", "mcp.json")); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.Symlink(outside, filepath.Join(root, ".cursor")); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.ConfigureMCP(context.Background(), root, "project", []string{"cursor"}, "dyad", false, ""); err == nil {
+				t.Fatal("expected symlinked project config to be rejected")
+			}
+			data, err := os.ReadFile(outsideConfig)
+			if err != nil || !bytes.Equal(data, original) {
+				t.Fatalf("outside config changed: %s err=%v", data, err)
+			}
+		})
+	}
+}
+
+func TestMCPStalePreviewPreservesConcurrentConfigAndOtherClients(t *testing.T) {
+	s, root := service(t)
+	cursor := filepath.Join(root, ".cursor", "mcp.json")
+	if err := os.MkdirAll(filepath.Dir(cursor), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	original := []byte(`{"mcpServers":{"other":{"command":"keep"}}}`)
+	if err := os.WriteFile(cursor, original, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	preview, err := s.ConfigureMCP(context.Background(), root, "project", []string{"codex", "cursor"}, "dyad", true, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	concurrent := []byte(`{"mcpServers":{"other":{"command":"user-edit"}}}`)
+	if err := os.WriteFile(cursor, concurrent, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(cursor, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ConfigureMCP(context.Background(), root, "project", []string{"codex", "cursor"}, "dyad", false, preview.PlanDigest); err == nil {
+		t.Fatal("expected concurrent edit to stale the plan")
+	}
+	if _, err := os.Stat(filepath.Join(root, ".codex", "config.toml")); !os.IsNotExist(err) {
+		t.Fatalf("other client was written despite stale preview: %v", err)
+	}
+	data, err := os.ReadFile(cursor)
+	info, statErr := os.Stat(cursor)
+	if err != nil || statErr != nil || !bytes.Equal(data, concurrent) {
+		t.Fatalf("concurrent config was not preserved: %s err=%v stat=%v", data, err, statErr)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("concurrent mode changed: %o", info.Mode().Perm())
+	}
+}
+
+func TestMCPWriteFailurePreservesExistingBytesAndMode(t *testing.T) {
+	rootPath := t.TempDir()
+	path := filepath.Join(rootPath, ".cursor", "mcp.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	original := []byte("{\n  // preserve on failure\n  \"mcpServers\": {\"other\": {\"command\": \"keep\"}}\n}\n")
+	if err := os.WriteFile(path, original, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(rootPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	location := projectMCPPath(rootPath, filepath.Join(".cursor", "mcp.json"))
+	var cursor mcpAgent
+	for _, spec := range mcpCatalog {
+		if spec.id == "cursor" {
+			cursor = spec
+			break
+		}
+	}
+	plan, err := planMCPFile(root, location, cursor, "dyad")
+	if err != nil {
+		t.Fatal(err)
+	}
+	commitFailure := fmt.Errorf("injected commit I/O failure")
+	err = safeWriteMCPWithCommit(plan, func(*os.Root, string, string, bool) error { return commitFailure })
+	if err != commitFailure {
+		t.Fatalf("expected injected write failure, got %v", err)
+	}
+	data, err := os.ReadFile(path)
+	info, statErr := os.Stat(path)
+	if err != nil || statErr != nil || !bytes.Equal(data, original) {
+		t.Fatalf("write failure changed existing bytes: %s err=%v stat=%v", data, err, statErr)
+	}
+	if info.Mode().Perm() != 0o640 {
+		t.Fatalf("write failure changed existing mode: %o", info.Mode().Perm())
+	}
+}
+
+func TestMCPNativeCLIUnavailablePreviewIsExplicitAndWriteFree(t *testing.T) {
+	for _, test := range []struct{ client, scope string }{{"opencode", "project"}, {"claude", "project"}, {"copilot", "user"}} {
+		t.Run(test.client+"/"+test.scope, func(t *testing.T) {
+			s, root := service(t)
+			home := t.TempDir()
+			s.userHome = func() (string, error) { return home, nil }
+			s.mcpEnv = func(string) string { return "" }
+			s.mcpLookPathFn = func(string) (string, error) { return "", fmt.Errorf("not installed") }
+			preview, err := s.ConfigureMCP(context.Background(), root, test.scope, []string{test.client}, "dyad", true, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(preview.Actions) != 1 || preview.Actions[0].Action != "unavailable" || len(preview.Notes) == 0 {
+				t.Fatalf("missing actionable limitation: %+v", preview)
+			}
+			if _, err := os.Stat(preview.Actions[0].Path); !os.IsNotExist(err) {
+				t.Fatalf("native CLI preview wrote configuration: %v", err)
+			}
+		})
+	}
+}
+
+func TestMCPConfiguresEveryProjectSupportedClientInTemporaryWorkspace(t *testing.T) {
+	s, root := service(t)
+	s.mcpLookPathFn = func(name string) (string, error) { return "/mock/" + name, nil }
+	var cliCalls []string
+	s.mcpRunFn = func(_ context.Context, dir string, name string, args []string, env map[string]string) ([]byte, error) {
+		cliCalls = append(cliCalls, name)
+		return writeMockMCPCLIConfig(t, dir, name, args, env)
+	}
+	ids := []string{"omp", "opencode", "claude", "codex", "pi", "cursor", "copilot"}
+	result, err := s.ConfigureMCP(context.Background(), root, "project", ids, "dyad", false, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Actions) != len(ids) {
+		t.Fatalf("actions=%+v", result.Actions)
+	}
+	for _, action := range result.Actions {
+		if !strings.HasPrefix(action.Path, root) {
+			t.Fatalf("client path escaped fixture: %+v", action)
+		}
+		data, err := os.ReadFile(action.Path)
+		if err != nil {
+			t.Fatalf("%s config: %v", action.Client, err)
+		}
+		if !bytes.Contains(data, []byte("dyad")) || !bytes.Contains(data, []byte("mcp")) {
+			t.Fatalf("%s config missing server entry: %s", action.Client, data)
+		}
+	}
+	if len(cliCalls) != 2 || cliCalls[0] != "opencode" || cliCalls[1] != "claude" {
+		t.Fatalf("native client CLI calls=%v", cliCalls)
+	}
+}
+
+func writeMockMCPCLIConfig(t *testing.T, dir, name string, args []string, env map[string]string) ([]byte, error) {
+	t.Helper()
+	var path, container string
+	var entry map[string]any
+	command := args[len(args)-2]
+	switch name {
+	case "opencode":
+		container = "mcp/servers"
+		entry = openCodeMCPEntry(command)
+		path = filepath.Join(dir, "opencode.json")
+		for _, arg := range args {
+			if arg == "--global" {
+				path = filepath.Join(env["XDG_CONFIG_HOME"], "opencode", "opencode.json")
+			}
+		}
+	case "claude":
+		container = "mcpServers"
+		entry = stdioMCPEntry(command)
+		path = filepath.Join(dir, ".mcp.json")
+	default:
+		return nil, fmt.Errorf("unexpected client %q", name)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	merged, err := mergeMCPJSON(data, container, entry, "")
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(path, merged, 0o600); err != nil {
+		return nil, err
+	}
+	return nil, nil
+}
+
+func TestMCPUsesNativeClientCLIForOwnedFormats(t *testing.T) {
+	s, root := service(t)
+	s.mcpLookPathFn = func(name string) (string, error) { return "/mock/" + name, nil }
+	var gotName, gotDir string
+	var gotArgs []string
+	cliCalls := 0
+	s.mcpRunFn = func(_ context.Context, dir, name string, args []string, env map[string]string) ([]byte, error) {
+		cliCalls++
+		gotName, gotDir, gotArgs = name, dir, args
+		return writeMockMCPCLIConfig(t, dir, name, args, env)
+	}
+	if err := os.WriteFile(filepath.Join(root, "opencode.json"), []byte("{\n  // keep this comment\n  \"mcp\": {\"servers\": {\"dyad\": {\"type\": \"local\", \"command\": [\"dyad-classic\", \"mcp\"]}}}\n}\n"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	preview, err := s.ConfigureMCP(context.Background(), root, "project", []string{"opencode"}, "dyad-bin", true, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := s.ConfigureMCP(context.Background(), root, "project", []string{"opencode"}, "dyad-bin", false, preview.PlanDigest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Actions[0].Action != "verified" || gotName != "opencode" || gotDir == root || strings.Join(gotArgs, " ") != "mcp add dyad_workspace -- dyad-bin mcp" {
+		t.Fatalf("result=%+v cli=%s %v dir=%s", result, gotName, gotArgs, gotDir)
+	}
+	result, err = s.ConfigureMCP(context.Background(), root, "project", []string{"opencode"}, "dyad-bin", false, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Actions[0].Action != "unchanged" || cliCalls != 1 {
+		t.Fatalf("repeat update should preserve and verify native config: %+v", result)
+	}
+	data, err := os.ReadFile(filepath.Join(root, "opencode.json"))
+	if err != nil || !bytes.Contains(data, []byte(`"dyad"`)) || !bytes.Contains(data, []byte(`"dyad_workspace"`)) || !bytes.Contains(data, []byte("keep this comment")) {
+		t.Fatalf("Classic and new entries did not coexist: %s err=%v", data, err)
+	}
+	info, err := os.Stat(filepath.Join(root, "opencode.json"))
+	if err != nil || info.Mode().Perm() != 0o640 {
+		t.Fatalf("existing config mode was not preserved: info=%v err=%v", info, err)
+	}
+}
+
+func TestMCPFindsExistingEntryAcrossOpenCodeConfigVariants(t *testing.T) {
+	s, root := service(t)
+	jsonPath := filepath.Join(root, "opencode.json")
+	jsoncPath := filepath.Join(root, "opencode.jsonc")
+	if err := os.WriteFile(jsonPath, []byte(`{"mcp":{"other":{"type":"local"}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(jsoncPath, []byte(`{"mcp":{"servers":{"dyad_workspace":{"type":"local","command":["dyad","mcp"]},"dyad":{"type":"local","command":["classic","mcp"]}}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.mcpLookPathFn = func(string) (string, error) { t.Fatal("idempotent config should not need a CLI"); return "", nil }
+	result, err := s.ConfigureMCP(context.Background(), root, "project", []string{"opencode"}, "dyad", false, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Actions) != 1 || result.Actions[0].Action != "unchanged" || result.Actions[0].Path != jsoncPath {
+		t.Fatalf("result=%+v", result)
+	}
+	data, _ := os.ReadFile(jsonPath)
+	if !bytes.Contains(data, []byte(`"other"`)) {
+		t.Fatalf("unrelated config changed: %s", data)
+	}
+}
+
+func TestMigrationReplacesRecognizedClassicFiles(t *testing.T) {
+	s, root := service(t)
+	oldInstructions, err := os.ReadFile("testdata/classic-instructions.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := append(append([]byte("project guidance\n\n"), oldInstructions...), []byte("other guidance\n")...)
+	if err := os.WriteFile(filepath.Join(root, "AGENTS.md"), original, 0644); err != nil {
+		t.Fatal(err)
+	}
+	for _, base := range []string{".agents/skills", ".claude/skills"} {
+		for _, name := range []string{"dyad-planning", "dyad-migration"} {
+			data, err := os.ReadFile("testdata/" + name + ".txt")
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := filepath.Join(root, base, name)
+			if err := os.MkdirAll(dir, 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), data, 0644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	options := Options{Instructions: true, Skills: true, Migrating: true}
+	preview, err := s.Run(context.Background(), root, true, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unchanged, _ := os.ReadFile(filepath.Join(root, "AGENTS.md"))
+	if !bytes.Equal(unchanged, original) {
+		t.Fatal("preview modified instructions")
+	}
+	if err := os.Mkdir(filepath.Join(root, ".dyad"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	options.ExpectedPlan = preview.PlanDigest
+	if _, err := s.Run(context.Background(), root, false, options); err != nil {
+		t.Fatal(err)
+	}
+	actual, _ := os.ReadFile(filepath.Join(root, "AGENTS.md"))
+	if string(actual) != "project guidance\n\n"+instructions+"other guidance\n" {
+		t.Fatalf("incorrect instruction replacement: %s", actual)
+	}
+	for _, base := range []string{".agents/skills", ".claude/skills"} {
+		data, err := os.ReadFile(filepath.Join(root, base, "dyad-planning", "SKILL.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(data, []byte("start_task")) {
+			t.Fatal("Classic skill was not replaced")
+		}
+	}
+}
+
+func TestMigrationRejectsModifiedClassicContent(t *testing.T) {
+	s, root := service(t)
+	old, err := os.ReadFile("testdata/classic-instructions.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old = bytes.Replace(old, []byte("local project task ledger"), []byte("customized task ledger"), 1)
+	if err := os.WriteFile(filepath.Join(root, "AGENTS.md"), old, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Run(context.Background(), root, true, Options{Instructions: true, Migrating: true}); err == nil {
+		t.Fatal("modified Classic instructions were accepted")
+	}
+	got, _ := os.ReadFile(filepath.Join(root, "AGENTS.md"))
+	if !bytes.Equal(got, old) {
+		t.Fatal("preview changed customized instructions")
 	}
 }

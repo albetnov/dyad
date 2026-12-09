@@ -10,22 +10,25 @@ implementation.
 
 ## Self-tracking
 
-Engineering work remains in the central XDG ledger during the transition. New
-Dyad does not read or write Classic's ledger. This development arrangement
-does not change the product's repository-document authority contract.
+The repository's `.dyad/` documents are authoritative for engineering work.
+Read [.dyad/CONTEXT.md](.dyad/CONTEXT.md) first. Use the `dyad-planning` skill
+when planning or tracking work, and the `dyad-migration` skill when importing
+Classic data or existing plans.
 
-1. Search the Dyad ledger for prior decisions and open questions.
-2. Start or refresh the task bundle and follow its scope and acceptance
-   criteria. Claims are advisory; replacing another claimant requires explicit
-   takeover.
-3. Resolve ambiguity with an open question before coding when the answer gates
-   the work.
-4. Record consequential architecture choices as decisions. Routine choices
-   and deferrals belong in task summaries.
-5. Attach specifications, schemas, and other durable evidence when traceability
-   warrants it.
-6. Report progress honestly. Close a task only when every acceptance criterion
-   has evidence and no reachable work remains.
+1. Search the workspace for relevant tasks, decisions, and open questions. For
+   an assigned task, run `dyad context resolve TASK_UUID` and read the task and
+   applicable context it identifies.
+2. Follow the task's scope and acceptance criteria. Use `dyad ready` and
+   `dyad task claim TASK_UUID` for guarded local ownership; retain the returned
+   lease for lifecycle operations. Initialize or recover the coordinator only
+   after the required operator acknowledgement that no prior worker remains.
+3. Record questions that gate work and consequential architecture decisions as
+   workspace documents. Record routine choices, progress, and deferrals in the
+   task; link durable evidence when traceability warrants it.
+4. Edit workspace documents through the filesystem and run `dyad validate`.
+   Complete a claimed task with `dyad task complete TASK_UUID --lease LEASE`
+   only when every acceptance criterion has evidence and no reachable work
+   remains.
 
 ## 1. Non-negotiables
 
@@ -64,9 +67,9 @@ goreleaser release --snapshot --clean
 The first new-Dyad distribution is planned as experimental `v1.0.0-preview.1`.
 The initial channels are GitHub Releases and the Go module; Homebrew is
 deferred (DEC-121). Do not tag, push, publish, or run a release workflow without
-explicit user authorization and a public repository. The release script uses
-the preserved Classic executable for central-ledger release records; set
-`DYAD_CLASSIC_BIN` if it is not at the default backup path.
+explicit user authorization and a public repository. Before running the release
+script, commit a planned `.dyad/releases/` document for the version; after the
+release succeeds, update the document with the cut time and tag commit.
 
 Supply-chain rules:
 
@@ -120,7 +123,7 @@ Classic storage into ordinary commands.
 The Classic feature and store packages remain because the importer uses their
 read services. Runtime-only Classic surfaces—including its app composition,
 CLI, MCP server, TUI, setup, and web server—are retired from `main`. The new
-MCP adapter is separate from the Classic server used for self-tracking.
+MCP adapter provides access to new-Dyad workspace and coordination operations.
 
 ## 4. Go conventions
 

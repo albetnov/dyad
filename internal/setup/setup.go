@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -30,11 +31,44 @@ type Service struct {
 	workspace        *workspace.Service
 	userHome         func() (string, error)
 	userInstructions func(string) (string, error)
+	mcpEnv           func(string) string
+	mcpLookPathFn    func(string) (string, error)
+	mcpRunFn         func(context.Context, string, string, []string, map[string]string) ([]byte, error)
 }
 
 // NewService constructs a project setup service.
 func NewService(git Git, workspaceService *workspace.Service) *Service {
-	return &Service{git: git, workspace: workspaceService, userHome: os.UserHomeDir, userInstructions: codexInstructionsPath}
+	return &Service{git: git, workspace: workspaceService, userHome: os.UserHomeDir, userInstructions: codexInstructionsPath, mcpEnv: os.Getenv, mcpLookPathFn: exec.LookPath, mcpRunFn: runMCPCommand}
+}
+
+func runMCPCommand(ctx context.Context, dir, name string, args []string, env map[string]string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, name, args...)
+	if dir != "" {
+		cmd.Dir = dir
+	}
+	cmd.Stdin = strings.NewReader("")
+	values := make(map[string]string, len(env)+1)
+	for key, value := range env {
+		values[key] = value
+	}
+	values["CI"] = "1"
+	isolatedKeys := map[string]bool{
+		"HOME": true, "XDG_CONFIG_HOME": true, "XDG_STATE_HOME": true, "XDG_DATA_HOME": true,
+		"COPILOT_HOME": true, "CLAUDE_CONFIG_DIR": true, "OPENCODE_CONFIG": true, "OPENCODE_CONFIG_DIR": true,
+		"CODEX_HOME": true, "PI_CODING_AGENT_DIR": true,
+	}
+	cmd.Env = nil
+	for _, existing := range os.Environ() {
+		key, _, _ := strings.Cut(existing, "=")
+		if isolatedKeys[key] {
+			continue
+		}
+		cmd.Env = append(cmd.Env, existing)
+	}
+	for key, value := range values {
+		cmd.Env = append(cmd.Env, key+"="+value)
+	}
+	return cmd.CombinedOutput()
 }
 
 // Options chooses onboarding components and whether to update them.
@@ -44,6 +78,8 @@ type Options struct {
 	Update       bool
 	Scope        string
 	ExpectedPlan string
+	// Migrating plans agent files for a workspace that migration will create.
+	Migrating bool
 }
 
 // Action describes a planned or applied project file operation.
@@ -62,8 +98,11 @@ type Result struct {
 }
 
 type manifest struct {
-	Schema string            `json:"schema"`
-	Files  map[string]string `json:"files"`
+	Schema     string            `json:"schema"`
+	Files      map[string]string `json:"files"`
+	Owned      map[string]bool   `json:"owned"`
+	Separators map[string]string `json:"instruction_separators,omitempty"`
+	Created    map[string]bool   `json:"created,omitempty"`
 }
 type plannedFile struct {
 	path        string
@@ -76,7 +115,17 @@ type plannedFile struct {
 // Run prepares a workspace and selected agent files. Dry runs write nothing.
 // Updates require a matching recorded digest and preserve unrelated content.
 func (s *Service) Run(ctx context.Context, start string, dryRun bool, options Options) (Result, error) {
-	preview, err := s.workspace.Init(ctx, start, true)
+	var preview workspace.InitResult
+	var err error
+	if options.Migrating {
+		preview.Root, err = s.git.TopLevel(ctx, start)
+		if err == nil {
+			preview.Root, err = filepath.Abs(preview.Root)
+		}
+		preview.Noop = true
+	} else {
+		preview, err = s.workspace.Init(ctx, start, true)
+	}
 	if err != nil {
 		return Result{}, err
 	}
@@ -155,8 +204,10 @@ func (s *Service) Run(ctx context.Context, start string, dryRun bool, options Op
 	if dryRun {
 		return result, nil
 	}
-	if _, err := s.workspace.Init(ctx, start, false); err != nil {
-		return result, err
+	if !options.Migrating {
+		if _, err := s.workspace.Init(ctx, start, false); err != nil {
+			return result, err
+		}
 	}
 	for _, file := range plan {
 		if file.action == "unchanged" || file.action == "not-installed" {
@@ -194,6 +245,24 @@ func (s *Service) plan(ctx context.Context, root *os.Root, repo, target, instruc
 			}
 			files = append(files, plannedFile{path: filepath.Join(skillBase, ".agents", "skills", filepath.FromSlash(path)), content: content})
 		}
+		// Classic also installed skills in Claude's project-local layout.
+		if options.Migrating && scope == "project" {
+			for _, name := range []string{"dyad-planning", "dyad-migration"} {
+				path := filepath.Join(".claude", "skills", name, "SKILL.md")
+				if err := rejectSymlinks(root, path); err != nil {
+					return nil, err
+				}
+				if _, err := root.Lstat(path); err == nil {
+					content, readErr := fs.ReadFile(skills.Files, name+"/SKILL.md")
+					if readErr != nil {
+						return nil, readErr
+					}
+					files = append(files, plannedFile{path: path, content: content})
+				} else if !errors.Is(err, fs.ErrNotExist) {
+					return nil, err
+				}
+			}
+		}
 	}
 	if len(files) == 0 {
 		return files, nil
@@ -208,10 +277,20 @@ func (s *Service) plan(ctx context.Context, root *os.Root, repo, target, instruc
 	if options.Update && errors.Is(readErr, fs.ErrNotExist) {
 		return nil, fmt.Errorf("no setup metadata found; run dyad setup before updating")
 	}
-	state := manifest{Schema: "dyad/setup@1", Files: map[string]string{}}
+	state := manifest{Schema: "dyad/setup@1", Files: map[string]string{}, Owned: map[string]bool{}, Separators: map[string]string{}, Created: map[string]bool{}}
+	manifestExisted := readErr == nil
 	if readErr == nil {
 		if err := json.Unmarshal(oldManifest, &state); err != nil || state.Schema != "dyad/setup@1" || state.Files == nil {
 			return nil, fmt.Errorf("invalid setup metadata; review %s before setup", metadataPath)
+		}
+		if state.Owned == nil {
+			state.Owned = map[string]bool{}
+		}
+		if state.Separators == nil {
+			state.Separators = map[string]string{}
+		}
+		if state.Created == nil {
+			state.Created = map[string]bool{}
 		}
 	}
 	for i := range files {
@@ -229,6 +308,7 @@ func (s *Service) plan(ctx context.Context, root *os.Root, repo, target, instruc
 				return nil, fmt.Errorf("%s is ignored by Git; adjust ignore rules before setup", key)
 			}
 		}
+		_, ownershipKnown := state.Owned[key]
 		if err := rejectSymlinks(root, file.path); err != nil {
 			return nil, err
 		}
@@ -239,6 +319,8 @@ func (s *Service) plan(ctx context.Context, root *os.Root, repo, target, instruc
 			} else {
 				file.action = "create"
 				state.Files[key] = digest(file.content)
+				state.Owned[key] = true
+				state.Created[key] = true
 			}
 			continue
 		}
@@ -253,16 +335,21 @@ func (s *Service) plan(ctx context.Context, root *os.Root, repo, target, instruc
 				return nil, err
 			}
 			if start < 0 {
+				if options.Migrating && (bytes.Contains(data, []byte("start_task")) || bytes.Contains(data, []byte("central XDG ledger")) || bytes.Contains(data, []byte("get_task_execution_bundle"))) {
+					return nil, fmt.Errorf("%s contains unmarked Classic instructions; review and update them before migration", key)
+				}
 				if options.Update {
 					file.action = "not-installed"
 				} else {
 					file.action = "append"
 					state.Files[key] = digest(file.content)
+					state.Owned[key] = true
+					state.Separators[key] = instructionSeparator(data)
 				}
 				continue
 			}
 			owned = data[start:end]
-			if !bytes.Equal(owned, file.content) && options.Update && state.Files[key] == digest(owned) {
+			if !bytes.Equal(owned, file.content) && ((options.Update && state.Files[key] == digest(owned)) || (options.Migrating && classicManagedDigest(key, digest(owned)))) {
 				file.content = append(append(append([]byte{}, data[:start]...), file.content...), data[end:]...)
 			}
 		}
@@ -271,13 +358,17 @@ func (s *Service) plan(ctx context.Context, root *os.Root, repo, target, instruc
 			if !options.Update || state.Files[key] != "" {
 				state.Files[key] = digest(owned)
 			}
-		} else if options.Update && state.Files[key] != "" && state.Files[key] == digest(owned) {
+			if !ownershipKnown && !manifestExisted {
+				state.Owned[key] = false
+			}
+		} else if (options.Update && state.Files[key] != "" && state.Files[key] == digest(owned)) || (options.Migrating && classicManagedDigest(key, digest(owned))) {
 			file.action = "update"
 			if file.instruction {
 				state.Files[key] = digest([]byte(instructions))
 			} else {
 				state.Files[key] = digest(file.content)
 			}
+			state.Owned[key] = true
 		} else {
 			return nil, fmt.Errorf("%s has different or modified content; review it before setup", key)
 		}
@@ -404,13 +495,7 @@ func applyFile(root *os.Root, plan plannedFile) error {
 	}
 	content := plan.content
 	if plan.action == "append" {
-		separator := "\n\n"
-		if len(current) == 0 || bytes.HasSuffix(current, []byte("\n\n")) {
-			separator = ""
-		} else if bytes.HasSuffix(current, []byte("\n")) {
-			separator = "\n"
-		}
-		content = append(append(append([]byte{}, current...), separator...), content...)
+		content = append(append(append([]byte{}, current...), []byte(instructionSeparator(current))...), content...)
 	}
 	info, err := root.Stat(plan.path)
 	if err != nil {
@@ -441,4 +526,14 @@ func applyFile(root *os.Root, plan plannedFile) error {
 		return fmt.Errorf("file changed during setup; rerun setup")
 	}
 	return root.Rename(temp, plan.path)
+}
+
+func instructionSeparator(before []byte) string {
+	if len(before) == 0 || bytes.HasSuffix(before, []byte("\n\n")) {
+		return ""
+	}
+	if bytes.HasSuffix(before, []byte("\n")) {
+		return "\n"
+	}
+	return "\n\n"
 }
