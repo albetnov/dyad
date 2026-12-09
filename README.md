@@ -45,9 +45,9 @@ checkout and its scripts/install_local.sh; ask me if neither is available.
 Verify the installed dyad version and PATH.
 
 In this new project, preview dyad setup --dry-run. If it succeeds, run
-dyad setup --yes with project scope and dyad validate. Report the files and any
-conflicts. Do not initialize coordination without confirming no prior worker
-remains.
+dyad setup --yes --confirm-no-prior-workers with project scope and
+dyad validate. This confirms that no prior Dyad worker remains while setup
+initializes local coordination. Report the files and any conflicts.
 ```
 
 ## Quick start
@@ -56,13 +56,16 @@ remains.
 cd ~/projects/my-app
 dyad setup
 dyad validate
-dyad coord init
 dyad ready
 dyad tui
 ```
 
-`setup` interactively prepares `.dyad/`, agent instructions, skills, and the
-`dyad mcp` server for supported coding agents; project scope is the default.
+`setup` interactively prepares `.dyad/`, initializes local coordination,
+installs agent instructions and skills, and configures the `dyad mcp` server
+for supported coding agents; project scope is the default. First-time
+coordinator bootstrap asks you to confirm no prior worker remains. Non-
+interactive setup requires `--confirm-no-prior-workers`; `dyad init` and
+`dyad coord init` remain available as separate operations.
 The MCP catalog matches Classic: OMP, OpenCode, Claude Code, Codex, Pi,
 Antigravity (`agy`), Cursor, GitHub Copilot CLI, and Zed. Antigravity and Zed
 support user scope only. Use `dyad setup mcp --agent codex --dry-run` to preview

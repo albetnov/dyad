@@ -11,6 +11,7 @@ import (
 
 func TestSetupCommandPreviewAndApply(t *testing.T) {
 	root := initGitRepo(t)
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	var out, errOut bytes.Buffer
 	if code := Execute(t.Context(), []string{"setup", root, "--dry-run", "--json"}, &out, &errOut); code != 0 {
 		t.Fatalf("preview exit=%d stderr=%s", code, errOut.String())
@@ -34,7 +35,7 @@ func TestSetupCommandPreviewAndApply(t *testing.T) {
 	}
 	out.Reset()
 	errOut.Reset()
-	if code := Execute(t.Context(), []string{"setup", root, "--agent", "cursor", "--yes"}, &out, &errOut); code != 0 {
+	if code := Execute(t.Context(), []string{"setup", root, "--agent", "cursor", "--yes", "--confirm-no-prior-workers"}, &out, &errOut); code != 0 {
 		t.Fatalf("setup exit=%d stderr=%s", code, errOut.String())
 	}
 	out.Reset()
@@ -130,8 +131,9 @@ func TestSetupMCPNativeCLIPreviewDoesNotWrite(t *testing.T) {
 
 func TestSetupUpdateCreatesMCPEntryForSelectedClient(t *testing.T) {
 	root := initGitRepo(t)
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	var out, errOut bytes.Buffer
-	if code := Execute(t.Context(), []string{"setup", root, "--yes", "--agent", "cursor"}, &out, &errOut); code != 0 {
+	if code := Execute(t.Context(), []string{"setup", root, "--yes", "--agent", "cursor", "--confirm-no-prior-workers"}, &out, &errOut); code != 0 {
 		t.Fatalf("initial setup exit=%d stderr=%s", code, errOut.String())
 	}
 	config := filepath.Join(root, ".cursor", "mcp.json")

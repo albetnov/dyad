@@ -6,18 +6,21 @@ import (
 	"os"
 
 	"charm.land/huh/v2"
+	"github.com/albetnov/dyad/internal/coordination"
+	coordsqlite "github.com/albetnov/dyad/internal/coordination/sqlite"
 	"github.com/albetnov/dyad/internal/setup"
+	"github.com/albetnov/dyad/internal/workspace"
 	"github.com/mattn/go-isatty"
 	"github.com/spf13/cobra"
 )
 
 func newSetupCommand(service *setup.Service, out io.Writer) *cobra.Command {
-	var dryRun, asJSON, yes bool
+	var dryRun, asJSON, yes, initAcknowledge bool
 	var scope string
 	var agents []string
 	command := &cobra.Command{
 		Use: "setup [PATH]", Short: "Prepare a Dyad workspace and configure agent clients",
-		Long: "Initialize a workspace, install agent instructions and skills, and configure selected clients for dyad mcp without replacing user content. Project scope is the default; user scope is explicit. Run without flags in a terminal for the interactive form; use --yes for detected-client defaults or --dry-run to preview. Use setup mcp --agent ID for one client. Client IDs: omp, opencode, claude, codex, pi, agy (Antigravity), cursor, copilot, zed; agy and zed support user scope only. Coordinator initialization remains separate.",
+		Long: "Initialize a workspace and local coordinator, install agent instructions and skills, and configure selected clients for dyad mcp without replacing user content. Project scope is the default; user scope is explicit. Run without flags in a terminal for the interactive form; use --yes for detected-client defaults or --dry-run to preview. First coordinator bootstrap requires confirmation; use --confirm-no-prior-workers in non-interactive use. Use setup mcp --agent ID for one client. Client IDs: omp, opencode, claude, codex, pi, agy (Antigravity), cursor, copilot, zed; agy and zed support user scope only.",
 		Args: cobra.MaximumNArgs(1),
 	}
 	command.PersistentFlags().BoolVarP(&yes, "yes", "y", false, "accept defaults for the selected scope without prompting")
@@ -25,6 +28,7 @@ func newSetupCommand(service *setup.Service, out io.Writer) *cobra.Command {
 	command.PersistentFlags().BoolVar(&asJSON, "json", false, "write a machine-readable result")
 	command.PersistentFlags().StringVar(&scope, "scope", "project", "agent configuration scope: project or user (user instructions apply to Codex)")
 	command.PersistentFlags().StringSliceVar(&agents, "agent", nil, "MCP client to configure (repeatable; setup mcp defaults to detected clients)")
+	command.PersistentFlags().BoolVar(&initAcknowledge, "confirm-no-prior-workers", false, "confirm no prior worker remains when initializing local coordination non-interactively")
 	run := func(mode string) func(*cobra.Command, []string) error {
 		return func(cmd *cobra.Command, args []string) error {
 			start := "."
@@ -165,6 +169,11 @@ func newSetupCommand(service *setup.Service, out io.Writer) *cobra.Command {
 					}
 					return err
 				}
+				if mode == "full" {
+					if err := bootstrapSetupCoordinator(cmd, start, gitCLI{}, initAcknowledge, cmd.ErrOrStderr()); err != nil {
+						return fmt.Errorf("workspace setup completed but coordinator initialization failed: %w", err)
+					}
+				}
 			}
 			if asJSON {
 				if !configureMCP {
@@ -196,6 +205,29 @@ func newSetupCommand(service *setup.Service, out io.Writer) *cobra.Command {
 		command.AddCommand(child)
 	}
 	return command
+}
+
+func bootstrapSetupCoordinator(cmd *cobra.Command, start string, git workspace.Git, acknowledge bool, errOut io.Writer) error {
+	root, err := gitRoot(cmd.Context(), git, start)
+	if err != nil {
+		return err
+	}
+	stateRoot, err := coordination.StateRoot()
+	if err != nil {
+		return err
+	}
+	gitDirs, ok := git.(coordination.GitDirectories)
+	if !ok {
+		return fmt.Errorf("Git adapter does not expose local coordinator identity paths")
+	}
+	confirm := func() bool {
+		return confirmOperator(cmd, acknowledge, errOut, "Confirm that no prior Dyad worker remains in this local repository. Create a new coordination domain?")
+	}
+	store, _, err := coordsqlite.BootstrapLocal(cmd.Context(), gitDirs, root, stateRoot, confirm)
+	if err != nil {
+		return err
+	}
+	return store.Close()
 }
 
 func runMCPSetup(cmd *cobra.Command, service *setup.Service, out io.Writer, start, scope string, agents []string, dryRun, asJSON bool) error {

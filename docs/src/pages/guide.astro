@@ -327,20 +327,22 @@ dyad version</code></pre>
           <section id="workspace">
             <h2>First workspace</h2>
             <p>
-              From a Git repository, initialize and validate the workspace, then explicitly
-              initialize local coordination:
+              From a Git repository, prepare and validate the workspace. Full setup also
+              initializes local coordination:
             </p>
             <pre><code>dyad setup
 dyad validate
-dyad coord init
 dyad ready
 dyad tui</code></pre>
             <p>
-              <code>setup</code> previews and initializes <code>.dyad/</code>, project instructions,
-              and skills. Project scope is the default. Use <code>--dry-run</code> to preview
-              without writing or <code>--yes</code> for non-interactive defaults. Review and commit
-              the documents you want to share. Search indexes stay in the user cache; leases and
-              operation journals stay in user state.
+              <code>setup</code> previews and initializes <code>.dyad/</code> and local coordination,
+              then installs project instructions and skills. Project scope is the default. First
+              coordinator bootstrap asks you to confirm no prior worker remains; non-interactive
+              setup requires <code>--confirm-no-prior-workers</code>. Use <code>--dry-run</code> to
+              preview without writing or <code>--yes</code> for non-interactive setup defaults.
+              <code>dyad init</code> and <code>dyad coord init</code> remain available separately.
+              Review and commit the documents you want to share. Search indexes stay in the user
+              cache; leases and operation journals stay in user state.
             </p>
             <p>
               For a fresh-agent handoff, read <code>AGENTS.md</code> and

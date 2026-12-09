@@ -342,9 +342,9 @@ checkout and its scripts/install_local.sh; ask me if neither is available.
 Verify the installed dyad version and PATH.
 
 In this new project, preview dyad setup --dry-run. If it succeeds, run
-dyad setup --yes with project scope and dyad validate. Report the files and any
-conflicts. Do not initialize coordination without confirming no prior worker
-remains.</code></pre>
+dyad setup --yes --confirm-no-prior-workers with project scope and
+dyad validate. This confirms no prior worker remains while setup initializes
+local coordination. Report the files and any conflicts.</code></pre>
             <button
               type="button"
               class="copy-prompt"

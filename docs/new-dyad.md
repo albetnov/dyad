@@ -617,8 +617,8 @@ Keyboard navigation, task actions, Markdown rendering, `NO_COLOR`, and the compa
 
 The fresh-agent path starts with repository instructions and the root `.dyad/CONTEXT.md`. Once an assignment is known, use `dyad context resolve TASK_UUID` with any relevant `--for-path PATH` values, then read the returned task, applicable directory context, and directly linked records. The resolver returns bounded references and provenance; it does not concatenate document bodies or follow every transitive link. Validate the workspace and update the task handoff before stopping.
 
-`dyad setup [PATH]` interactively initializes the project workspace and offers
-agent instructions, embedded planning and migration skills, and MCP client
+`dyad setup [PATH]` initializes the project workspace and local coordinator,
+then offers agent instructions, embedded planning and migration skills, and MCP client
 configuration for the new `dyad mcp` stdio server. The client catalog matches
 Classic: OMP, OpenCode, Claude Code, Codex, Pi, Antigravity (`agy`), Cursor,
 GitHub Copilot CLI, and Zed. Project scope is the default. Antigravity (`agy`)
@@ -629,6 +629,9 @@ behavior. Unsupported scopes are
 labeled; detected supported clients are selected by default, while missing
 clients remain listed and selectable. Run `dyad setup mcp [PATH] --agent ID`
 to configure selected clients; without `--agent`, it selects detected clients.
+First coordinator bootstrap asks for confirmation that no prior worker
+remains; non-interactive setup must pass `--confirm-no-prior-workers` (or
+`--yes --confirm-no-prior-workers` to accept the setup defaults as well).
 `--dry-run` previews target paths and
 actions without writing. The new server key is `dyad_workspace`, so Classic's
 existing `dyad` server and unrelated entries can coexist. Existing JSON/JSONC
@@ -656,8 +659,9 @@ surrounding user instructions; existing conflicts are reported rather than
 overwritten. The setup manifest records which files Dyad created or appended
 and the exact instruction separator, so teardown can remove its section while
 restoring surrounding user content and preserving pre-existing identical
-skills. Coordinator initialization remains a separate, explicitly
-acknowledged operation.
+skills. Focused setup commands do not initialize coordination; use
+`dyad coord init` when initializing coordinator state separately from full
+project setup.
 User-scoped setup requires the user home and Codex home to be on the same
 filesystem volume.
 
