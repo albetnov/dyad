@@ -59,11 +59,11 @@ jobs:
             echo "::error::HEAD is not exactly $tag"
             exit 1
           fi
-          status="$(gh api "repos/$GITHUB_REPOSITORY/compare/$tag...main" --jq '.status')"
+          status="$(gh api "repos/$GITHUB_REPOSITORY/compare/$tag...classic" --jq '.status')"
           case "$status" in
             ahead|identical) ;;
             *)
-              echo "::error::$tag is not on main (status $status)"
+              echo "::error::$tag is not on classic (status $status)"
               exit 1
               ;;
           esac

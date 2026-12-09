@@ -33,9 +33,9 @@ if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
 	exit 1
 fi
 
-git fetch --no-tags origin main
-if ! git merge-base --is-ancestor HEAD origin/main; then
-	printf 'error: HEAD is not on origin/main; release only from main\n' >&2
+git fetch --no-tags origin classic
+if ! git merge-base --is-ancestor HEAD origin/classic; then
+	printf 'error: HEAD is not on origin/classic; release only from classic\n' >&2
 	exit 1
 fi
 

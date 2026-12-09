@@ -2,6 +2,11 @@
 
 **Local-first coordination ledger for developers and AI coding agents.**
 
+> **Dyad Classic is in feature freeze.** The final Classic release will be
+> prepared from the `classic` branch. Only release-blocking bug fixes, security
+> fixes, release documentation, and release engineering are in scope. See
+> [the Classic release plan](docs/classic-release.md).
+
 Dyad keeps tasks, architectural decisions, and open questions in one SQLite ledger outside your repository, and exposes the same records to you in the terminal and to your agents over the Model Context Protocol (MCP). The name is Greek for a pair working as one: the developer and the agents running beside them.
 
 - **Barely anything in your repository.** State and attachments live in `~/.config/dyad/`; a repository gains at most the Dyad section `dyad setup` appends to `AGENTS.md`. If you want a reviewable copy, opt in with `dyad sync` and Dyad maintains a derived raw ledger under the project root.
