@@ -317,6 +317,12 @@ dyad version</code></pre>
               Go installation replaces the executable at the selected Go bin path. Preserve Classic
               separately before using it.
             </p>
+            <h3>Install with a coding agent</h3>
+            <p>
+              From a new project, use the <a href="/#agent-install-prompt">copyable agent prompt</a>
+              to install the preview using Go or a GitHub Release when published, or from a source
+              checkout, and prepare the project.
+            </p>
           </section>
           <section id="workspace">
             <h2>First workspace</h2>
@@ -324,15 +330,17 @@ dyad version</code></pre>
               From a Git repository, initialize and validate the workspace, then explicitly
               initialize local coordination:
             </p>
-            <pre><code>dyad init
+            <pre><code>dyad setup
 dyad validate
 dyad coord init
 dyad ready
 dyad tui</code></pre>
             <p>
-              <code>init</code> creates <code>.dyad/</code> without replacing existing files. Review
-              and commit the documents you want to share with the repository. Search indexes stay in
-              the user cache; leases and operation journals stay in user state.
+              <code>setup</code> previews and initializes <code>.dyad/</code>, project instructions,
+              and skills. Project scope is the default. Use <code>--dry-run</code> to preview
+              without writing or <code>--yes</code> for non-interactive defaults. Review and commit
+              the documents you want to share. Search indexes stay in the user cache; leases and
+              operation journals stay in user state.
             </p>
             <p>
               For a fresh-agent handoff, read <code>AGENTS.md</code> and

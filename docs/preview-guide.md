@@ -31,6 +31,10 @@ The installer refuses to replace an existing `dyad` by default. With
 `~/.local/bin/dyad.classic-backup`. To keep both available, rename or copy the
 Classic executable to a distinct name before replacing it.
 
+Alternatively, run `go install ./cmd/dyad` from the source checkout. Go writes
+to `GOBIN`, or to `GOPATH/bin` when `GOBIN` is unset, and does not preserve an
+existing executable. Check which `dyad` your `PATH` resolves after installation.
+
 ### From a release archive
 
 Download the `dyad` archive for your operating system and processor

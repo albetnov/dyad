@@ -11,8 +11,9 @@ The first new-Dyad release is planned as `v1.0.0-preview.1`. It is experimental
 and may include breaking changes before stable `v1.0.0`.
 
 When the release is published, install its exact version with Go 1.27.3 or
-newer. `go install` writes a binary named `dyad`; preserve a Classic copy
-before installing over an existing executable.
+newer, or download a matching archive from [GitHub Releases](https://github.com/albetnov/dyad/releases)
+and verify it against `checksums.txt`. `go install` writes a binary named
+`dyad`; preserve a Classic copy before installing over an existing executable.
 
 ```bash
 go install github.com/albetnov/dyad/cmd/dyad@v1.0.0-preview.1
@@ -21,11 +22,32 @@ go install github.com/albetnov/dyad/cmd/dyad@v1.0.0-preview.1
 For a source checkout, run `scripts/install_local.sh`. It refuses to replace an
 existing `dyad` binary unless `--replace-existing` is given; replacement keeps
 the previous executable at `~/.local/bin/dyad.classic-backup` for rollback.
+Alternatively, `go install ./cmd/dyad` from the checkout installs into `GOBIN`
+or `GOPATH/bin` and does not make a backup.
 
 Confirm the installed build:
 
 ```bash
 dyad version
+```
+
+### Install with a coding agent
+
+From a **new project**, paste this into an agent with shell access:
+
+```text
+Install the new-Dyad preview on this machine. When the v1.0.0-preview.1
+release is available, install it using
+`go install github.com/albetnov/dyad/cmd/dyad@v1.0.0-preview.1` or download the
+matching archive from https://github.com/albetnov/dyad/releases and verify it
+against checksums.txt. If the release is unavailable, use an existing source
+checkout and its scripts/install_local.sh; ask me if neither is available.
+Verify the installed dyad version and PATH.
+
+In this new project, preview dyad setup --dry-run. If it succeeds, run
+dyad setup --yes with project scope and dyad validate. Report the files and any
+conflicts. Do not initialize coordination without confirming no prior worker
+remains.
 ```
 
 ## Quick start

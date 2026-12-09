@@ -322,7 +322,7 @@ const repo = "https://github.com/albetnov/dyad";
             <span>TERMINAL</span>
           </div>
           <pre><code><span># In your project</span>
-dyad init
+dyad setup
 dyad tui</code></pre>
           <p>
             Run <code>dyad --help</code> for commands and <code>dyad tui</code> to open the terminal
@@ -331,13 +331,20 @@ dyad tui</code></pre>
         </div>
         <div class="agent-install">
           <h3>Let your coding agent set it up</h3>
-          <p>Paste this into an agent with shell access from your project directory:</p>
+          <p>Paste this into an agent with shell access from a new project:</p>
           <div class="prompt-container">
-            <pre><code id="agent-install-prompt">When the new-Dyad prerelease is published, install its exact version from
-https://github.com/albetnov/dyad/releases. Verify the archive against
-checksums.txt and preserve any existing Classic dyad binary separately.
-In this repository, run dyad init, dyad validate, and dyad coord init.
-Review the Classic migration dry-run before deciding whether to apply.</code></pre>
+            <pre><code id="agent-install-prompt">Install the new-Dyad preview on this machine. When the v1.0.0-preview.1
+release is available, install it using
+`go install github.com/albetnov/dyad/cmd/dyad@v1.0.0-preview.1` or download the
+matching archive from https://github.com/albetnov/dyad/releases and verify it
+against checksums.txt. If the release is unavailable, use an existing source
+checkout and its scripts/install_local.sh; ask me if neither is available.
+Verify the installed dyad version and PATH.
+
+In this new project, preview dyad setup --dry-run. If it succeeds, run
+dyad setup --yes with project scope and dyad validate. Report the files and any
+conflicts. Do not initialize coordination without confirming no prior worker
+remains.</code></pre>
             <button
               type="button"
               class="copy-prompt"
