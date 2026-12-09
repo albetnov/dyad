@@ -1,0 +1,9 @@
+/local/
+/cache/
+/index/
+/tmp/
+*.db
+*.sqlite
+*.sqlite-*
+*.log
+*.tmp
