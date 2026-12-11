@@ -53,3 +53,19 @@ FIRST VIEWPORT: The header names `DYAD / GLOBAL GLANCE`; a full-width aggregate 
 FORM: A project roster beside a selected-project case file, ranked alphabetically so zero-open projects stay visible. Move with `j` / `k`; the detail follows selection; `Enter` opens the selected project's local Glance as a separate action. Empty registry offers current-directory registration and an explicit path. This is the assigned Global Cover structure, built code-led inside the established TUI world; seed:2818128a2694c1b8.
 
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
+
+### Project Glance (redesign, confirmed shape brief)
+
+Scope of this contract: the project-local Glance page only (`glanceBody` in `internal/tui/view.go`). It supersedes the Glance parts of FIRST VIEWPORT / SIGNATURE above (project cover, four ranked queues), which describe a Glance the code never implemented. The fourteen-day tally returns in secondary form (below) at the user's request after the first build felt empty. The dashboard-model redesign (confirmed shape brief, Structure C) then moved the band to a full-width header and assembled rail panels into one dashboard model. Docket, Releases, modals, and all other surfaces are untouched.
+
+THESIS: Next action, drawn. Glance refuses the label/value dump: state proportions are a segmented bar you read by eye across the dashboard header, ready work is the largest thing on screen below it, and everything else is demoted to an attention zone, one quiet intake tally, and a health strip — all assembled by one dashboard model and rendered purely.
+
+OWN-WORLD: Docket Desk unchanged — amber focus, teal motion, coral held, stamps with words, double-ruled focused card, terminal ground, one painted header band. Band segments use distinct block glyphs (`▓` open, `█` active, `▒` held, `░` done) so `NO_COLOR` keeps the proportions.
+
+STORY: The developer opens Glance, sees how much work is open/active/held/done as lengths, spots blocked tasks and critical questions in ATTENTION, claims/opens the top ready task in one keystroke, and treats validity/coordination/index as a quiet strip at the rail's foot.
+
+FIRST VIEWPORT: A full-width GLANCE band header card (proportional bar with centered % stamp labels + worded legend) heads every size. At 80x24+ an OVERVIEW rail (ATTENTION rows, remaining open questions, the fourteen-day ACTIVITY tally drawn whole from created_at, health strip pinned to the bottom) sits beside the full-height READY TASKS hero card with its bottom count line. Below 80 columns one OVERVIEW card stacks ready queue, attention, questions, activity when height allows, health pinned to the bottom. At 60x12 the band card drops its legend row, the tally never renders, health yields to attention, at least two ready rows always survive, and budget-hidden rows are counted in their section heading. Rail panels are assembled once into the dashboard model on load/resize/background change; rendering never re-derives them.
+
+FORM: Code-led inside the established world; structure A "Ready-first split" (seed: none (pinned) "A — Ready-first split (Recommended)"), later amended by the dashboard redesign (Structure C: band header over OVERVIEW rail + ready hero) and by focusable ATTENTION (`Tab` toggles READY TASKS <-> ATTENTION; `j`/`k` move in the focused list; `Enter` opens the blocked task or the critical question's anchored task). No other new keys, no new data sources.
+
+FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
