@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -208,4 +209,93 @@ func documentHasErrors(diagnostics []document.Diagnostic) bool {
 		}
 	}
 	return false
+}
+
+func flipCriteriaSatisfied(t *testing.T, root string) {
+	t.Helper()
+	path := filepath.Join(root, ".dyad", "tasks", "task.md")
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated := bytes.Replace(content, []byte("satisfied: false"), []byte("satisfied: true"), 1)
+	if bytes.Equal(updated, content) {
+		t.Fatal("task fixture did not contain an unsatisfied criterion")
+	}
+	if err := os.WriteFile(path, updated, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTransitionAcceptRevisionRebindsAfterCriteriaFlip(t *testing.T) {
+	ctx := context.Background()
+	root, ws, taskID := coordinationWorkspace(t)
+	store := coordinationStore(t)
+	defer store.Close()
+	service := coordination.NewService(ws, store)
+
+	lease, err := service.Claim(ctx, root, taskID, "worktree-1", "session-1", time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	flipCriteriaSatisfied(t, root)
+
+	if _, err := service.Transition(ctx, root, taskID, lease.LeaseID, "done"); !errors.Is(err, coordination.ErrConflict) {
+		t.Fatalf("strict completion after edit error = %v, want conflict", err)
+	} else if !strings.Contains(err.Error(), "task revision changed since claim") {
+		t.Fatalf("conflict should name the revision change, got %v", err)
+	}
+	if _, err := service.Transition(ctx, root, taskID, lease.LeaseID, "done", coordination.WithAcceptRevision()); err != nil {
+		t.Fatalf("completion with accept-revision failed: %v", err)
+	}
+	if _, ok, err := store.Lease(ctx, taskID); err != nil || ok {
+		t.Fatalf("done transition should release lease: ok=%t err=%v", ok, err)
+	}
+}
+
+func TestHeartbeatAcceptRevisionRebinds(t *testing.T) {
+	ctx := context.Background()
+	root, ws, taskID := coordinationWorkspace(t)
+	store := coordinationStore(t)
+	defer store.Close()
+	service := coordination.NewService(ws, store)
+
+	lease, err := service.Claim(ctx, root, taskID, "worktree-1", "session-1", time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	flipCriteriaSatisfied(t, root)
+
+	if _, err := service.Heartbeat(ctx, root, taskID, lease.LeaseID, time.Minute); !errors.Is(err, coordination.ErrConflict) {
+		t.Fatalf("strict heartbeat after edit error = %v, want conflict", err)
+	}
+	rebound, err := service.Heartbeat(ctx, root, taskID, lease.LeaseID, time.Minute, coordination.WithAcceptRevision())
+	if err != nil {
+		t.Fatalf("heartbeat with accept-revision failed: %v", err)
+	}
+	stored, ok, err := store.Lease(ctx, taskID)
+	if err != nil || !ok || stored.TaskDigest != rebound.TaskDigest || rebound.TaskDigest == lease.TaskDigest {
+		t.Fatalf("rebound lease digest=%s stored=%+v ok=%t err=%v", rebound.TaskDigest, stored, ok, err)
+	}
+}
+
+func TestRecoverSameWorktreeReclaimsLiveLease(t *testing.T) {
+	ctx := context.Background()
+	root, ws, taskID := coordinationWorkspace(t)
+	store := coordinationStore(t)
+	defer store.Close()
+	service := coordination.NewService(ws, store)
+
+	if _, err := service.Claim(ctx, root, taskID, "worktree-1", "session-1", time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Recover(ctx, root, taskID, true, coordination.WithCallerWorktree("worktree-2")); !errors.Is(err, coordination.ErrConflict) {
+		t.Fatalf("foreign recover of live lease error = %v, want conflict", err)
+	}
+	if err := service.Recover(ctx, root, taskID, true, coordination.WithCallerWorktree("worktree-1")); err != nil {
+		t.Fatalf("same-worktree reclaim of live lease failed: %v", err)
+	}
+	if _, ok, err := store.Lease(ctx, taskID); err != nil || ok {
+		t.Fatalf("self-reclaim should release lease: ok=%t err=%v", ok, err)
+	}
 }

@@ -237,7 +237,7 @@ func newTaskCoordinationCommand(git workspace.Git, service *workspace.Service, o
 		}
 		defer handle.store.Close()
 		if claimSession == "" {
-			claimSession, err = newSessionID()
+			claimSession, err = defaultSessionID(cmd.Context(), git, claimPath)
 			if err != nil {
 				return err
 			}
@@ -256,6 +256,7 @@ func newTaskCoordinationCommand(git workspace.Git, service *workspace.Service, o
 	heartbeat := &cobra.Command{Use: "heartbeat TASK_ID", Short: "Renew a task lease before its deadline", Args: cobra.ExactArgs(1)}
 	var heartbeatPath, heartbeatLease string
 	var heartbeatTTL time.Duration
+	var heartbeatAccept bool
 	var heartbeatJSON bool
 	heartbeat.RunE = func(cmd *cobra.Command, args []string) error {
 		handle, err := openCoordination(cmd.Context(), git, heartbeatPath)
@@ -263,15 +264,19 @@ func newTaskCoordinationCommand(git workspace.Git, service *workspace.Service, o
 			return reportCoordinationError(out, heartbeatJSON, err)
 		}
 		defer handle.store.Close()
-		lease, err := handle.service.Heartbeat(cmd.Context(), heartbeatPath, args[0], heartbeatLease, heartbeatTTL)
+		heartbeatLease, err = resolveLeaseToken(cmd.Context(), handle, args[0], heartbeatLease)
+		if err != nil {
+			return reportCoordinationError(out, heartbeatJSON, err)
+		}
+		lease, err := handle.service.Heartbeat(cmd.Context(), heartbeatPath, args[0], heartbeatLease, heartbeatTTL, revisionOpts(heartbeatAccept)...)
 		if err != nil {
 			return reportCoordinationError(out, heartbeatJSON, err)
 		}
 		return writeLease(out, heartbeatJSON, "Renewed", lease)
 	}
 	heartbeat.Flags().StringVar(&heartbeatPath, "path", ".", "repository path containing the task")
-	heartbeat.Flags().StringVar(&heartbeatLease, "lease", "", "lease token returned by claim")
-	_ = heartbeat.MarkFlagRequired("lease")
+	heartbeat.Flags().StringVar(&heartbeatLease, "lease", "", "lease token (optional; defaults to this worktree's stored lease)")
+	heartbeat.Flags().BoolVar(&heartbeatAccept, "accept-revision", false, "rebind to the current task revision instead of failing on digest mismatch")
 	heartbeat.Flags().DurationVar(&heartbeatTTL, "ttl", coordination.DefaultLeaseTTL, "lease renewal window")
 	heartbeat.Flags().BoolVar(&heartbeatJSON, "json", false, "write a machine-readable result")
 
@@ -285,6 +290,10 @@ func newTaskCoordinationCommand(git workspace.Git, service *workspace.Service, o
 			return reportCoordinationError(out, revisionJSON, err)
 		}
 		defer handle.store.Close()
+		revisionLease, err = resolveLeaseToken(cmd.Context(), handle, args[0], revisionLease)
+		if err != nil {
+			return reportCoordinationError(out, revisionJSON, err)
+		}
 		lease, err := handle.service.AcceptRevision(cmd.Context(), revisionPath, args[0], revisionLease, revisionDigest, revisionTTL)
 		if err != nil {
 			return reportCoordinationError(out, revisionJSON, err)
@@ -292,8 +301,8 @@ func newTaskCoordinationCommand(git workspace.Git, service *workspace.Service, o
 		return writeLease(out, revisionJSON, "Accepted revision", lease)
 	}
 	acceptRevision.Flags().StringVar(&revisionPath, "path", ".", "repository path containing the task")
-	acceptRevision.Flags().StringVar(&revisionLease, "lease", "", "current lease token")
-	_ = acceptRevision.MarkFlagRequired("lease")
+	acceptRevision.Flags().StringVar(&revisionLease, "lease", "", "lease token (optional; defaults to this worktree's stored lease)")
+	_ = acceptRevision.MarkFlagRequired("digest")
 	acceptRevision.Flags().StringVar(&revisionDigest, "digest", "", "SHA-256 of the exact task revision you reviewed")
 	_ = acceptRevision.MarkFlagRequired("digest")
 	acceptRevision.Flags().DurationVar(&revisionTTL, "ttl", coordination.DefaultLeaseTTL, "lease renewal window")
@@ -301,6 +310,7 @@ func newTaskCoordinationCommand(git workspace.Git, service *workspace.Service, o
 
 	release := &cobra.Command{Use: "release TASK_ID", Short: "Release a task lease and return active work to unassigned", Args: cobra.ExactArgs(1)}
 	var releasePath, releaseLease string
+	var releaseAccept bool
 	var releaseJSON bool
 	release.RunE = func(cmd *cobra.Command, args []string) error {
 		handle, err := openCoordination(cmd.Context(), git, releasePath)
@@ -308,19 +318,24 @@ func newTaskCoordinationCommand(git workspace.Git, service *workspace.Service, o
 			return reportCoordinationError(out, releaseJSON, err)
 		}
 		defer handle.store.Close()
-		digest, err := handle.service.Release(cmd.Context(), releasePath, args[0], releaseLease)
+		releaseLease, err = resolveLeaseToken(cmd.Context(), handle, args[0], releaseLease)
+		if err != nil {
+			return reportCoordinationError(out, releaseJSON, err)
+		}
+		digest, err := handle.service.Release(cmd.Context(), releasePath, args[0], releaseLease, revisionOpts(releaseAccept)...)
 		if err != nil {
 			return reportCoordinationError(out, releaseJSON, err)
 		}
 		return writeOperation(out, releaseJSON, operationResult{TaskID: args[0], Status: "unassigned or awaiting_review", Digest: digest, Done: true}, "Released")
 	}
 	release.Flags().StringVar(&releasePath, "path", ".", "repository path containing the task")
-	release.Flags().StringVar(&releaseLease, "lease", "", "lease token returned by claim")
-	_ = release.MarkFlagRequired("lease")
+	release.Flags().StringVar(&releaseLease, "lease", "", "lease token (optional; defaults to this worktree's stored lease)")
+	release.Flags().BoolVar(&releaseAccept, "accept-revision", false, "rebind to the current task revision instead of failing on digest mismatch")
 	release.Flags().BoolVar(&releaseJSON, "json", false, "write a machine-readable result")
 
 	transition := &cobra.Command{Use: "transition TASK_ID STATUS", Short: "Apply a guarded lifecycle transition", Args: cobra.ExactArgs(2)}
 	var transitionPath, transitionLease string
+	var transitionAccept bool
 	var transitionJSON bool
 	transition.RunE = func(cmd *cobra.Command, args []string) error {
 		handle, err := openCoordination(cmd.Context(), git, transitionPath)
@@ -328,19 +343,24 @@ func newTaskCoordinationCommand(git workspace.Git, service *workspace.Service, o
 			return reportCoordinationError(out, transitionJSON, err)
 		}
 		defer handle.store.Close()
-		digest, err := handle.service.Transition(cmd.Context(), transitionPath, args[0], transitionLease, args[1])
+		transitionLease, err = resolveLeaseToken(cmd.Context(), handle, args[0], transitionLease)
+		if err != nil {
+			return reportCoordinationError(out, transitionJSON, err)
+		}
+		digest, err := handle.service.Transition(cmd.Context(), transitionPath, args[0], transitionLease, args[1], revisionOpts(transitionAccept)...)
 		if err != nil {
 			return reportCoordinationError(out, transitionJSON, err)
 		}
 		return writeOperation(out, transitionJSON, operationResult{TaskID: args[0], Status: args[1], Digest: digest, Done: true}, "Updated")
 	}
 	transition.Flags().StringVar(&transitionPath, "path", ".", "repository path containing the task")
-	transition.Flags().StringVar(&transitionLease, "lease", "", "lease token returned by claim")
-	_ = transition.MarkFlagRequired("lease")
+	transition.Flags().StringVar(&transitionLease, "lease", "", "lease token (optional; defaults to this worktree's stored lease)")
+	transition.Flags().BoolVar(&transitionAccept, "accept-revision", false, "rebind to the current task revision instead of failing on digest mismatch")
 	transition.Flags().BoolVar(&transitionJSON, "json", false, "write a machine-readable result")
 
 	complete := &cobra.Command{Use: "complete TASK_ID", Short: "Complete a task after guarded validation", Args: cobra.ExactArgs(1)}
 	var completePath, completeLease string
+	var completeAccept bool
 	var completeJSON bool
 	complete.RunE = func(cmd *cobra.Command, args []string) error {
 		handle, err := openCoordination(cmd.Context(), git, completePath)
@@ -348,15 +368,19 @@ func newTaskCoordinationCommand(git workspace.Git, service *workspace.Service, o
 			return reportCoordinationError(out, completeJSON, err)
 		}
 		defer handle.store.Close()
-		digest, err := handle.service.Transition(cmd.Context(), completePath, args[0], completeLease, "done")
+		completeLease, err = resolveLeaseToken(cmd.Context(), handle, args[0], completeLease)
+		if err != nil {
+			return reportCoordinationError(out, completeJSON, err)
+		}
+		digest, err := handle.service.Transition(cmd.Context(), completePath, args[0], completeLease, "done", revisionOpts(completeAccept)...)
 		if err != nil {
 			return reportCoordinationError(out, completeJSON, err)
 		}
 		return writeOperation(out, completeJSON, operationResult{TaskID: args[0], Status: "done", Digest: digest, Done: true}, "Completed")
 	}
 	complete.Flags().StringVar(&completePath, "path", ".", "repository path containing the task")
-	complete.Flags().StringVar(&completeLease, "lease", "", "lease token returned by claim")
-	_ = complete.MarkFlagRequired("lease")
+	complete.Flags().StringVar(&completeLease, "lease", "", "lease token (optional; defaults to this worktree's stored lease)")
+	complete.Flags().BoolVar(&completeAccept, "accept-revision", false, "rebind to the current task revision instead of failing on digest mismatch")
 	complete.Flags().BoolVar(&completeJSON, "json", false, "write a machine-readable result")
 
 	reopen := &cobra.Command{Use: "reopen TASK_ID", Short: "Reopen a terminal task using its exact current digest", Args: cobra.ExactArgs(1)}
@@ -390,7 +414,7 @@ func newTaskCoordinationCommand(git workspace.Git, service *workspace.Service, o
 		}
 		defer handle.store.Close()
 		if transferSession == "" {
-			transferSession, err = newSessionID()
+			transferSession, err = defaultSessionID(cmd.Context(), git, transferPath)
 			if err != nil {
 				return err
 			}
@@ -403,7 +427,7 @@ func newTaskCoordinationCommand(git workspace.Git, service *workspace.Service, o
 		return writeLease(out, transferJSON, "Transferred", lease)
 	}
 	transfer.Flags().StringVar(&transferPath, "path", ".", "repository path containing the task")
-	transfer.Flags().StringVar(&transferLease, "lease", "", "current lease token")
+	transfer.Flags().StringVar(&transferLease, "lease", "", "lease token (optional; defaults to this worktree's stored lease)")
 	_ = transfer.MarkFlagRequired("lease")
 	transfer.Flags().StringVar(&transferSession, "session", "", "new local agent session ID (generated when omitted)")
 	transfer.Flags().DurationVar(&transferTTL, "ttl", coordination.DefaultLeaseTTL, "lease renewal window")
@@ -420,7 +444,7 @@ func newTaskCoordinationCommand(git workspace.Git, service *workspace.Service, o
 		}
 		defer handle.store.Close()
 		acknowledged := confirmOperator(cmd, recoverAcknowledge, errOut, "Confirm that the previous task owner has stopped. Recover this stale lease?")
-		if err := handle.service.Recover(cmd.Context(), recoverPath, args[0], acknowledged); err != nil {
+		if err := handle.service.Recover(cmd.Context(), recoverPath, args[0], acknowledged, coordination.WithCallerWorktree(handle.identity.WorktreeID)); err != nil {
 			return reportCoordinationError(out, recoverJSON, err)
 		}
 		return writeOperation(out, recoverJSON, operationResult{TaskID: args[0], Done: true}, "Recovered")
@@ -432,6 +456,44 @@ func newTaskCoordinationCommand(git workspace.Git, service *workspace.Service, o
 	root.AddCommand(claim, heartbeat, acceptRevision, release, transition, complete, reopen, transfer, recover)
 	root.AddCommand(newTaskArchiveCommand(service, out, errOut), newTaskUnarchiveCommand(service, out, errOut))
 	return root
+}
+
+// resolveLeaseToken returns the explicitly supplied token, or resolves
+// the stored lease for taskID when it belongs to the caller's worktree.
+// This lets same-worktree agent invocations operate without plumbing the
+// claim token through every process; foreign leases still require the
+// explicit token.
+func resolveLeaseToken(ctx context.Context, handle *coordinationHandle, taskID, provided string) (string, error) {
+	if provided != "" {
+		return provided, nil
+	}
+	lease, ok, err := handle.store.Lease(ctx, taskID)
+	if err != nil {
+		return "", err
+	}
+	if !ok {
+		return "", coordination.ErrLeaseRequired
+	}
+	if lease.WorktreeID != handle.identity.WorktreeID {
+		return "", fmt.Errorf("%w: stored lease belongs to another worktree; pass --lease explicitly", coordination.ErrLeaseRequired)
+	}
+	return lease.LeaseID, nil
+}
+
+// defaultSessionID prefers the persisted per-worktree session identity so
+// separate agent invocations share one identity.
+func defaultSessionID(ctx context.Context, git workspace.Git, start string) (string, error) {
+	if id, err := app.WorktreeSessionID(ctx, git, start); err == nil {
+		return id, nil
+	}
+	return newSessionID()
+}
+
+func revisionOpts(accept bool) []coordination.RevisionOption {
+	if accept {
+		return []coordination.RevisionOption{coordination.WithAcceptRevision()}
+	}
+	return nil
 }
 
 func openCoordination(ctx context.Context, git workspace.Git, start string) (*coordinationHandle, error) {

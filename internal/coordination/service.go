@@ -14,8 +14,53 @@ import (
 	"github.com/google/uuid"
 )
 
-// DefaultLeaseTTL is the renewal window used by CLI claim operations.
-const DefaultLeaseTTL = 5 * time.Minute
+// DefaultLeaseTTL is the renewal window used by claim operations. It is
+// deliberately wider than an agent turn or a human review round-trip;
+// stale detection still happens at expiry, and same-worktree callers can
+// reclaim immediately via RecoverOption.
+const DefaultLeaseTTL = 30 * time.Minute
+
+// RevisionOption adjusts how Heartbeat, Release, and Transition treat a
+// task file whose digest moved since the lease was claimed.
+type RevisionOption func(*revisionOptions)
+
+type revisionOptions struct {
+	acceptRevision bool
+}
+
+// WithAcceptRevision lets the operation rebind the lease to the current
+// task revision (journaled) instead of failing with a digest conflict.
+// It is the explicit "I reviewed the current file" attestation an agent
+// makes after its own edits — for example flipping acceptance criteria
+// before completing. Without it, digest mismatches remain conflicts.
+func WithAcceptRevision() RevisionOption {
+	return func(o *revisionOptions) { o.acceptRevision = true }
+}
+
+// RecoverOption adjusts Recover's expiry gate.
+type RecoverOption func(*recoverOptions)
+
+type recoverOptions struct {
+	callerWorktree string
+}
+
+// WithCallerWorktree enables same-worktree self-reclaim: when the caller's
+// worktree is the lease's own worktree, Recover may reclaim a live lease
+// (still requiring acknowledgement). Foreign leases keep the expiry gate.
+func WithCallerWorktree(worktreeID string) RecoverOption {
+	return func(o *recoverOptions) { o.callerWorktree = worktreeID }
+}
+
+func digestConflict(claimed, current string) error {
+	return fmt.Errorf("%w: task revision changed since claim (claimed %s, current %s)", ErrConflict, shortDigest(claimed), shortDigest(current))
+}
+
+func shortDigest(digest string) string {
+	if len(digest) > 12 {
+		return digest[:12]
+	}
+	return digest
+}
 
 // WorkspaceReader is the current-filesystem boundary used by coordination.
 type WorkspaceReader interface {
@@ -151,9 +196,14 @@ func (s *Service) Claim(ctx context.Context, start, taskID, worktreeID, sessionI
 	return Lease{}, fmt.Errorf("%w: task status is %q", ErrNotReady, status)
 }
 
-// Heartbeat extends an unexpired lease only while its task document still has
-// the exact digest recorded by that lease.
-func (s *Service) Heartbeat(ctx context.Context, start, taskID, leaseID string, ttl time.Duration) (Lease, error) {
+// Heartbeat extends an unexpired lease. By default it requires the exact
+// digest recorded by the lease; WithAcceptRevision rebinds to the current
+// revision instead, attesting the caller reviewed the file as it stands.
+func (s *Service) Heartbeat(ctx context.Context, start, taskID, leaseID string, ttl time.Duration, opts ...RevisionOption) (Lease, error) {
+	options := revisionOptions{}
+	for _, opt := range opts {
+		opt(&options)
+	}
 	if ttl <= 0 {
 		ttl = DefaultLeaseTTL
 	}
@@ -173,7 +223,16 @@ func (s *Service) Heartbeat(ctx context.Context, start, taskID, leaseID string, 
 		return Lease{}, ErrLeaseRequired
 	}
 	if lease.TaskDigest != file.Digest {
-		return Lease{}, ErrConflict
+		if !options.acceptRevision {
+			return Lease{}, digestConflict(lease.TaskDigest, file.Digest)
+		}
+		if !snapshot.Report.Valid {
+			return Lease{}, validationError(snapshot.Report.Diagnostics)
+		}
+		if lease.Stale(s.now()) {
+			return Lease{}, ErrConflict
+		}
+		return s.rebindToCurrent(ctx, lease, file, ttl)
 	}
 	now := s.now()
 	return s.repository.Heartbeat(ctx, leaseID, file.Digest, now, now.Add(ttl))
@@ -198,7 +257,7 @@ func (s *Service) AcceptRevision(ctx context.Context, start, taskID, leaseID, ex
 		return Lease{}, err
 	}
 	if expectedDigest == "" || file.Digest != expectedDigest {
-		return Lease{}, ErrConflict
+		return Lease{}, fmt.Errorf("%w: supplied digest %s does not match current %s", ErrConflict, shortDigest(expectedDigest), shortDigest(file.Digest))
 	}
 	lease, ok, err := s.repository.Lease(ctx, taskID)
 	if err != nil {
@@ -207,10 +266,17 @@ func (s *Service) AcceptRevision(ctx context.Context, start, taskID, leaseID, ex
 	if !ok || lease.LeaseID != leaseID {
 		return Lease{}, ErrLeaseRequired
 	}
-	now := s.now()
-	if lease.Stale(now) {
+	if lease.Stale(s.now()) {
 		return Lease{}, ErrConflict
 	}
+	return s.rebindToCurrent(ctx, lease, file, ttl)
+}
+
+// rebindToCurrent journal-rebinds a live lease to the file's current
+// digest and extends it. Callers have already validated the lease token
+// and liveness.
+func (s *Service) rebindToCurrent(ctx context.Context, lease Lease, file workspace.SourceFile, ttl time.Duration) (Lease, error) {
+	now := s.now()
 	lease.TaskDigest = file.Digest
 	lease.Heartbeat = now
 	lease.ExpiresAt = now.Add(ttl)
@@ -219,8 +285,8 @@ func (s *Service) AcceptRevision(ctx context.Context, start, taskID, leaseID, ex
 		return Lease{}, fmt.Errorf("generate lease revision operation ID: %w", err)
 	}
 	operation := Operation{
-		ID: opID, TaskID: taskID, Path: file.Path, BaseDigest: file.Digest, NewDigest: file.Digest,
-		ExpectedLeaseID: leaseID, AllowRevisionMismatch: true, NoFileWrite: true, LeaseAfter: &lease, CreatedAt: now,
+		ID: opID, TaskID: lease.TaskID, Path: file.Path, BaseDigest: file.Digest, NewDigest: file.Digest,
+		ExpectedLeaseID: lease.LeaseID, AllowRevisionMismatch: true, NoFileWrite: true, LeaseAfter: &lease, CreatedAt: now,
 	}
 	if err := s.repository.BeginOperation(ctx, operation); err != nil {
 		return Lease{}, err
@@ -262,7 +328,11 @@ func (s *Service) Transfer(ctx context.Context, start, taskID, oldLeaseID, workt
 
 // Release returns a leased task to the unassigned queue and removes the lease.
 // An awaiting_review task keeps that status while ownership is released.
-func (s *Service) Release(ctx context.Context, start, taskID, leaseID string) (string, error) {
+func (s *Service) Release(ctx context.Context, start, taskID, leaseID string, opts ...RevisionOption) (string, error) {
+	options := revisionOptions{}
+	for _, opt := range opts {
+		opt(&options)
+	}
 	snapshot, err := s.freshSnapshot(ctx, start)
 	if err != nil {
 		return "", err
@@ -281,8 +351,12 @@ func (s *Service) Release(ctx context.Context, start, taskID, leaseID string) (s
 	if !ok || lease.LeaseID != leaseID {
 		return "", ErrLeaseRequired
 	}
-	if lease.TaskDigest != file.Digest || lease.Stale(s.now()) {
+	if lease.Stale(s.now()) {
 		return "", ErrConflict
+	}
+	mismatch := lease.TaskDigest != file.Digest
+	if mismatch && !options.acceptRevision {
+		return "", digestConflict(lease.TaskDigest, file.Digest)
 	}
 	status, _ := doc.Fields["status"].(string)
 	if status == "awaiting_review" {
@@ -308,13 +382,17 @@ func (s *Service) Release(ctx context.Context, start, taskID, leaseID string) (s
 	if err != nil {
 		return "", fmt.Errorf("generate guarded operation ID: %w", err)
 	}
-	operation := Operation{ID: opID, TaskID: taskID, Path: doc.Path, BaseDigest: digest, NewDigest: newDigest, ExpectedLeaseID: leaseID, DeleteLeaseAfter: true, CreatedAt: now}
+	operation := Operation{ID: opID, TaskID: taskID, Path: doc.Path, BaseDigest: digest, NewDigest: newDigest, ExpectedLeaseID: leaseID, AllowRevisionMismatch: mismatch && options.acceptRevision, DeleteLeaseAfter: true, CreatedAt: now}
 	return newDigest, s.applyFileOperation(ctx, snapshot.Report.Root, operation, updated)
 }
 
 // Transition performs a guarded lifecycle change while retaining the current
 // lease except for terminal done/cancelled states.
-func (s *Service) Transition(ctx context.Context, start, taskID, leaseID, target string) (string, error) {
+func (s *Service) Transition(ctx context.Context, start, taskID, leaseID, target string, opts ...RevisionOption) (string, error) {
+	options := revisionOptions{}
+	for _, opt := range opts {
+		opt(&options)
+	}
 	snapshot, err := s.freshSnapshot(ctx, start)
 	if err != nil {
 		return "", err
@@ -334,8 +412,12 @@ func (s *Service) Transition(ctx context.Context, start, taskID, leaseID, target
 		return "", ErrLeaseRequired
 	}
 	now := s.now()
-	if lease.Stale(now) || lease.TaskDigest != file.Digest {
+	if lease.Stale(now) {
 		return "", ErrConflict
+	}
+	mismatch := lease.TaskDigest != file.Digest
+	if mismatch && !options.acceptRevision {
+		return "", digestConflict(lease.TaskDigest, file.Digest)
 	}
 	from, _ := doc.Fields["status"].(string)
 	if !allowedTransition(from, target) {
@@ -362,7 +444,7 @@ func (s *Service) Transition(ctx context.Context, start, taskID, leaseID, target
 	if err != nil {
 		return "", fmt.Errorf("generate guarded operation ID: %w", err)
 	}
-	operation := Operation{ID: opID, TaskID: taskID, Path: doc.Path, BaseDigest: digest, NewDigest: newDigest, ExpectedLeaseID: leaseID, CreatedAt: now}
+	operation := Operation{ID: opID, TaskID: taskID, Path: doc.Path, BaseDigest: digest, NewDigest: newDigest, ExpectedLeaseID: leaseID, AllowRevisionMismatch: mismatch && options.acceptRevision, CreatedAt: now}
 	if target == "done" || target == "cancelled" {
 		operation.DeleteLeaseAfter = true
 	} else {
@@ -428,7 +510,11 @@ func (s *Service) Reopen(ctx context.Context, start, taskID, expectedDigest stri
 // Recover releases a stale lease only after explicit acknowledgement that its
 // former owner has stopped. If the document still says in_progress, the
 // journaled write returns it to unassigned using the current document digest.
-func (s *Service) Recover(ctx context.Context, start, taskID string, acknowledged bool) error {
+func (s *Service) Recover(ctx context.Context, start, taskID string, acknowledged bool, opts ...RecoverOption) error {
+	options := recoverOptions{}
+	for _, opt := range opts {
+		opt(&options)
+	}
 	if !acknowledged {
 		return ErrAcknowledgementRequired
 	}
@@ -444,7 +530,8 @@ func (s *Service) Recover(ctx context.Context, start, taskID string, acknowledge
 		return ErrLeaseRequired
 	}
 	now := s.now()
-	if !lease.Stale(now) {
+	selfReclaim := options.callerWorktree != "" && options.callerWorktree == lease.WorktreeID
+	if !lease.Stale(now) && !selfReclaim {
 		return fmt.Errorf("%w: lease has not expired; use transfer with explicit takeover", ErrConflict)
 	}
 	doc, file, err := findTask(snapshot, taskID)

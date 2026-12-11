@@ -19,7 +19,7 @@ func newTUICommand(git gitCLI, out, errOut io.Writer) *cobra.Command {
 			if start == "" {
 				start = "."
 			}
-			session, err := newSessionID()
+			session, err := defaultSessionID(cmd.Context(), git, start)
 			if err != nil {
 				return err
 			}

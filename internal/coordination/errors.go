@@ -25,9 +25,9 @@ func DescribeFailure(err error) Failure {
 	case errors.Is(err, ErrIdentityConflict):
 		return Failure{Code: "coordination_identity_conflict", Message: "local Git identity is bound to a different repository location", Remediation: "Use `dyad coord recover` to create a separate clone identity or explicitly rebind a moved repository."}
 	case errors.Is(err, ErrConflict):
-		return Failure{Code: "coordination_conflict", Message: "the task, lease, or document changed during this operation", Remediation: "Refresh the current workspace and lease, then retry with the current task revision."}
+		return Failure{Code: "coordination_conflict", Message: err.Error(), Remediation: "Refresh the current workspace and lease, then retry with the current task revision. If you edited the task since claiming, rebind first: `dyad task accept-revision TASK --digest <current-digest>`, or pass --accept-revision to heartbeat/complete/transition/release."}
 	case errors.Is(err, ErrLeaseRequired):
-		return Failure{Code: "lease_required", Message: "a current task lease is required for this operation", Remediation: "Claim the task or use the current lease token from `dyad coord status`."}
+		return Failure{Code: "lease_required", Message: "a current task lease is required for this operation", Remediation: "Claim the task, pass --lease explicitly, or run in the lease's worktree so the stored lease resolves automatically. Inspect leases with `dyad coord status`."}
 	case errors.Is(err, ErrInvalidTask):
 		return Failure{Code: "invalid_document", Message: "the task or workspace does not pass current validation", Remediation: "Run `dyad validate` and repair the reported source documents before guarded operations."}
 	case errors.Is(err, ErrNotReady):

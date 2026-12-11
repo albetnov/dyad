@@ -8,10 +8,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/albetnov/dyad/internal/app"
 	"github.com/albetnov/dyad/internal/coordination"
 	"github.com/albetnov/dyad/internal/workspace"
 )
@@ -340,5 +342,67 @@ func TestFiveClonesHaveIndependentDomainsAndLinkedWorktreesShareClaims(t *testin
 		if err != nil || len(leases) != 1 {
 			t.Fatalf("clone %s lease set=%v err=%v", pair.name, leases, err)
 		}
+	}
+}
+
+func TestTokenlessSameWorktreeLeaseFlow(t *testing.T) {
+	root := initGitRepo(t)
+	t.Setenv("XDG_STATE_HOME", filepath.Join(t.TempDir(), "xdg-state"))
+	var out, errOut bytes.Buffer
+	run := func(args ...string) int {
+		out.Reset()
+		errOut.Reset()
+		return Execute(t.Context(), args, &out, &errOut)
+	}
+	if code := run("init", root); code != 0 {
+		t.Fatalf("init exit=%d stderr=%q", code, errOut.String())
+	}
+	taskID := "0190a219-7c00-7000-8000-000000000092"
+	taskPath := writeCLITask(t, root, "tokenless.md", taskID, "Tokenless lease flow", "Body.")
+	if code := run("coord", "init", root, "--confirm-no-prior-workers", "--json"); code != 0 {
+		t.Fatalf("coord init exit=%d stderr=%q", code, errOut.String())
+	}
+	if code := run("task", "claim", taskID, "--path", root, "--json"); code != 0 {
+		t.Fatalf("claim exit=%d stderr=%q", code, errOut.String())
+	}
+	var lease coordination.Lease
+	if err := json.Unmarshal(out.Bytes(), &lease); err != nil || lease.LeaseID == "" {
+		t.Fatalf("claim output %q err=%v", out.String(), err)
+	}
+	// Default session is the persisted per-worktree identity.
+	persisted, err := app.WorktreeSessionID(t.Context(), gitCLI{}, root)
+	if err != nil || persisted == "" || lease.SessionID != persisted {
+		t.Fatalf("claim session=%q persisted=%q err=%v", lease.SessionID, persisted, err)
+	}
+
+	// Heartbeat and completion work without --lease in the owning worktree.
+	if code := run("task", "heartbeat", taskID, "--path", root); code != 0 {
+		t.Fatalf("tokenless heartbeat exit=%d stderr=%q", code, errOut.String())
+	}
+
+	// Flip criteria (the completion trap): strict heartbeat conflicts and
+	// names the remedy; --accept-revision rebinds; tokenless complete works.
+	content, err := os.ReadFile(taskPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated := bytes.Replace(content, []byte("satisfied: false"), []byte("satisfied: true"), 1)
+	if bytes.Equal(updated, content) {
+		t.Fatal("fixture missing unsatisfied criterion")
+	}
+	if err := os.WriteFile(taskPath, updated, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code := run("task", "heartbeat", taskID, "--path", root); code == 0 {
+		t.Fatalf("strict tokenless heartbeat after edit unexpectedly succeeded")
+	}
+	if both := out.String() + errOut.String(); !strings.Contains(both, "accept-revision") {
+		t.Fatalf("conflict output should name accept-revision remedy, got %q", both)
+	}
+	if code := run("task", "heartbeat", taskID, "--path", root, "--accept-revision"); code != 0 {
+		t.Fatalf("heartbeat --accept-revision exit=%d stderr=%q", code, errOut.String())
+	}
+	if code := run("task", "complete", taskID, "--path", root); code != 0 {
+		t.Fatalf("tokenless complete exit=%d stderr=%q", code, errOut.String())
 	}
 }
