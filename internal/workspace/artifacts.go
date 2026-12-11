@@ -22,6 +22,11 @@ import (
 
 const maxIndexedArtifactBytes = 16 << 20
 
+// MaxDurableArtifactBytes is the DEC-133 ceiling for durable, Git-tracked
+// artifacts in the first preview: 1 MiB. Larger files stay local-only under
+// .dyad/local/; a durable reference over the limit validates with a warning.
+const MaxDurableArtifactBytes = 1 << 20
+
 // ArtifactFile is an explicitly promoted durable text artifact suitable for
 // the disposable full-text index. Local and binary artifacts are excluded.
 type ArtifactFile struct {
@@ -88,6 +93,9 @@ func (s *Service) validateArtifacts(ctx context.Context, root string, docs []doc
 				diagnostics = append(diagnostics, artifactDiag(doc, "filesystem_unavailable", fmt.Sprintf("could not verify Git visibility for artifact %q: %v", name, err), "Restore Git access and retry validation."))
 			} else if ignored {
 				diagnostics = append(diagnostics, artifactDiag(doc, "artifact_ignored", fmt.Sprintf("durable artifact %q is ignored by Git", name), "Remove the applicable ignore rule or mark the artifact local."))
+			}
+			if info, err := os.Lstat(absolute); err == nil && info.Size() > MaxDurableArtifactBytes {
+				diagnostics = append(diagnostics, artifactWarningDiag(doc, "artifact_too_large", fmt.Sprintf("durable artifact %q is %d bytes, larger than the %d MiB tracked-artifact limit", name, info.Size(), MaxDurableArtifactBytes>>20), "Shrink, compress, or split the artifact under the limit, or move it under .dyad/local/ and mark the reference visibility: local."))
 			}
 			if expected, ok := ref["sha256"].(string); ok {
 				if err := verifyArtifactHash(absolute, expected); err != nil {
@@ -258,4 +266,8 @@ func regularWorkspaceFile(root, target string) error {
 
 func artifactDiag(doc document.Document, code, message, remediation string) document.Diagnostic {
 	return document.Diagnostic{Code: code, Severity: document.SeverityError, Path: doc.Path, Field: "artifact_refs", Line: doc.FieldLines["artifact_refs"], Message: message, Remediation: remediation}
+}
+
+func artifactWarningDiag(doc document.Document, code, message, remediation string) document.Diagnostic {
+	return document.Diagnostic{Code: code, Severity: document.SeverityWarning, Path: doc.Path, Field: "artifact_refs", Line: doc.FieldLines["artifact_refs"], Message: message, Remediation: remediation}
 }

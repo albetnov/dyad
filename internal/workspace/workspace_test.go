@@ -373,6 +373,69 @@ func TestValidateChecksIgnorePolicyAndArtifactVisibility(t *testing.T) {
 	}
 }
 
+func TestValidateWarnsOnOversizedDurableArtifactButNotLocal(t *testing.T) {
+	root := newTestRepo(t)
+	service := testService(root)
+	ignoredPaths := map[string]bool{".dyad/local/oversized.bin": true}
+	service.git = fakeGit{root: root, ignored: ignoredPaths}
+	if _, err := service.Init(context.Background(), root, false); err != nil {
+		t.Fatal(err)
+	}
+
+	artifact := []byte(strings.Repeat("x", MaxDurableArtifactBytes+1))
+	digest := fmt.Sprintf("%x", sha256.Sum256(artifact))
+	for _, dir := range []string{filepath.Join(root, ".dyad", "artifacts"), filepath.Join(root, ".dyad", "local")} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	durablePath := filepath.Join(root, ".dyad", "artifacts", "oversized.bin")
+	if err := os.WriteFile(durablePath, artifact, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".dyad", "local", "oversized.bin"), artifact, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	projectPath := filepath.Join(root, ".dyad", "PROJECT.md")
+	projectData, err := os.ReadFile(projectPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withRef := func(path, visibility string) string {
+		return strings.Replace(string(projectData), "title:", "artifact_refs:\n  - path: "+path+"\n    visibility: "+visibility+"\n    sha256: "+digest+"\ntitle:", 1)
+	}
+	if err := os.WriteFile(projectPath, []byte(withRef(".dyad/artifacts/oversized.bin", "durable")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	report, err := service.Validate(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !report.Valid {
+		t.Fatalf("oversized durable artifact should warn, not fail validation: %#v", report.Diagnostics)
+	}
+	warned := false
+	for _, diag := range report.Diagnostics {
+		if diag.Code == "artifact_too_large" && diag.Severity == document.SeverityWarning {
+			warned = true
+		}
+	}
+	if !warned {
+		t.Fatalf("oversized durable artifact produced no warning: %#v", report.Diagnostics)
+	}
+
+	if err := os.WriteFile(projectPath, []byte(withRef(".dyad/local/oversized.bin", "local")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	localReport, err := service.Validate(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !localReport.Valid || hasCode(localReport.Diagnostics, "artifact_too_large") {
+		t.Fatalf("oversized local artifact should not warn: %#v", localReport.Diagnostics)
+	}
+}
+
 func TestValidateReadsCurrentFilesystemAndDoesNotRewriteInvalidDocument(t *testing.T) {
 	root := newTestRepo(t)
 	service := testService(root)
