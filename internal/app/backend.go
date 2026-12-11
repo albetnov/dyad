@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"time"
 
 	"github.com/albetnov/dyad/internal/coordination"
 	coordsqlite "github.com/albetnov/dyad/internal/coordination/sqlite"
@@ -159,7 +160,7 @@ func (b *Backend) Act(ctx context.Context, action Action, taskID string) error {
 		}
 		_, err = service.Reopen(ctx, b.Start, taskID, digest)
 	case ActionRecoverTask:
-		err = service.Recover(ctx, b.Start, taskID, true)
+		err = service.Recover(ctx, b.Start, taskID, true, coordination.WithCallerWorktree(handle.Identity.WorktreeID))
 	default:
 		return fmt.Errorf("unsupported task action %q", action)
 	}
@@ -226,4 +227,28 @@ func (b *Backend) RecoverCoordinator(ctx context.Context) error {
 		_ = store.Close()
 	}
 	return err
+}
+
+// HeartbeatSessionLeases renews every live lease this backend's session
+// owns. It is best-effort by design: leases whose files moved on since
+// claiming are skipped, never silently rebound, so long-lived front-ends
+// can call it on a timer without masking external edits.
+func (b *Backend) HeartbeatSessionLeases(ctx context.Context) error {
+	handle, err := OpenCoordination(ctx, b.Git, b.Start)
+	if err != nil {
+		return err
+	}
+	defer handle.Store.Close()
+	leases, err := handle.Store.Leases(ctx)
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	for _, lease := range leases {
+		if lease.SessionID != b.Session || lease.Stale(now) {
+			continue
+		}
+		_, _ = handle.Service.Heartbeat(ctx, b.Start, lease.TaskID, lease.LeaseID, coordination.DefaultLeaseTTL)
+	}
+	return nil
 }

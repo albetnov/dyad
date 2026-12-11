@@ -3,7 +3,9 @@ package app
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/albetnov/dyad/internal/coordination"
 	coordsqlite "github.com/albetnov/dyad/internal/coordination/sqlite"
@@ -82,4 +84,56 @@ func NewSessionID() (string, error) {
 		return "", fmt.Errorf("generate local session ID: %w", err)
 	}
 	return id.String(), nil
+}
+
+// WorktreeSessionID returns the persisted session identity for the
+// repository containing start, creating and storing one on first use.
+// Separate agent invocations in the same worktree therefore share one
+// session identity without --session plumbing. It requires bootstrapped
+// coordination (it reads the worktree identity); callers fall back to
+// NewSessionID when it errors.
+func WorktreeSessionID(ctx context.Context, git workspace.Git, start string) (string, error) {
+	handle, err := OpenCoordination(ctx, git, start)
+	if err != nil {
+		return "", err
+	}
+	defer handle.Store.Close()
+	stateRoot, err := coordination.StateRoot()
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Join(stateRoot, "sessions")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", fmt.Errorf("create session state directory: %w", err)
+	}
+	path := filepath.Join(dir, handle.Identity.WorktreeID+".session")
+	if data, err := os.ReadFile(path); err == nil {
+		id := strings.TrimSpace(string(data))
+		if _, err := uuid.Parse(id); err == nil {
+			return id, nil
+		}
+	}
+	id, err := NewSessionID()
+	if err != nil {
+		return "", err
+	}
+	tmp, err := os.CreateTemp(dir, ".session-*")
+	if err != nil {
+		return "", fmt.Errorf("create session file: %w", err)
+	}
+	tmpName := tmp.Name()
+	if _, err := fmt.Fprintln(tmp, id); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return "", fmt.Errorf("write session file: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return "", fmt.Errorf("write session file: %w", err)
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		_ = os.Remove(tmpName)
+		return "", fmt.Errorf("store session file: %w", err)
+	}
+	return id, nil
 }
