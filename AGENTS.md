@@ -96,6 +96,7 @@ migration command.
 
 ```text
 cmd/dyad/main.go
+gui/                            # MyGo desktop companion app (dyad-gui binary)
 skills/                         # Markdown Agent Skill sources
 internal/
   document/                     # versioned Markdown/YAML protocol
@@ -106,6 +107,7 @@ internal/
   coordination/                 # readiness, leases, guarded lifecycle
   coordination/sqlite/          # XDG state adapter
   setup/                        # workspace and agent onboarding
+  app/                          # shared interactive backend (TUI + GUI)
   cli/                   # CLI adapter
   tui/                   # Bubble Tea UI adapter
   mcp/                   # new-Dyad MCP adapter
@@ -117,8 +119,9 @@ internal/
   store/sqlite/                 # Classic persistence adapter; read-only use
 ```
 
-The ordinary CLI/TUI use document, workspace, context, index, and coordination
-contracts. Classic feature and SQLite access is allowed only through
+The ordinary CLI/TUI/GUI use document, workspace, context, index, and
+coordination contracts, composed for the interactive front-ends by
+`internal/app`. Classic feature and SQLite access is allowed only through
 `internal/classicmigration/classic`. Keep the importer explicit; do not wire
 Classic storage into ordinary commands.
 

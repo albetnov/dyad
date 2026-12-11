@@ -571,6 +571,23 @@ Do not implement separate coordination semantics for each interface.
 
 The TUI must not become an independent source of truth.
 
+### Dyad GUI companion
+
+`dyad-gui` is a MyGo native desktop companion to the TUI: a separate binary
+over the same domain services and the same `.dyad/` documents, never a
+second source of truth. Its primary job is next-action triage: it opens on
+one ranked inbox stream — stale claims, blocked work, critical questions,
+ready tasks, then in-flight work — where every row carries its state stamp,
+the evidence for that stamp, and the one guarded action that resolves it.
+Filtered views (Ready, In flight, Blocked, All tasks, Decisions, Questions,
+Releases, Diagnostics, Search) and record detail carry the same capability
+scope as TUI v1 in GUI-native form: rendered Markdown, workspace search,
+guarded lifecycle actions with confirmation, workspace initialization, and
+coordinator bootstrap/recovery. It borrows the TUI's state language (amber
+focus, teal in motion, coral held, always as words) without terminal chrome.
+Release cutting, artifact promotion/opening, and cross-project aggregation
+remain outside it, exactly as in the TUI.
+
 ---
 
 ## 14. Dyad Classic Migration

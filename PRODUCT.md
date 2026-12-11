@@ -4,7 +4,9 @@
 
 ## Platform
 
-Terminal CLI and Bubble Tea TUI, with Git-hosted Markdown workspaces.
+Terminal CLI and Bubble Tea TUI, plus `dyad-gui`, a MyGo native desktop
+companion app (macOS/Windows/Linux), with Git-hosted Markdown workspaces.
+Mobile targets in the GUI scaffold's configuration are not product targets.
 
 ## Users
 
@@ -15,6 +17,9 @@ context to choose the next action.
 Secondary: coding agents that read and update the same versioned workspace
 documents through shell commands and ordinary file edits.
 
+The GUI companion serves the same primary user; it is another surface over
+the same task documents, not a separate audience or product.
+
 ## Product purpose
 
 Dyad keeps durable tasks, architectural decisions, open questions, and project
@@ -23,8 +28,8 @@ clones. A local index supports search; local coordination state guards claims
 and lifecycle changes inside one clone and its linked worktrees.
 
 Success: a developer can see what is ready, active, blocked, or complete in the
-terminal, and a fresh agent can resolve a task to the smallest relevant set of
-files without loading the whole project history.
+terminal or the desktop GUI, and a fresh agent can resolve a task to the
+smallest relevant set of files without loading the whole project history.
 
 ## Product boundaries
 
@@ -44,6 +49,11 @@ files without loading the whole project history.
 - Search current workspace documents and resolve bounded task context.
 - View task hierarchy, readiness, diagnostics, and guarded lifecycle actions in
   the TUI.
+- The desktop GUI companion (`dyad-gui`, in `gui/`) presents the same
+  workspace state and guarded actions over the same services and documents:
+  a ranked triage inbox with filtered views and record detail, carrying the
+  TUI's capability scope in GUI-native form. It ships as a separate binary
+  from the `dyad` CLI/TUI.
 - Coordinate leases and recover local operations through an XDG state adapter.
 - Dry-run and explicitly apply a one-way Classic migration while preserving
   the original database, attachments, and project directories.
@@ -61,8 +71,9 @@ files without loading the whole project history.
 
 ## Constraints
 
-- Go, Bubble Tea v2, Lipgloss v2, and Bubbles v2.
-- All blocking I/O runs outside Bubble Tea `Update`.
+- Go, Bubble Tea v2, Lipgloss v2, and Bubbles v2; MyGo for the native GUI.
+- All blocking I/O runs outside Bubble Tea `Update`; GUI work runs off the
+  MyGo main thread and writes signals only from handlers.
 - The TUI remains usable at 60x12 and with `NO_COLOR`.
 - Experimental command compatibility is not promised before stable `v1.0.0`.
 - The first distribution is planned as `v1.0.0-preview.1`; no Homebrew tap is
@@ -70,10 +81,20 @@ files without loading the whole project history.
 
 ## Brand commitments
 
-- Name: Dyad. License: AGPL-3.0.
+- Name: Dyad. License: AGPL-3.0. GUI companion binary: `dyad-gui`.
 - Voice: concise, direct, and evidence-first.
 - Claim metadata is self-reported; the interface must not imply authenticated
   identity.
+
+## Evidence on hand
+
+- Product contract and architecture: `docs/new-dyad.md`,
+  `docs/architecture-new-dyad.md`.
+- Incumbent TUI world and surface briefs: `DESIGN.md`,
+  `.impeccable/surfaces/internal-tui.md`.
+- GUI: `gui/` (built MyGo app) with implementation captures in
+  `.impeccable/review/` and its surface brief in `.impeccable/surfaces/gui.md`;
+  light-theme pixels are code-evidenced (LightDark tokens) — see the brief.
 
 ## Product principles
 
@@ -88,3 +109,5 @@ files without loading the whole project history.
 - `NO_COLOR` must preserve meaning through text, symbols, or weight.
 - Keep the TUI readable at 60x12 and over SSH.
 - Mouse is an accelerator; every pointer action has a keyboard equivalent.
+- The GUI keeps state readable in text (never color alone) and gives every
+  pointer action a keyboard equivalent.
