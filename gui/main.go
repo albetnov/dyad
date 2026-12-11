@@ -6,6 +6,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"os"
 	"strings"
@@ -37,8 +38,8 @@ func startPath(args []string) string {
 }
 
 func main() {
-	session, err := app.NewSessionID()
-	if err != nil {
+	session, err := app.WorktreeSessionID(context.Background(), app.GitCLI{}, startPath(os.Args[1:]))
+	if err != nil || session == "" {
 		session = "dyad-gui"
 	}
 	factory := func(path string) backendIface {

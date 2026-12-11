@@ -98,6 +98,7 @@ func (m *model) view() {
 		m.footer()
 	})
 
+	m.startSessionHeartbeat()
 	m.reload()
 }
 

@@ -24,6 +24,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.dashboard = nil
 		m.dashboardW = 0
 		return m, nil
+	case heartbeatTickMsg:
+		return m, tea.Batch(m.heartbeatTickCmd(), m.heartbeatCmd())
+	case heartbeatDoneMsg:
+		return m, nil
 	case loadedMsg:
 		m.loading = false
 		m.loadError = ""

@@ -164,6 +164,29 @@ func (m *model) reload() {
 	}()
 }
 
+// startSessionHeartbeat renews this session's leases every minute for
+// the lifetime of the view. It is best-effort and silent: leases whose
+// files moved on are skipped by the backend, never rebound.
+func (m *model) startSessionHeartbeat() {
+	stop := make(chan struct{})
+	ui.OnCleanup(func() { close(stop) })
+	backend := m.backend
+	go func() {
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-ticker.C:
+				if hb, ok := backend.(interface{ HeartbeatSessionLeases(context.Context) error }); ok {
+					_ = hb.HeartbeatSessionLeases(context.Background())
+				}
+			}
+		}
+	}()
+}
+
 func post(ctx *ui.Context, fn func()) {
 	if ctx != nil {
 		ctx.Post(fn)

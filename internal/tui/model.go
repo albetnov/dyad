@@ -103,6 +103,16 @@ type operationDoneMsg struct {
 
 type initializedMsg struct{ err error }
 
+type heartbeatTickMsg struct{}
+
+type heartbeatDoneMsg struct{}
+
+// sessionHeartbeater is an optional Backend capability: renew this
+// session's own leases in the background (app.Backend implements it).
+type sessionHeartbeater interface {
+	HeartbeatSessionLeases(context.Context) error
+}
+
 func New(ctx context.Context, backend Backend, options Options) Model {
 	if ctx == nil {
 		ctx = context.Background()
@@ -120,7 +130,20 @@ func New(ctx context.Context, backend Backend, options Options) Model {
 }
 
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(m.loadCmd(), tea.RequestBackgroundColor)
+	return tea.Batch(m.loadCmd(), tea.RequestBackgroundColor, m.heartbeatTickCmd())
+}
+
+func (m Model) heartbeatTickCmd() tea.Cmd {
+	return tea.Tick(time.Minute, func(time.Time) tea.Msg { return heartbeatTickMsg{} })
+}
+
+func (m Model) heartbeatCmd() tea.Cmd {
+	return func() tea.Msg {
+		if hb, ok := m.backend.(sessionHeartbeater); ok {
+			_ = hb.HeartbeatSessionLeases(m.ctx)
+		}
+		return heartbeatDoneMsg{}
+	}
 }
 
 func (m Model) loadCmd() tea.Cmd {
