@@ -78,7 +78,7 @@ func TestWorkspaceGlanceOpensTaskAndSearchResult(t *testing.T) {
 	}
 }
 
-func TestSearchQueryAcceptsJAndK(t *testing.T) {
+func TestSearchTwoModeInput(t *testing.T) {
 	backend := fixtureBackend()
 	backend.results = append(backend.results, index.Hit{ID: fixtureChildTaskID, Kind: "task", Path: "tasks/child.md", Title: "Child task"})
 	model := New(t.Context(), backend, Options{})
@@ -88,12 +88,12 @@ func TestSearchQueryAcceptsJAndK(t *testing.T) {
 	for _, r := range "jacket kayak" {
 		model, _ = update(t, model, key(r))
 	}
-	if model.searchQuery != "jacket kayak" {
-		t.Fatalf("search query = %q, want j/k typed as text", model.searchQuery)
+	if model.searchQuery != "jacket kayak" || model.searchMove {
+		t.Fatalf("type mode: query=%q move=%t, want j/k typed as text", model.searchQuery, model.searchMove)
 	}
 
-	// j/k must stay text even after results exist; only the arrow
-	// keys move the result selection.
+	// Enter submits and switches to move mode: j/k now navigate and
+	// leave the query alone.
 	model, cmd := update(t, model, key(tea.KeyEnter))
 	if cmd == nil {
 		t.Fatal("search did not return a tea.Cmd")
@@ -102,11 +102,14 @@ func TestSearchQueryAcceptsJAndK(t *testing.T) {
 	if backend.query != "jacket kayak" {
 		t.Fatalf("backend search query = %q, want %q", backend.query, "jacket kayak")
 	}
-	model, _ = update(t, model, key('j'))
-	model, _ = update(t, model, key('k'))
-	if model.searchQuery != "jacket kayakjk" || model.selected != 0 {
-		t.Fatalf("after results, j/k: query=%q selected=%d, want typed text with no move", model.searchQuery, model.selected)
+	if !model.searchMove {
+		t.Fatal("results did not enter move mode")
 	}
+	model, _ = update(t, model, key('j'))
+	if model.selected != 1 || model.searchQuery != "jacket kayak" {
+		t.Fatalf("after j in move mode: selected=%d query=%q, want move with query intact", model.selected, model.searchQuery)
+	}
+	model, _ = update(t, model, key('k'))
 	model, _ = update(t, model, tea.KeyPressMsg{Code: tea.KeyDown})
 	if model.selected != 1 {
 		t.Fatalf("after down: selected=%d, want 1", model.selected)
@@ -114,6 +117,222 @@ func TestSearchQueryAcceptsJAndK(t *testing.T) {
 	model, _ = update(t, model, tea.KeyPressMsg{Code: tea.KeyUp})
 	if model.selected != 0 {
 		t.Fatalf("after up: selected=%d, want 0", model.selected)
+	}
+
+	// Esc steps back to type mode with query and results intact;
+	// typing then diverges the query, and the results line names the
+	// query the displayed results belong to.
+	model, _ = update(t, model, tea.KeyPressMsg{Code: tea.KeyDown})
+	model, _ = update(t, model, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if model.searchMove || model.page != pageSearch || model.searchQuery != "jacket kayak" || model.selected != 1 {
+		t.Fatalf("after esc: move=%t page=%v query=%q selected=%d, want type mode in search with selection kept",
+			model.searchMove, model.page, model.searchQuery, model.selected)
+	}
+	model, _ = update(t, model, key('j'))
+	if model.searchQuery != "jacket kayakj" {
+		t.Fatalf("query after typing in type mode = %q, want jacket kayakj", model.searchQuery)
+	}
+	if view := xansi.Strip(model.render()); !strings.Contains(view, `results for "jacket kayak"`) {
+		t.Fatalf("diverged results line does not name the searched query:\n%s", view)
+	}
+
+	// Backspace in move mode returns to type mode applying the edit.
+	model, cmd = update(t, model, key(tea.KeyEnter))
+	if cmd == nil {
+		t.Fatal("re-search did not return a tea.Cmd")
+	}
+	model, _ = update(t, model, cmd())
+	if backend.query != "jacket kayakj" || !model.searchMove {
+		t.Fatalf("re-search: backend query=%q move=%t, want jacket kayakj in move mode", backend.query, model.searchMove)
+	}
+	model, _ = update(t, model, tea.KeyPressMsg{Code: tea.KeyBackspace})
+	if model.searchMove || model.searchQuery != "jacket kayak" {
+		t.Fatalf("after backspace in move mode: move=%t query=%q, want type mode with jacket kayak", model.searchMove, model.searchQuery)
+	}
+}
+
+func TestSearchEscReturnsToOrigin(t *testing.T) {
+	backend := fixtureBackend()
+	model := New(t.Context(), backend, Options{})
+	model.width, model.height = 80, 24
+	model, _ = update(t, model, loadedMsg{data: backend.data})
+	model, _ = update(t, model, key('2'))
+	if model.page != pageDocket {
+		t.Fatalf("page = %v, want docket", model.page)
+	}
+	model, _ = update(t, model, key('/'))
+	model, _ = update(t, model, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if model.page != pageDocket {
+		t.Fatalf("esc in type mode returned to page %v, want origin docket", model.page)
+	}
+
+	model, _ = update(t, model, key('/'))
+	for _, r := range "ownership" {
+		model, _ = update(t, model, key(r))
+	}
+	model, cmd := update(t, model, key(tea.KeyEnter))
+	if cmd == nil {
+		t.Fatal("search did not return a tea.Cmd")
+	}
+	model, _ = update(t, model, cmd())
+	model, _ = update(t, model, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if model.page != pageSearch || model.searchMove {
+		t.Fatalf("first esc: page=%v move=%t, want type mode still in search", model.page, model.searchMove)
+	}
+	model, _ = update(t, model, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if model.page != pageDocket {
+		t.Fatalf("second esc returned to page %v, want origin docket", model.page)
+	}
+}
+
+func TestSearchQuestionHitOpensQuestionDetail(t *testing.T) {
+	backend := fixtureBackend()
+	question := document.Document{
+		Path: "questions/ship-without-warning.md", Kind: document.KindQuestion, ID: fixtureQuestionID,
+		Fields: map[string]any{
+			"question": "Should the preview ship without ownership warnings?", "status": "open", "priority": "critical",
+			"task_id": fixtureTaskID, "created_at": "2026-12-06T00:00:00Z",
+		},
+	}
+	backend.data.Snapshot.Documents = append(backend.data.Snapshot.Documents, question)
+	backend.results = []index.Hit{{ID: fixtureQuestionID, Kind: "question", Path: question.Path,
+		Title: "Should the preview ship without ownership warnings?", Snippet: "ownership warnings"}}
+	model := New(t.Context(), backend, Options{})
+	model.width, model.height = 80, 24
+	model, _ = update(t, model, loadedMsg{data: backend.data})
+	model, _ = update(t, model, key('/'))
+	for _, r := range "ownership" {
+		model, _ = update(t, model, key(r))
+	}
+	model, cmd := update(t, model, key(tea.KeyEnter))
+	if cmd == nil {
+		t.Fatal("search did not return a tea.Cmd")
+	}
+	model, _ = update(t, model, cmd())
+	model, _ = update(t, model, key(tea.KeyEnter))
+	if model.page != pageQuestion || model.questionID != fixtureQuestionID {
+		t.Fatalf("question hit opened page=%v question=%s, want question detail %s", model.page, model.questionID, fixtureQuestionID)
+	}
+}
+
+func TestSearchGoldens(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		width  int
+		height int
+		query  string
+	}{
+		{name: "search_80x24", width: 80, height: 24, query: "ownership"},
+		{name: "search_60x12", width: 60, height: 12, query: "ownership"},
+		{name: "search_empty_80x24", width: 80, height: 24, query: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			backend := fixtureBackend()
+			backend.results = []index.Hit{
+				{ID: fixtureTaskID, Kind: "task", Path: "tasks/preview.md", Title: "Ship the preview", Snippet: "Support ownership and dependencies across every registered workspace before the preview ships."},
+				{ID: fixtureDecisionID, Kind: "decision", Path: "decisions/identity.md", Title: "Keep documents authoritative", Snippet: "Repository Markdown remains the durable source; the index is derived and disposable."},
+				{ID: fixtureQuestionID, Kind: "question", Path: "questions/ship-without-warning.md", Title: "Should the preview ship without ownership warnings?", Snippet: "The preview currently warns on every unowned record."},
+				{ID: fixtureReleaseID, Kind: "release", Path: "releases/preview.md", Title: "Preview milestone", Snippet: "Covers the ownership preview work."},
+				{ID: fixtureChildTaskID, Kind: "task", Path: "tasks/child.md", Title: "Write tree coverage", Snippet: "Ownership coverage for the tree."},
+			}
+			model := New(t.Context(), backend, Options{Color: false})
+			model.width, model.height = tc.width, tc.height
+			model, _ = update(t, model, loadedMsg{data: backend.data})
+			model, _ = update(t, model, key('/'))
+			if tc.query != "" {
+				for _, r := range tc.query {
+					model, _ = update(t, model, key(r))
+				}
+				var cmd tea.Cmd
+				model, cmd = update(t, model, key(tea.KeyEnter))
+				if cmd == nil {
+					t.Fatal("search did not return a tea.Cmd")
+				}
+				model, _ = update(t, model, cmd())
+			}
+			actual := model.render()
+			if strings.Contains(actual, "\x1b[38;") || strings.Contains(actual, "\x1b[48;") {
+				t.Fatal("NO_COLOR render contains ANSI foreground or background color")
+			}
+			assertPreviewGolden(t, tc.name, actual)
+		})
+	}
+}
+
+func TestSearchStateRenders(t *testing.T) {
+	backend := fixtureBackend()
+	newSearchModel := func(width, height int) Model {
+		model := New(t.Context(), backend, Options{Color: false})
+		model.data = backend.data
+		model.loading = false
+		model.width, model.height = width, height
+		model.page = pageSearch
+		return model
+	}
+
+	noMatches := newSearchModel(80, 24)
+	noMatches.searchQuery = "zzz"
+	noMatches.searchResult = index.SearchResult{Query: "zzz", State: index.State{Fresh: true, Valid: true}}
+	if view := xansi.Strip(noMatches.render()); !strings.Contains(view, `No matches for "zzz".`) {
+		t.Fatalf("no-results state missing worded empty:\n%s", view)
+	}
+
+	stale := newSearchModel(80, 24)
+	stale.searchQuery = "ownership"
+	stale.searchError = "index synchronization failed"
+	stale.searchResult = index.SearchResult{Query: "ownership", State: index.State{Stale: true}}
+	view := xansi.Strip(stale.render())
+	for _, want := range []string{"! SEARCH UNAVAILABLE", "index synchronization failed", "old hits are withheld", "Leave search and press r to refresh"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("stale error state missing %q:\n%s", want, view)
+		}
+	}
+
+	searching := newSearchModel(80, 24)
+	searching.searchQuery = "own"
+	searching.searching = true
+	view = xansi.Strip(searching.render())
+	if !strings.Contains(view, "Searching current workspace…") || !strings.Contains(view, "searching…") {
+		t.Fatalf("searching state missing its worded states:\n%s", view)
+	}
+
+	scrolled := newSearchModel(60, 12)
+	scrolled.searchQuery = "ownership"
+	scrolled.searchMove = true
+	scrolled.selected = 4
+	scrolled.searchResult = index.SearchResult{Query: "ownership", State: index.State{Fresh: true, Valid: true}, Results: []index.Hit{
+		{ID: fixtureTaskID, Kind: "task", Path: "tasks/preview.md", Title: "Ship the preview", Snippet: "Support ownership."},
+		{ID: fixtureDecisionID, Kind: "decision", Path: "decisions/identity.md", Title: "Keep documents authoritative", Snippet: "Durable source."},
+		{ID: fixtureQuestionID, Kind: "question", Path: "questions/ship-without-warning.md", Title: "Ship without warnings?", Snippet: "Warnings everywhere."},
+		{ID: fixtureReleaseID, Kind: "release", Path: "releases/preview.md", Title: "Preview milestone", Snippet: "Ownership preview work."},
+		{ID: fixtureChildTaskID, Kind: "task", Path: "tasks/child.md", Title: "Write tree coverage", Snippet: "Ownership coverage for the tree."},
+	}}
+	view = xansi.Strip(scrolled.render())
+	if !strings.Contains(view, "+1 above") {
+		t.Fatalf("scrolled window does not count hits above:\n%s", view)
+	}
+	if !strings.Contains(view, "Write tree coverage") {
+		t.Fatalf("selected hit at the end is not visible:\n%s", view)
+	}
+
+	single := newSearchModel(80, 24)
+	single.searchQuery = "ownership"
+	single.searchResult = index.SearchResult{Query: "ownership", State: index.State{Fresh: true, Valid: true},
+		Results: []index.Hit{{ID: fixtureTaskID, Kind: "task", Path: "tasks/preview.md", Title: "Ship the preview", Snippet: "Ownership."}}}
+	if view := xansi.Strip(single.render()); !strings.Contains(view, "1 result ·") || strings.Contains(view, "1 results") {
+		t.Fatalf("single-hit summary is not pluralized:\n%s", view)
+	}
+
+	long := newSearchModel(60, 12)
+	long.searchQuery = strings.Repeat("a", 50) + "tailend"
+	if view := xansi.Strip(long.render()); !strings.Contains(view, "tailend▏") {
+		t.Fatalf("over-long query loses its tail and caret:\n%s", view)
+	}
+
+	idless := newSearchModel(80, 24)
+	idless.openSearchHit(index.Hit{Kind: "context", Path: "context/home.md"})
+	if idless.message != "This search result has no canonical document ID: context/home.md" {
+		t.Fatalf("ID-less hit message = %q, want path appended", idless.message)
 	}
 }
 
@@ -276,6 +495,71 @@ func assertPreviewGolden(t *testing.T, name, actual string) {
 	}
 	if actual+"\n" != string(want) {
 		t.Fatalf("render %s changed; run UPDATE_TUI_GOLDENS=1 go test ./internal/tui", name)
+	}
+}
+
+func TestMarkdownRendererRendersHeadingsInPlace(t *testing.T) {
+	source := "# Ship the preview\n\nSupport **ownership** and `dependencies`.\n\n## Notes\n\n- one\n- two\n"
+	for _, ground := range []struct {
+		name  string
+		color bool
+		light bool
+	}{
+		{name: "dark color", color: true},
+		{name: "light color", color: true, light: true},
+		{name: "no color", color: false},
+	} {
+		t.Run(ground.name, func(t *testing.T) {
+			lines := renderMarkdown(source, 40, ground.color, ground.light)
+			joined := xansi.Strip(strings.Join(lines, "\n"))
+			for _, want := range []string{"Ship the preview", "Support ownership and dependencies.", "Notes", "one"} {
+				if !strings.Contains(joined, want) {
+					t.Fatalf("rendered Markdown omitted %q:\n%s", want, joined)
+				}
+			}
+			for _, raw := range []string{"# Ship", "## Notes", "**ownership**", "`dependencies`"} {
+				if strings.Contains(joined, raw) {
+					t.Fatalf("rendered Markdown still shows raw source %q:\n%s", raw, joined)
+				}
+			}
+			if !ground.color && (strings.Contains(strings.Join(lines, "\n"), "\x1b[38;") || strings.Contains(strings.Join(lines, "\n"), "\x1b[48;")) {
+				t.Fatal("NO_COLOR Markdown render contains ANSI foreground or background color")
+			}
+		})
+	}
+}
+
+func TestDetailViewsRenderMarkdownInPlace(t *testing.T) {
+	backend := fixtureBackend()
+	for i := range backend.data.Snapshot.Documents {
+		if backend.data.Snapshot.Documents[i].ID == fixtureDecisionID {
+			backend.data.Snapshot.Documents[i].Fields["decision"] = "## Repository Markdown\n\nRepository Markdown remains the durable source."
+		}
+	}
+	model := New(t.Context(), backend, Options{Color: false})
+	model.data = backend.data
+	model.loading = false
+	model.width, model.height = 80, 24
+	model.selectInitial()
+
+	model.page = pageTask
+	view := xansi.Strip(model.render())
+	for _, want := range []string{"Ship the preview", "Support ownership and dependencies."} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("task detail omitted rendered text %q:\n%s", want, view)
+		}
+	}
+	if strings.Contains(view, "# Ship the preview") {
+		t.Fatalf("task detail still renders raw Markdown heading:\n%s", view)
+	}
+	if len(model.markdownCache) == 0 {
+		t.Fatal("task detail rendering did not populate the Markdown cache")
+	}
+
+	model.page = pageDecision
+	view = xansi.Strip(model.render())
+	if !strings.Contains(view, "Repository Markdown") || strings.Contains(view, "## Repository Markdown") || !strings.Contains(view, "remains the durable source") {
+		t.Fatalf("decision detail did not render its Markdown in place:\n%s", view)
 	}
 }
 
@@ -1343,7 +1627,7 @@ func TestReleasesRegisterBrowsesPlannedBeforeCut(t *testing.T) {
 		t.Fatalf("3 opened page %v, want releases list", model.page)
 	}
 	view := xansi.Strip(model.render())
-	for _, want := range []string{"RELEASES", "Empty milestone", "First preview", "BLOCKED"} {
+	for _, want := range []string{"RELEASES", "0.3.0  Empty mile", "0.2.0  First prev", "BLOCKED"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("wide releases view missing %q:\n%s", want, view)
 		}
@@ -1425,6 +1709,104 @@ func TestReleasesRegisterBrowsesPlannedBeforeCut(t *testing.T) {
 	}
 }
 
+func TestGlanceAttentionSurfacesBlockedRelease(t *testing.T) {
+	backend := fixtureBackend()
+	blocked := document.Document{
+		Path: "releases/first-preview.md", Kind: document.KindRelease, ID: fixtureReleaseID,
+		Fields: map[string]any{
+			"name": "First preview", "version_tag": "0.2.0", "status": "planned",
+			"task_ids": []any{fixtureTaskID}, "question_ids": []any{},
+			"created_at": "2026-12-05T00:00:00Z",
+		},
+	}
+	clean := document.Document{
+		Path: "releases/empty-milestone.md", Kind: document.KindRelease, ID: fixtureRelease2ID,
+		Fields: map[string]any{
+			"name": "Empty milestone", "version_tag": "0.3.0", "status": "planned",
+			"task_ids": []any{}, "question_ids": []any{},
+			"created_at": "2026-12-06T00:00:00Z",
+		},
+	}
+	cut := document.Document{
+		Path: "releases/initial-import.md", Kind: document.KindRelease, ID: fixtureRelease3ID,
+		Fields: map[string]any{
+			"name": "Initial import", "version_tag": "0.1.0", "status": "cut",
+			"task_ids": []any{fixtureTaskID}, "question_ids": []any{},
+			"cut_at": "2026-12-01T00:00:00Z", "created_at": "2026-12-01T00:00:00Z",
+		},
+	}
+	backend.data.Snapshot.Documents = append(backend.data.Snapshot.Documents, blocked, clean, cut)
+
+	model := New(t.Context(), backend, Options{})
+	model.width, model.height = 80, 24
+	model, _ = update(t, model, loadedMsg{data: backend.data})
+	if model.page != pageGlance {
+		t.Fatalf("loaded page = %v, want glance", model.page)
+	}
+
+	// Seed a stale register origin (opened from the docket earlier):
+	// the attention jump below must reset it to Glance.
+	model, _ = update(t, model, key('2'))
+	model, _ = update(t, model, key('3'))
+	model, _ = update(t, model, tea.KeyPressMsg{Code: tea.KeyEsc})
+	if model.page != pageDocket || model.releasesReturn != pageDocket {
+		t.Fatalf("stale origin setup: page=%v return=%v, want docket/docket", model.page, model.releasesReturn)
+	}
+	model, _ = update(t, model, key('1'))
+
+	// Only the blocked planned release earns an ATTENTION row.
+	dash := model.glanceDashboard()
+	releaseRows := 0
+	for _, item := range dash.attentionItems {
+		if item.release != nil {
+			releaseRows++
+			if item.release.ID != fixtureReleaseID {
+				t.Fatalf("attention release = %s, want blocked %s", item.release.ID, fixtureReleaseID)
+			}
+		}
+	}
+	if releaseRows != 1 {
+		t.Fatalf("attention release rows = %d, want exactly the blocked planned release", releaseRows)
+	}
+	view := xansi.Strip(model.render())
+	for _, want := range []string{"ATTENTION", "BLOCKED", "0.2.0", "First pre", "tab attention"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("glance missing blocked-release attention %q:\n%s", want, view)
+		}
+	}
+	if strings.Contains(view, "Empty milestone") {
+		t.Fatalf("clean planned release surfaced on glance:\n%s", view)
+	}
+
+	// Tab focuses ATTENTION (landing on the release, the only row);
+	// Enter opens its case file.
+	model, _ = update(t, model, tea.KeyPressMsg{Code: tea.KeyTab})
+	if !model.focusAttention {
+		t.Fatal("tab did not focus attention")
+	}
+	model, _ = update(t, model, key(tea.KeyEnter))
+	if model.page != pageRelease || model.releaseID != fixtureReleaseID {
+		t.Fatalf("attention enter opened page=%v release=%s, want release detail %s", model.page, model.releaseID, fixtureReleaseID)
+	}
+	if model.focusAttention {
+		t.Fatal("opening the release detail left attention focused")
+	}
+	if view := xansi.Strip(model.render()); !strings.Contains(view, "BLOCKERS") {
+		t.Fatalf("release detail from attention missing blockers:\n%s", view)
+	}
+
+	// Esc returns detail -> list -> the Glance origin, not the
+	// stale docket origin seeded above.
+	model, _ = update(t, model, tea.KeyPressMsg{Code: tea.KeyEsc})
+	if model.page != pageReleases {
+		t.Fatalf("esc from attention-opened detail opened %v, want releases list", model.page)
+	}
+	model, _ = update(t, model, tea.KeyPressMsg{Code: tea.KeyEsc})
+	if model.page != pageGlance {
+		t.Fatalf("esc from list opened %v, want glance origin (stale docket must not win)", model.page)
+	}
+}
+
 func TestTaskDetailShowsArtifactRefs(t *testing.T) {
 	backend := fixtureBackend()
 	for i := range backend.data.Snapshot.Documents {
@@ -1445,15 +1827,14 @@ func TestTaskDetailShowsArtifactRefs(t *testing.T) {
 	model.width, model.height = 80, 24
 	model, _ = update(t, model, loadedMsg{data: backend.data})
 
-	// The docket tile folio counts the refs (at a width where the
-	// folio row fits); the case file lists each path with its
-	// visibility word and caption.
+	// The docket tile folio counts the refs at the normal 80-column
+	// width (the token outranks REL/SCOPES, which yield instead);
+	// the case file lists each path with its visibility word and
+	// caption.
 	model, _ = update(t, model, key('2'))
-	model.width = 160
 	if view := xansi.Strip(model.render()); !strings.Contains(view, "2 ARTIFACTS") {
 		t.Fatalf("docket folio missing artifact count:\n%s", view)
 	}
-	model.width = 80
 	model, _ = update(t, model, key(tea.KeyEnter))
 	if model.page != pageTask {
 		t.Fatalf("enter opened page %v, want task detail", model.page)

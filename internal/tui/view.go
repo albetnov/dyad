@@ -11,6 +11,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/albetnov/dyad/internal/coordination"
 	"github.com/albetnov/dyad/internal/document"
+	"github.com/albetnov/dyad/internal/index"
 	xansi "github.com/charmbracelet/x/ansi"
 )
 
@@ -128,7 +129,13 @@ func (m Model) footer() string {
 		case pageDiagnostics:
 			hints = "j/k move  r refresh  2 docket  1 glance  ? keys  q quit"
 		case pageSearch:
-			hints = "type query  enter search/open  ↑/↓ move  esc back"
+			hints = "type query  enter search  esc back"
+			if m.searchMove {
+				hints = "j/k move  enter open  esc edit"
+			}
+			if m.searching {
+				hints = "searching…  esc back"
+			}
 		case pageActions:
 			hints = "j/k move  enter choose  esc back"
 		case pageHelp:
@@ -202,10 +209,12 @@ type glanceDashboard struct {
 	health         []string
 }
 
-// attentionItem is one focusable ATTENTION row: a blocked task or a
-// critical question. Fault lines are display-only and never focusable.
+// attentionItem is one focusable ATTENTION row: a blocked task, a
+// blocked planned release, or a critical question. Fault lines are
+// display-only and never focusable.
 type attentionItem struct {
 	task     *Task
+	release  *document.Document
 	question *document.Document
 }
 
@@ -691,7 +700,10 @@ func bandCells(counts []int, labels []string, width int) []int {
 }
 
 // glanceAttentionItems collects the focusable ATTENTION rows in
-// display order: blocked tasks, then critical questions.
+// display order: blocked tasks, blocked planned releases, then
+// critical questions. Only a blocked release earns a row: Glance
+// stays next-action-first, so clean planned and cut releases never
+// appear here (they live in the `3` register).
 func (m Model) glanceAttentionItems() []attentionItem {
 	items := make([]attentionItem, 0)
 	for _, task := range m.allTasks() {
@@ -699,6 +711,12 @@ func (m Model) glanceAttentionItems() []attentionItem {
 			task.TreePrefix = ""
 			task := task
 			items = append(items, attentionItem{task: &task})
+		}
+	}
+	for _, doc := range m.releases() {
+		if m.releaseBlocked(doc) {
+			doc := doc
+			items = append(items, attentionItem{release: &doc})
 		}
 	}
 	for _, doc := range m.openQuestions() {
@@ -742,6 +760,20 @@ func (m Model) attentionDisplayLines(width int, dash glanceDashboard) []string {
 		}
 		if item.task != nil {
 			lines = append(lines, "! "+m.taskRow(*item.task, state, width-2))
+		} else if item.release != nil {
+			// Stamp, version, name — no ID, so the triad survives
+			// the narrow rail like the register rows do.
+			label, stamp := m.releaseStamp(*item.release)
+			name := fieldString(item.release.Fields, "name", "Untitled release")
+			if version := fieldString(item.release.Fields, "version_tag", ""); version != "" {
+				name = version + "  " + name
+			}
+			line := "! " + stamp.Render(" "+label+" ") + " " + name
+			if state == 2 {
+				plain := "! " + label + " " + name
+				line = m.styles.selected.Render(pad(xansi.Truncate(plain, width, "…"), width))
+			}
+			lines = append(lines, line)
 		} else {
 			line := m.questionLine(*item.question)
 			if state == 2 {
@@ -1011,14 +1043,17 @@ func folioTokens(task Task) []folioToken {
 	if done, total, ok := acceptanceProgress(task); ok {
 		tokens = append(tokens, folioToken{fmt.Sprintf("ACCEPT %d/%d", done, total), false})
 	}
+	// ARTIFACTS precedes REL and SCOPES: folio fitters drop tokens
+	// from the right, so order is priority, and evidence presence
+	// outranks link and scope counts at normal widths.
+	if refs := artifactRefs(task.Document.Fields); len(refs) > 0 {
+		tokens = append(tokens, folioToken{fmt.Sprintf("%d ARTIFACTS", len(refs)), false})
+	}
 	if releaseID, _ := task.Document.Fields["release_id"].(string); releaseID != "" {
 		tokens = append(tokens, folioToken{"REL-" + shortID(releaseID), false})
 	}
 	if scopes := stringValues(task.Document.Fields["path_scopes"]); len(scopes) > 0 {
 		tokens = append(tokens, folioToken{fmt.Sprintf("%d SCOPES", len(scopes)), false})
-	}
-	if refs := artifactRefs(task.Document.Fields); len(refs) > 0 {
-		tokens = append(tokens, folioToken{fmt.Sprintf("%d ARTIFACTS", len(refs)), false})
 	}
 	return tokens
 }
@@ -1512,7 +1547,7 @@ func (m Model) taskSummaryLines(width int) []string {
 		lines = append(lines, m.styles.muted.Render(heading))
 		lines = append(lines, items...)
 	}
-	section("DESCRIPTION", renderMarkdown(string(task.Document.Body), width, m.options.Color, m.light))
+	section("DESCRIPTION", m.markdownLines(string(task.Document.Body), width))
 
 	scopeItems := make([]string, 0)
 	for _, scope := range stringValues(task.Document.Fields["path_scopes"]) {
@@ -1606,7 +1641,7 @@ func (m Model) detailBody(height int, isTask bool) []string {
 		}
 	} else if doc, ok := m.selectedDecision(); ok {
 		title = fieldString(doc.Fields, "title", shortID(doc.ID))
-		lines = decisionLines(doc, m.width-6, m.options.Color, m.light)
+		lines = m.decisionLines(doc, m.width-6)
 	}
 	lines = window(lines, m.scroll, max(1, height-2))
 	return m.card(title, m.width, height, true, lines)
@@ -1626,7 +1661,7 @@ func (m Model) decisionsBody(height int, detail bool) []string {
 		}
 		left := m.card("DECISIONS", leftWidth, height, true, rows)
 		selected, _ := m.selectedDecision()
-		right := m.card(fieldString(selected.Fields, "title", "DECISION"), rightWidth, height, false, decisionLines(selected, rightWidth-4, m.options.Color, m.light))
+		right := m.card(fieldString(selected.Fields, "title", "DECISION"), rightWidth, height, false, m.decisionLines(selected, rightWidth-4))
 		return joinColumns(left, right, leftWidth)
 	}
 	if detail {
@@ -1649,17 +1684,17 @@ func (m Model) decisionRow(doc document.Document, selected bool, width int) stri
 	return m.styles.ink.Render(row)
 }
 
-func decisionLines(doc document.Document, width int, color, light bool) []string {
+func (m Model) decisionLines(doc document.Document, width int) []string {
 	lines := []string{"STATUS  " + strings.ToUpper(fieldString(doc.Fields, "status", "proposed")), "PATH    " + doc.Path, "ID      " + doc.ID}
 	for _, field := range []string{"context", "decision", "consequences"} {
 		if value := fieldString(doc.Fields, field, ""); value != "" {
 			lines = append(lines, "", strings.ToUpper(field), "")
-			lines = append(lines, renderMarkdown(value, width, color, light)...)
+			lines = append(lines, m.markdownLines(value, width)...)
 		}
 	}
 	if len(lines) == 3 {
 		lines = append(lines, "", "BODY", "")
-		lines = append(lines, renderMarkdown(string(doc.Body), width, color, light)...)
+		lines = append(lines, m.markdownLines(string(doc.Body), width)...)
 	}
 	return lines
 }
@@ -1706,7 +1741,7 @@ func (m Model) questionDetailLines(doc document.Document, width int) []string {
 	status := strings.ToUpper(fieldString(doc.Fields, "status", "open"))
 	lines := []string{stamp.Render(" "+label+" ") + " " + m.styles.stampMuted.Render(" "+status+" ")}
 	lines = append(lines, "", m.styles.muted.Render("QUESTION"))
-	lines = append(lines, renderMarkdown(fieldString(doc.Fields, "question", doc.ID), width, m.options.Color, m.light)...)
+	lines = append(lines, m.markdownLines(fieldString(doc.Fields, "question", doc.ID), width)...)
 
 	if taskID, _ := doc.Fields["task_id"].(string); taskID != "" {
 		value := shortID(taskID)
@@ -1729,7 +1764,7 @@ func (m Model) questionDetailLines(doc document.Document, width int) []string {
 	}
 	if body := strings.TrimSpace(string(doc.Body)); body != "" {
 		lines = append(lines, "", m.styles.muted.Render("CONTEXT"))
-		lines = append(lines, renderMarkdown(string(doc.Body), width, m.options.Color, m.light)...)
+		lines = append(lines, m.markdownLines(string(doc.Body), width)...)
 	}
 	scopeItems := make([]string, 0)
 	for _, scope := range stringValues(doc.Fields["path_scopes"]) {
@@ -1796,7 +1831,10 @@ func (m Model) releaseRow(doc document.Document, selected bool, width int) strin
 	stampText := " " + label + " "
 	name := fieldString(doc.Fields, "name", "Untitled release")
 	if version := fieldString(doc.Fields, "version_tag", ""); version != "" {
-		name += "  " + version
+		// Version precedes the name so the scan triad (stamp,
+		// version, name) survives the narrow list column: the
+		// name truncates, the version never does.
+		name = version + "  " + name
 	}
 	// The row leads with the stamp and the name; the ID lives in
 	// the case file, so the name survives the narrow list column.
@@ -1897,7 +1935,7 @@ func (m Model) releaseDetailLines(doc document.Document, width int) []string {
 
 	if body := strings.TrimSpace(string(doc.Body)); body != "" {
 		lines = append(lines, "", m.styles.muted.Render("BODY"))
-		lines = append(lines, renderMarkdown(body, width, m.options.Color, m.light)...)
+		lines = append(lines, m.markdownLines(body, width)...)
 	}
 	return lines
 }
@@ -1958,27 +1996,164 @@ func (m Model) diagnosticsBody(height int) []string {
 }
 
 func (m Model) searchBody(height int) []string {
-	lines := []string{"QUERY  " + m.searchQuery + "▏"}
-	if m.searching {
-		lines = append(lines, "Searching current workspace…")
-	} else if m.searchError != "" {
-		lines = append(lines, "", "SEARCH UNAVAILABLE", m.searchError)
+	width := max(1, m.width-4)
+	lines := []string{m.searchQueryStrip(width)}
+	switch {
+	case m.searching:
+		lines = append(lines, "", "Searching current workspace…")
+	case m.searchError != "":
+		lines = append(lines, "", m.styles.held.Render("! SEARCH UNAVAILABLE"))
+		lines = append(lines, strings.Split(lipgloss.Wrap(m.searchError, width, " "), "\n")...)
 		if m.searchResult.State.Stale {
-			lines = append(lines, "Index is stale. Refresh with r; old hits are withheld.")
+			lines = append(lines, "Index is stale; old hits are withheld.", "Leave search and press r to refresh the workspace.")
 		}
-	} else if m.searchResult.Query != "" {
-		lines = append(lines, "", fmt.Sprintf("%d results · index %s", len(m.searchResult.Results), freshness(m.searchResult.State.Fresh, m.searchResult.State.Stale)))
-		for i, hit := range m.searchResult.Results {
-			row := fmt.Sprintf("%s  %s  %s", strings.ToUpper(hit.Kind), hit.Title, hit.Path)
-			if i == m.selected {
-				row = m.styles.selected.Render(pad(xansi.Truncate(row, m.width-6, "…"), m.width-6))
-			}
-			lines = append(lines, row, "  "+hit.Snippet)
-		}
-	} else {
-		lines = append(lines, "", "Type a few words and press Enter to search.")
+	case m.searchResult.Query == "":
+		lines = append(lines, "", "Type a few words, then Enter to search.",
+			m.styles.muted.Render("Tasks, decisions, questions and releases in this workspace."))
+	default:
+		lines = append(lines, m.searchResultLines(height, width)...)
 	}
-	return m.card("SEARCH", m.width, height, true, window(lines, max(0, m.selected-4), max(1, height-2)))
+	return m.card("SEARCH", m.width, height, true, lines)
+}
+
+// searchQueryStrip renders the first content row: an amber slash and
+// the query (with caret while typing) on the inset ground.
+func (m Model) searchQueryStrip(width int) string {
+	caret := ""
+	if !m.searchMove {
+		caret = "▏"
+	}
+	avail := max(1, width-2)
+	full := m.searchQuery + caret
+	if lipgloss.Width(full) > avail {
+		runes := []rune(full)
+		for len(runes) > 0 && lipgloss.Width("…"+string(runes)) > avail {
+			runes = runes[1:]
+		}
+		full = "…" + string(runes)
+	}
+	text := pad(full, avail)
+	return m.styles.accent.Render("/") + " " + m.styles.inset.Render(text)
+}
+
+// searchResultLines renders the worded results line and the hit rows
+// under it. Capacity counts rendered rows, so the selected hit always
+// expands whole inside the window and overflow is counted, never cut
+// silently.
+func (m Model) searchResultLines(height, width int) []string {
+	results := m.searchResult.Results
+	selected := max(0, min(m.selected, max(0, len(results)-1)))
+	rowsCap := max(1, height-2-3)
+
+	blocks := make([][]string, len(results))
+	ranges := make([][2]int, len(results))
+	flat := make([]string, 0, len(results))
+	for i, hit := range results {
+		block := m.searchHitLines(hit, i == selected, width)
+		if i == selected && len(block) > rowsCap {
+			block = block[:rowsCap]
+		}
+		ranges[i] = [2]int{len(flat), len(flat) + len(block)}
+		blocks[i] = block
+		flat = append(flat, block...)
+	}
+
+	start, end := 0, len(flat)
+	if len(flat) > rowsCap && len(results) > 0 {
+		selStart, selEnd := ranges[selected][0], ranges[selected][1]
+		start = selStart
+		for start > 0 && selEnd-(start-1) <= rowsCap {
+			start--
+		}
+		end = min(len(flat), start+rowsCap)
+		if cand := max(0, end-rowsCap); cand < start {
+			start = cand
+		}
+	}
+	above, below := 0, 0
+	for _, r := range ranges {
+		if r[1] <= start {
+			above++
+		} else if r[0] >= end {
+			below++
+		}
+	}
+
+	mode := "type"
+	if m.searchMove {
+		mode = "move"
+	}
+	summary := fmt.Sprintf("%d results", len(results))
+	if len(results) == 1 {
+		summary = "1 result"
+	}
+	if m.searchQuery != m.searchResult.Query {
+		summary += fmt.Sprintf(" for %q", m.searchResult.Query)
+	}
+	summary += fmt.Sprintf(" · index %s · %s", freshness(m.searchResult.State.Fresh, m.searchResult.State.Stale), mode)
+	if above > 0 {
+		summary += fmt.Sprintf(" · +%d above", above)
+	}
+	if below > 0 {
+		summary += fmt.Sprintf(" · +%d below", below)
+	}
+
+	lines := []string{"", m.styles.muted.Render(summary)}
+	if len(results) == 0 {
+		lines = append(lines, fmt.Sprintf("No matches for %q.", m.searchResult.Query))
+	} else {
+		lines = append(lines, flat[start:end]...)
+	}
+	return lines
+}
+
+// searchHitLines renders one hit: a compact one-line row, expanded
+// with its wrapped snippet when selected.
+func (m Model) searchHitLines(hit index.Hit, selected bool, width int) []string {
+	word := pad(strings.ToUpper(hit.Kind), 8)
+	title := hit.Title
+	if title == "" {
+		title = hit.Path
+	}
+	avail := max(1, width-12)
+	pathShown := hit.Path != "" && 12+lipgloss.Width(title)+2+lipgloss.Width(hit.Path) <= width
+	if pathShown {
+		avail = max(1, avail-2-lipgloss.Width(hit.Path))
+	}
+	title = xansi.Truncate(title, avail, "…")
+
+	var heading string
+	if selected {
+		plain := word + "  " + title
+		if pathShown {
+			plain += "  " + hit.Path
+		}
+		heading = m.styles.selected.Render(pad("▌ "+xansi.Truncate(plain, max(1, width-2), "…"), width))
+	} else {
+		heading = "  " + m.styles.muted.Render(word) + "  " + m.styles.ink.Render(title)
+		if pathShown {
+			heading += "  " + m.styles.muted.Render(hit.Path)
+		}
+	}
+	lines := []string{heading}
+	if !selected {
+		return lines
+	}
+	var extra []string
+	if hit.Path != "" && !pathShown {
+		extra = append(extra, "  "+hit.Path)
+	}
+	if hit.Sealed {
+		extra = append(extra, "  SEALED")
+	}
+	snippet := strings.Join(strings.Fields(hit.Snippet), " ")
+	for _, line := range strings.Split(lipgloss.Wrap(snippet, max(1, width-2), " "), "\n") {
+		extra = append(extra, "  "+line)
+	}
+	for _, line := range extra {
+		lines = append(lines, m.styles.selected.Render(pad(xansi.Truncate(line, width, "…"), width)))
+	}
+	return lines
 }
 
 func (m Model) actionsBody(height int) []string {
@@ -2001,7 +2176,7 @@ func (m Model) actionsBody(height int) []string {
 }
 
 func (m Model) helpBody(height int) []string {
-	lines := []string{"1  Glance cover", "2  Task docket", "3  Release records (read-only)", "d  Decision records", "Q  Open questions", "!  Validation and coordination diagnostics", "/  Search current workspace", "r  Rescan current workspace and refresh index state", "j/k or arrows  Move through lists and documents", "Space  Fold or unfold the selected task branch", "Tab  Switch between narrow docket list and detail; on Glance, between ready tasks and attention", "Enter  Inspect the selected record", "a  Open guarded task actions", "c  Claim a ready task", "h renew · e accept reviewed edit · u release", "x complete · v review · b block · o reopen", "i  Initialize missing workspace · c initialize coordinator", "R  Recover coordinator after checking prior workers", "?  This help · q quit", "", "Claims and caller identity are self-reported, not authentication."}
+	lines := []string{"1  Glance cover", "2  Task docket", "3  Release records (read-only)", "d  Decision records", "Q  Open questions", "!  Validation and coordination diagnostics", "/  Search workspace: type, Enter to move, Enter to open", "r  Rescan current workspace and refresh index state", "j/k or arrows  Move through lists and documents", "Space  Fold or unfold the selected task branch", "Tab  Switch between narrow docket list and detail; on Glance, between ready tasks and attention", "Enter  Inspect the selected record", "a  Open guarded task actions", "c  Claim a ready task", "h renew · e accept reviewed edit · u release", "x complete · v review · b block · o reopen", "i  Initialize missing workspace · c initialize coordinator", "R  Recover coordinator after checking prior workers", "?  This help · q quit", "", "Claims and caller identity are self-reported, not authentication."}
 	lines = window(lines, m.scroll, max(1, height-2))
 	return m.card("KEYS", m.width, height, true, lines)
 }

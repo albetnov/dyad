@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"strings"
 
 	"charm.land/glamour/v2"
@@ -8,6 +10,23 @@ import (
 	glamourstyles "charm.land/glamour/v2/styles"
 	xansi "github.com/charmbracelet/x/ansi"
 )
+
+// markdownLines renders record prose for the detail views through the
+// shared Docket Desk stylesheet, cached by source, width, colour
+// profile, and ground so scrolling never re-renders. A zero-value
+// model (no cache) renders uncached.
+func (m Model) markdownLines(source string, width int) []string {
+	if m.markdownCache == nil {
+		return renderMarkdown(source, width, m.options.Color, m.light)
+	}
+	key := fmt.Sprintf("%t/%t/%d/%x", m.options.Color, m.light, max(1, width), sha256.Sum256([]byte(source)))
+	if lines, ok := m.markdownCache[key]; ok {
+		return lines
+	}
+	lines := renderMarkdown(source, width, m.options.Color, m.light)
+	m.markdownCache[key] = lines
+	return lines
+}
 
 func renderMarkdown(source string, width int, color, light bool) []string {
 	if strings.TrimSpace(source) == "" {
@@ -50,11 +69,10 @@ func configureMarkdown(config *glamouransi.StyleConfig, color, light bool) {
 	config.Document.BlockSuffix = ""
 	config.Heading.Bold = new(true)
 	headings := []*glamouransi.StyleBlock{&config.H1, &config.H2, &config.H3, &config.H4, &config.H5, &config.H6}
-	prefixes := []string{"# ", "## ", "### ", "#### ", "##### ", "###### "}
-	for i, heading := range headings {
+	for _, heading := range headings {
 		heading.BackgroundColor = nil
 		heading.Bold = new(true)
-		heading.Prefix = prefixes[i]
+		heading.Prefix = ""
 		heading.Suffix = ""
 	}
 	config.Strong.Bold = new(true)

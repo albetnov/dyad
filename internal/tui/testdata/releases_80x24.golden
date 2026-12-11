@@ -1,8 +1,8 @@
 [1;7m [m[1;7mDyad[m[1;7m / [m[1;7mdyad[m[1;7m                                 [m[7;2mSOURCE CURRENT · COORDINATION READY[m
 [1m╔═[m [1;4;4mR[m[1;4;4mE[m[1;4;4mL[m[1;4;4mE[m[1;4;4mA[m[1;4;4mS[m[1;4;4mE[m[1;4;4mS[m [1m═══════════════════╗[m [2m╭─[m [1mEmpty milestone[m [2m───────────────────────────╮[m
-[1m║[m [1;7m PLANNED  Empty milestone  …[m [1m║[m [2m│[m [1;7m PLANNED [m                                   [2m│[m
-[1m║[m [1;7m BLOCKED [m First preview  0.… [1m║[m [2m│[m ID        0190a219-7c00-7000-8000-00000000… [2m│[m
-[1m║[m [1;7m CUT [m Initial import  0.1.0  [1m║[m [2m│[m PATH      releases/empty-milestone.md       [2m│[m
+[1m║[m [1;7m PLANNED  0.3.0  Empty mile…[m [1m║[m [2m│[m [1;7m PLANNED [m                                   [2m│[m
+[1m║[m [1;7m BLOCKED [m 0.2.0  First prev… [1m║[m [2m│[m ID        0190a219-7c00-7000-8000-00000000… [2m│[m
+[1m║[m [1;7m CUT [m 0.1.0  Initial import  [1m║[m [2m│[m PATH      releases/empty-milestone.md       [2m│[m
 [1m║[m                              [1m║[m [2m│[m VERSION   0.3.0                             [2m│[m
 [1m║[m                              [1m║[m [2m│[m CREATED   12h ago                           [2m│[m
 [1m║[m                              [1m║[m [2m│[m                                             [2m│[m

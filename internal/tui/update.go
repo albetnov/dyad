@@ -58,6 +58,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.searchError = msg.err.Error()
 		}
 		m.selected = 0
+		if m.page == pageSearch && msg.err == nil && len(msg.result.Results) > 0 {
+			m.searchMove = true
+		}
 		return m, nil
 	case operationDoneMsg:
 		m.busy = false
@@ -217,11 +220,13 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if key == "/" {
+		m.searchReturn = m.page
 		m.page = pageSearch
 		m.searchQuery = ""
 		m.searchResult = indexResultEmpty()
 		m.searchError = ""
 		m.searching = false
+		m.searchMove = false
 		m.selected = 0
 		return m, nil
 	}
@@ -346,36 +351,64 @@ func (m Model) searchKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
 	switch key {
 	case "esc":
-		m.page = pageDocket
+		if m.searchMove {
+			m.searchMove = false
+			return m, nil
+		}
 		m.searching = false
+		if m.searchReturn == pageSearch {
+			m.page = pageDocket
+		} else {
+			m.page = m.searchReturn
+		}
 		return m, nil
 	case "enter":
-		if m.searchResult.Query == m.searchQuery && m.searchResult.Query != "" && len(m.searchResult.Results) > 0 {
+		if m.searchMove {
 			if hit, ok := m.selectedSearchHit(); ok {
 				m.openSearchHit(hit)
 			}
 			return m, nil
 		}
-		if m.searchQuery == "" {
+		if strings.TrimSpace(m.searchQuery) == "" {
+			return m, nil
+		}
+		if m.searchResult.Query == m.searchQuery && len(m.searchResult.Results) > 0 {
+			m.searchMove = true
 			return m, nil
 		}
 		m.searching = true
 		m.searchError = ""
 		return m, m.searchCmd(m.searchQuery)
 	case "backspace":
+		m.searchMove = false
 		if m.searchQuery != "" {
 			_, size := utf8.DecodeLastRuneInString(m.searchQuery)
 			m.searchQuery = m.searchQuery[:len(m.searchQuery)-size]
 		}
 		return m, nil
 	case "up":
-		m.selected = max(0, m.selected-1)
+		if m.searchMove {
+			m.selected = max(0, m.selected-1)
+		}
 		return m, nil
 	case "down":
-		m.selected = min(max(0, len(m.searchResult.Results)-1), m.selected+1)
+		if m.searchMove {
+			m.selected = min(max(0, len(m.searchResult.Results)-1), m.selected+1)
+		}
 		return m, nil
 	}
+	if m.searchMove {
+		switch key {
+		case "j":
+			m.selected = min(max(0, len(m.searchResult.Results)-1), m.selected+1)
+			return m, nil
+		case "k":
+			m.selected = max(0, m.selected-1)
+			return m, nil
+		}
+	}
 	if msg.Text != "" && !msg.Mod.Contains(tea.ModCtrl) && !msg.Mod.Contains(tea.ModAlt) {
+		m.searchMove = false
 		m.searchQuery += msg.Text
 	}
 	return m, nil
@@ -406,8 +439,9 @@ func (m *Model) openQuestionAnchor() {
 }
 
 // openAttentionItem opens the focused ATTENTION row: a blocked task's
-// detail, or the task a critical question anchors to. Questions with
-// no anchored task explain themselves in the footer message.
+// detail, a blocked release's case file, or the task a critical
+// question anchors to. Questions with no anchored task explain
+// themselves in the footer message.
 func (m *Model) openAttentionItem() {
 	items := m.glanceDashboard().attentionItems
 	if len(items) == 0 {
@@ -418,6 +452,14 @@ func (m *Model) openAttentionItem() {
 	if item.task != nil {
 		m.taskID = item.task.Document.ID
 		m.page = pageTask
+		m.scroll = 0
+		m.focusAttention = false
+		return
+	}
+	if item.release != nil {
+		m.releaseID = item.release.ID
+		m.releasesReturn = pageGlance
+		m.page = pageRelease
 		m.scroll = 0
 		m.focusAttention = false
 		return
@@ -556,6 +598,9 @@ func (m Model) selectedSearchHit() (index.Hit, bool) {
 func (m *Model) openSearchHit(hit index.Hit) {
 	if hit.ID == "" {
 		m.message = "This search result has no canonical document ID"
+		if hit.Path != "" {
+			m.message += ": " + hit.Path
+		}
 		return
 	}
 	switch hit.Kind {
@@ -566,6 +611,10 @@ func (m *Model) openSearchHit(hit index.Hit) {
 	case "decision":
 		m.decisionID = hit.ID
 		m.page = pageDecision
+		m.scroll = 0
+	case "question":
+		m.questionID = hit.ID
+		m.page = pageQuestion
 		m.scroll = 0
 	case "release":
 		m.releaseID = hit.ID

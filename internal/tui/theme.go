@@ -13,6 +13,7 @@ type styles struct {
 	ink         lipgloss.Style
 	bandDone    lipgloss.Style
 	muted       lipgloss.Style
+	inset       lipgloss.Style
 	accent      lipgloss.Style
 	motion      lipgloss.Style
 	held        lipgloss.Style
@@ -38,6 +39,7 @@ func newStyles(color, light bool) styles {
 			ink:         lipgloss.NewStyle().Bold(true),
 			bandDone:    lipgloss.NewStyle().Bold(true),
 			muted:       lipgloss.NewStyle().Faint(true),
+			inset:       lipgloss.NewStyle(),
 			accent:      lipgloss.NewStyle().Bold(true),
 			motion:      lipgloss.NewStyle().Bold(true),
 			held:        lipgloss.NewStyle().Bold(true).Underline(true),
@@ -74,6 +76,7 @@ func newStyles(color, light bool) styles {
 		ink:         lipgloss.NewStyle().Bold(true),
 		bandDone:    lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(bandDone)),
 		muted:       lipgloss.NewStyle().Foreground(lipgloss.Color(headerMuted)),
+		inset:       lipgloss.NewStyle().Background(lipgloss.Color(chipGround)),
 		accent:      lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(amber)),
 		motion:      lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(teal)),
 		held:        lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(coral)),

@@ -73,6 +73,9 @@ type Model struct {
 	searching       bool
 	searchError     string
 	searchResult    index.SearchResult
+	searchMove      bool
+	searchReturn    page
+	markdownCache   map[string][]string
 	collapsed       map[string]bool
 	actions         []operation
 	confirm         *confirmation
@@ -106,13 +109,14 @@ func New(ctx context.Context, backend Backend, options Options) Model {
 		ctx = context.Background()
 	}
 	return Model{
-		ctx:     ctx,
-		backend: backend,
-		options: options,
-		styles:  newStyles(options.Color, false),
-		page:    pageGlance,
-		loading: true,
-		now:     time.Now,
+		ctx:           ctx,
+		backend:       backend,
+		options:       options,
+		styles:        newStyles(options.Color, false),
+		page:          pageGlance,
+		loading:       true,
+		markdownCache: make(map[string][]string),
+		now:           time.Now,
 	}
 }
 
