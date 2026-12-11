@@ -1,24 +1,24 @@
 [1;7m [m[1;7mDyad[m[1;7m / [m[1;7mdyad[m[1;7m                                 [m[7;2mSOURCE CURRENT · COORDINATION READY[m
-[1m╔═[m [1;4;4mG[m[1;4;4mL[m[1;4;4mA[m[1;4;4mN[m[1;4;4mC[m[1;4;4mE[m [1m══════════════════════…[m [2m╭─[m [1mREADY TASKS[m [2m───────────────────────────────╮[m
-[1m║[m ROOT  /work/dyad              [1m║[m [2m│[m [1;7m[-] 0190a219  Ship the preview     [m[1;7m READY [m [2m│[m
-[1m║[m ID    workspace-1             [1m║[m [2m│[m └─ 0190a219  Wait for repository a…[1;7m READY [m [2m│[m
-[1m║[m SOURCE  VALID · 5 documents   [1m║[m [2m│[m                                            [2m│[m
-[1m║[m DIAGNOSTICS  0                [1m║[m [2m│[m                                            [2m│[m
-[1m║[m OPEN 2  ACTIVE 0              [1m║[m [2m│[m                                            [2m│[m
-[1m║[m HELD 1  DONE 0                [1m║[m [2m│[m                                            [2m│[m
-[1m║[m COORDINATION  2 ready         [1m║[m [2m│[m                                            [2m│[m
-[1m║[m INDEX  fresh · 3 documents    [1m║[m [2m│[m                                            [2m│[m
-[1m║[m QUESTIONS  0 open · 0 critic… [1m║[m [2m│[m                                            [2m│[m
-[1m║[m                               [1m║[m [2m│[m                                            [2m│[m
-[1m║[m                               [1m║[m [2m│[m                                            [2m│[m
-[1m║[m                               [1m║[m [2m│[m                                            [2m│[m
-[1m║[m                               [1m║[m [2m│[m                                            [2m│[m
-[1m║[m                               [1m║[m [2m│[m                                            [2m│[m
-[1m║[m                               [1m║[m [2m│[m                                            [2m│[m
-[1m║[m                               [1m║[m [2m│[m                                            [2m│[m
-[1m║[m                               [1m║[m [2m│[m                                            [2m│[m
-[1m║[m                               [1m║[m [2m│[m                                            [2m│[m
-[1m║[m                               [1m║[m [2m│[m                                            [2m│[m
-[1m║[m                               [1m║[m [2m│[m                                            [2m│[m
-[1m╚═══════════════════════════════╝[m [2m╰────────────────────────────────────────────╯[m
+[1m╔═[m [1;4;4mG[m[1;4;4mL[m[1;4;4mA[m[1;4;4mN[m[1;4;4mC[m[1;4;4mE[m [1m══════════════════════════════════════════════════════════════════════╗[m
+[1m║[m [1m▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓[m[1;7m100%[m[1m▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓[m [1m║[m
+[1m║[m [1mOPEN 3[m[2m · [m[1mACTIVE 0[m[2m · [m[1;4;4mH[m[1;4;4mE[m[1;4;4mL[m[1;4;4mD[m[4m [m[1;4;4m0[m[2m · [m[2mDONE 0[m                                          [1m║[m
+[1m╚══════════════════════════════════════════════════════════════════════════════╝[m
+[2m╭─[m [1mOVERVIEW[m [2m───────────────────────…[m [2m╭─[m [1mREADY TASKS[m [2m────────────────────────────╮[m
+[2m│[m [2mACTIVITY[m                         [2m│[m [2m│[m [1;7m[-] 0190a219  Ship the preview  [m[1;7m READY [m [2m│[m
+[2m│[m [2mnothing new in 14 days[m           [2m│[m [2m│[m └─ 0190a219  Wait for repositor…[1;7m READY [m [2m│[m
+[2m│[m                                  [2m│[m [2m│[m                                         [2m│[m
+[2m│[m                                  [2m│[m [2m│[m                                         [2m│[m
+[2m│[m                                  [2m│[m [2m│[m                                         [2m│[m
+[2m│[m                                  [2m│[m [2m│[m                                         [2m│[m
+[2m│[m                                  [2m│[m [2m│[m                                         [2m│[m
+[2m│[m                                  [2m│[m [2m│[m                                         [2m│[m
+[2m│[m                                  [2m│[m [2m│[m                                         [2m│[m
+[2m│[m                                  [2m│[m [2m│[m                                         [2m│[m
+[2m│[m                                  [2m│[m [2m│[m                                         [2m│[m
+[2m│[m                                  [2m│[m [2m│[m                                         [2m│[m
+[2m│[m                                  [2m│[m [2m│[m                                         [2m│[m
+[2m│[m                                  [2m│[m [2m│[m                                         [2m│[m
+[2m│[m [2mVALID[m[2m · [m[2m5 docs[m[2m · [m[2mcoord 2 ready[m   [2m│[m [2m│[m                                         [2m│[m
+[2m│[m [2mindex fresh[m[2m · [m[2mdiag 0[m             [2m│[m [2m│[m [2m2 ready · 3 total[m                       [2m│[m
+[2m╰──────────────────────────────────╯[m [2m╰─────────────────────────────────────────╯[m
 [2mSource refreshed  ·  1 glance  2 docket  enter open  / search  d decisions  ! d…[m

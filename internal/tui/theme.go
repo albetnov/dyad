@@ -11,6 +11,7 @@ type styles struct {
 	title       lipgloss.Style
 	focusTitle  lipgloss.Style
 	ink         lipgloss.Style
+	bandDone    lipgloss.Style
 	muted       lipgloss.Style
 	accent      lipgloss.Style
 	motion      lipgloss.Style
@@ -21,6 +22,7 @@ type styles struct {
 	stampMotion lipgloss.Style
 	stampHeld   lipgloss.Style
 	stampMuted  lipgloss.Style
+	stampDone   lipgloss.Style
 }
 
 func newStyles(color, light bool) styles {
@@ -34,6 +36,7 @@ func newStyles(color, light bool) styles {
 			title:       lipgloss.NewStyle().Bold(true),
 			focusTitle:  lipgloss.NewStyle().Bold(true).Underline(true),
 			ink:         lipgloss.NewStyle().Bold(true),
+			bandDone:    lipgloss.NewStyle().Bold(true),
 			muted:       lipgloss.NewStyle().Faint(true),
 			accent:      lipgloss.NewStyle().Bold(true),
 			motion:      lipgloss.NewStyle().Bold(true),
@@ -44,17 +47,20 @@ func newStyles(color, light bool) styles {
 			stampMotion: lipgloss.NewStyle().Bold(true).Reverse(true),
 			stampHeld:   lipgloss.NewStyle().Bold(true).Reverse(true),
 			stampMuted:  lipgloss.NewStyle().Bold(true).Reverse(true),
+			stampDone:   lipgloss.NewStyle().Bold(true).Reverse(true),
 		}
 	}
 
 	amber, teal, coral := "214", "43", "203"
 	ground, headerInk, headerMuted := "235", "250", "245"
 	border, done, selected := "238", "244", "237"
+	bandDone := "65"
 	chipInk, chipMuted, chipGround := "235", "245", "236"
 	if light {
 		amber, teal, coral = "130", "30", "124"
 		ground, headerInk, headerMuted = "253", "235", "240"
 		border, done, selected = "250", "245", "252"
+		bandDone = "66"
 		chipInk, chipMuted, chipGround = "255", "240", "254"
 	}
 	return styles{
@@ -66,6 +72,7 @@ func newStyles(color, light bool) styles {
 		title:       lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(headerMuted)),
 		focusTitle:  lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(amber)),
 		ink:         lipgloss.NewStyle().Bold(true),
+		bandDone:    lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(bandDone)),
 		muted:       lipgloss.NewStyle().Foreground(lipgloss.Color(headerMuted)),
 		accent:      lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(amber)),
 		motion:      lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(teal)),
@@ -76,5 +83,6 @@ func newStyles(color, light bool) styles {
 		stampMotion: lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(chipInk)).Background(lipgloss.Color(teal)),
 		stampHeld:   lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(chipInk)).Background(lipgloss.Color(coral)),
 		stampMuted:  lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(chipMuted)).Background(lipgloss.Color(chipGround)),
+		stampDone:   lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(chipInk)).Background(lipgloss.Color(bandDone)),
 	}
 }

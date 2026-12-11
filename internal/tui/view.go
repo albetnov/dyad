@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -83,6 +84,12 @@ func (m Model) footer() string {
 		switch m.page {
 		case pageGlance:
 			hints = "1 glance  2 docket  enter open  / search  d decisions  ! diagnostics  ? keys  q quit"
+			if len(m.glanceDashboard().attentionItems) > 0 {
+				hints = "1 glance  2 docket  enter open  tab attention  / search  d decisions  ! diagnostics  ? keys  q quit"
+			}
+			if m.focusAttention {
+				hints = "tab ready  j/k move  enter open  1 glance  2 docket  ? keys  q quit"
+			}
 		case pageTask:
 			hints = "j/k scroll  a actions  c claim  h renew  u release  x complete  esc back"
 			if m.width < 88 {
@@ -153,103 +160,648 @@ func (m Model) body(height int) []string {
 	}
 }
 
-func (m Model) glanceBody(height int) []string {
-	if m.width >= 80 {
-		leftWidth := m.width * 42 / 100
-		rightWidth := m.width - leftWidth - 1
-		left := m.card("GLANCE", leftWidth, height, true, m.workspaceLines())
-		right := m.card("READY TASKS", rightWidth, height, false, m.readyLines(rightWidth-4, height-2))
-		return joinColumns(left, right, leftWidth)
-	}
-	counts := taskCounts(m.allTasks())
-	state := "VALID"
-	if !m.data.Snapshot.Report.Valid {
-		state = "INVALID"
-	}
-	lines := []string{fmt.Sprintf("SOURCE  %s · %d documents · %d diagnostics", state, len(m.data.Snapshot.Documents), len(m.data.Snapshot.Report.Diagnostics))}
-	lines = append(lines, fmt.Sprintf("OPEN %d  ACTIVE %d", counts["open"], counts["active"]))
-	lines = append(lines, fmt.Sprintf("HELD %d  DONE %d", counts["held"], counts["done"]))
-	if sealed := m.data.Snapshot.Report.SealedDocuments; sealed > 0 {
-		lines = append(lines, fmt.Sprintf("SEALED %d", sealed))
-	}
-	if m.data.CoordinatorErr != nil {
-		lines = append(lines, "COORDINATION  unavailable · see ! diagnostics")
-	} else if m.data.Readiness != nil {
-		lines = append(lines, fmt.Sprintf("COORDINATION  %d ready", countReady(m.data.Readiness.Tasks)))
-	}
-	if m.data.IndexErr != "" {
-		lines = append(lines, "INDEX  stale · search withholds stale hits")
-	} else if m.data.Index != nil {
-		lines = append(lines, "INDEX  "+freshness(m.data.Index.Fresh, m.data.Index.Stale))
-	}
-	questionOpen, questionCritical := m.questionCounts()
-	lines = append(lines, fmt.Sprintf("QUESTIONS  %d open · %d critical", questionOpen, questionCritical))
-	if hasDiagnostic(m.data.Snapshot.Report.Diagnostics, "workspace_missing") {
-		lines = append(lines, "i initialize workspace")
-	}
-	questionLines := m.questionLines(m.width - 6)
-	reserve := 0
-	if len(questionLines) > 0 {
-		reserve = len(questionLines) + 2
-	}
-	lines = append(lines, "", "READY TASKS")
-	lines = append(lines, m.readyLines(m.width-6, max(1, height-len(lines)-2-reserve))...)
-	if len(questionLines) > 0 {
-		lines = append(lines, "", "OPEN QUESTIONS")
-		lines = append(lines, questionLines...)
-	}
-	return m.card("GLANCE", m.width, height, true, lines)
+// glanceDashboard is the assembled Glance dashboard model: every rail
+// panel derived once from the snapshot (and injected clock) at a
+// given terminal width. Rendering reads it purely; it is rebuilt on
+// load, resize, and background-colour changes.
+type glanceDashboard struct {
+	segments       []bandSegment
+	labels         []string
+	attentionItems []attentionItem
+	faults         []string
+	questions      []string
+	activity       []string
+	health         []string
 }
 
-func (m Model) workspaceLines() []string {
-	root := m.data.Snapshot.Report.Root
-	if root == "" {
-		root = "Repository unavailable"
+// attentionItem is one focusable ATTENTION row: a blocked task or a
+// critical question. Fault lines are display-only and never focusable.
+type attentionItem struct {
+	task     *Task
+	question *document.Document
+}
+
+// glanceRailWidth is the content width the rail panels render at in
+// the current layout: the 45% column at wide sizes, full width below.
+func (m Model) glanceRailWidth() int {
+	if m.width >= 80 {
+		return max(1, m.width*45/100-4)
 	}
-	lines := []string{"ROOT  " + root}
-	if id := m.data.Snapshot.Report.WorkspaceID; id != "" {
-		lines = append(lines, "ID    "+id)
+	return max(1, m.width-4)
+}
+
+func (m Model) buildGlanceDashboard() glanceDashboard {
+	segments := m.glanceSegments()
+	total := 0
+	labels := make([]string, len(segments))
+	for _, segment := range segments {
+		total += segment.count
 	}
-	state := "VALID"
-	if !m.data.Snapshot.Report.Valid {
-		state = "INVALID"
+	for i, segment := range segments {
+		labels[i] = bandLabel(segment.count, total)
 	}
-	lines = append(lines, fmt.Sprintf("SOURCE  %s · %d documents", state, len(m.data.Snapshot.Documents)))
-	lines = append(lines, fmt.Sprintf("DIAGNOSTICS  %d", len(m.data.Snapshot.Report.Diagnostics)))
-	counts := taskCounts(m.allTasks())
-	lines = append(lines, fmt.Sprintf("OPEN %d  ACTIVE %d", counts["open"], counts["active"]))
-	lines = append(lines, fmt.Sprintf("HELD %d  DONE %d", counts["held"], counts["done"]))
-	if sealed := m.data.Snapshot.Report.SealedDocuments; sealed > 0 {
-		lines = append(lines, fmt.Sprintf("SEALED %d", sealed))
+	width := m.glanceRailWidth()
+	return glanceDashboard{
+		segments:       segments,
+		labels:         labels,
+		attentionItems: m.glanceAttentionItems(),
+		faults:         m.glanceFaultLines(),
+		questions:      m.glanceQuestionLines(false),
+		activity:       m.glanceActivityLines(width),
+		health:         m.glanceHealthLines(width),
 	}
-	if m.data.CoordinatorErr != nil {
-		lines = append(lines, "COORDINATION  unavailable")
-		lines = append(lines, m.data.CoordinatorErr.Remediation)
-	} else if m.data.Readiness != nil {
-		lines = append(lines, fmt.Sprintf("COORDINATION  %d ready", countReady(m.data.Readiness.Tasks)))
+}
+
+// glanceDashboard returns the cached dashboard model when it was built
+// for the current width, otherwise a freshly built one (direct renders
+// in tests bypass Update, which is where the cache is populated).
+func (m Model) glanceDashboard() glanceDashboard {
+	if m.dashboard != nil && m.dashboardW == m.width {
+		return *m.dashboard
 	}
-	if m.data.IndexErr != "" {
-		lines = append(lines, "INDEX  stale: "+m.data.IndexErr)
-	} else if m.data.Index != nil {
-		state := "fresh"
-		if m.data.Index.Stale || !m.data.Index.Fresh {
-			state = "stale"
+	return m.buildGlanceDashboard()
+}
+
+// glanceBody renders the dashboard: a full-width GLANCE band header
+// card on top, then the OVERVIEW rail and READY TASKS hero side by
+// side at wide sizes, or stacked below 80 columns. At the floor the
+// band card drops its legend row.
+func (m Model) glanceBody(height int) []string {
+	bandH := 4
+	if height <= 10 {
+		bandH = 3
+	}
+	band := m.card("GLANCE", m.width, bandH, true, m.glanceBand(m.width-4))
+	below := height - bandH
+	var rest []string
+	if m.width >= 80 {
+		leftWidth := m.width * 45 / 100
+		rightWidth := m.width - leftWidth - 1
+		left := m.card("OVERVIEW", leftWidth, below, false, m.glanceRailLines(leftWidth-4, below-2))
+		right := m.card("READY TASKS", rightWidth, below, false, m.readyHeroLines(rightWidth-4, below-2))
+		rest = joinColumns(left, right, leftWidth)
+	} else {
+		rest = m.card("OVERVIEW", m.width, below, false, m.glanceStackLines(m.width-4, below-2))
+	}
+	return append(band, rest...)
+}
+
+// glanceRailLines renders the wide OVERVIEW rail from the dashboard
+// model: attention, remaining open questions, and the activity tally,
+// with the health strip pinned to the bottom of the card.
+func (m Model) glanceRailLines(width, capacity int) []string {
+	dash := m.glanceDashboard()
+	health := dash.health
+
+	lines := []string{}
+	room := max(0, capacity-len(health))
+	lines = append(lines, m.glanceRailSection("ATTENTION", m.attentionDisplayLines(width, dash), &room)...)
+	lines = append(lines, m.glanceRailSection("OPEN QUESTIONS", dash.questions, &room)...)
+	lines = append(lines, m.glanceActivitySection(dash.activity, &room)...)
+	if len(lines) > 0 && lines[0] == "" {
+		lines = lines[1:]
+	}
+	for len(lines) < capacity-len(health) {
+		lines = append(lines, "")
+	}
+	return append(lines, health...)
+}
+
+// glanceSectionHeading renders a Glance section heading, counting
+// rows hidden by the section's budget when any remain.
+func (m Model) glanceSectionHeading(heading string, hidden int) string {
+	if hidden > 0 {
+		heading = fmt.Sprintf("%s · +%d more", heading, hidden)
+	}
+	return m.styles.muted.Render(heading)
+}
+
+// glanceRailSection renders one headed rail section within room. A
+// section needs its blank separator, heading, and at least one row;
+// when only the separator and heading fit, the heading still renders
+// with every row counted as hidden. Hidden rows are reported in the
+// heading, never dropped silently.
+func (m Model) glanceRailSection(heading string, rows []string, room *int) []string {
+	if len(rows) == 0 {
+		return nil
+	}
+	if *room < 3 {
+		if *room < 2 {
+			return nil
 		}
-		lines = append(lines, fmt.Sprintf("INDEX  %s · %d documents", state, m.data.Index.Documents))
+		*room -= 2
+		return []string{"", m.glanceSectionHeading(heading, len(rows))}
 	}
-	questionOpen, questionCritical := m.questionCounts()
-	lines = append(lines, fmt.Sprintf("QUESTIONS  %d open · %d critical", questionOpen, questionCritical))
-	if hasDiagnostic(m.data.Snapshot.Report.Diagnostics, "workspace_missing") {
-		lines = append(lines, "i initialize workspace")
+	shown := min(len(rows), *room-2)
+	*room -= 2 + shown
+	section := []string{"", m.glanceSectionHeading(heading, len(rows)-shown)}
+	return append(section, rows[:shown]...)
+}
+
+// glanceActivitySection renders the ACTIVITY heading and tally as one
+// block: the chart is drawn whole or not at all, never truncated.
+func (m Model) glanceActivitySection(rows []string, room *int) []string {
+	if len(rows) == 0 || *room < 2+len(rows) {
+		return nil
 	}
+	*room -= 2 + len(rows)
+	section := []string{"", m.styles.muted.Render("ACTIVITY")}
+	return append(section, rows...)
+}
+
+// todayStart returns the local calendar day containing now, truncated
+// to midnight so tally buckets compare by date.
+func (m Model) todayStart() time.Time {
+	now := m.now
+	if now == nil {
+		now = time.Now
+	}
+	t := now().In(time.Local)
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.Local)
+}
+
+// glanceActivityCounts buckets records by the local day of their
+// created_at over the fourteen days ending today, oldest first.
+func (m Model) glanceActivityCounts() [14]int {
+	var counts [14]int
+	today := m.todayStart()
+	for _, doc := range m.data.Snapshot.Documents {
+		created, _ := doc.Fields["created_at"].(string)
+		parsed, err := time.Parse(time.RFC3339, created)
+		if err != nil {
+			continue
+		}
+		day := parsed.In(time.Local)
+		day = time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, time.Local)
+		if day.Before(today.AddDate(0, 0, -13)) || day.After(today) {
+			continue
+		}
+		offset := 0
+		for d := day; d.Before(today); d = d.AddDate(0, 0, 1) {
+			offset++
+		}
+		counts[13-offset]++
+	}
+	return counts
+}
+
+// glanceActivityLines draws the fourteen-day intake tally: one series
+// of records created per local day on a block ramp, today's bar bold.
+// A zero window collapses to a single muted line.
+func (m Model) glanceActivityLines(width int) []string {
+	counts := m.glanceActivityCounts()
+	total, peak := 0, 0
+	for _, count := range counts {
+		total += count
+		if count > peak {
+			peak = count
+		}
+	}
+	if total == 0 {
+		return []string{m.styles.muted.Render("nothing new in 14 days")}
+	}
+	rows := 3
+	if width >= 44 {
+		rows = 4
+	}
+	barWidth := max(1, min(4, (width-13)/14))
+	ramp := []rune("▁▂▃▄▅▆▇")
+	lines := make([]string, 0, rows+1)
+	for row := 0; row < rows; row++ {
+		cells := make([]string, 0, len(counts))
+		for day, count := range counts {
+			eighths := count * rows * 8 / peak
+			if count > 0 && eighths == 0 {
+				eighths = 1
+			}
+			level := eighths - (rows-1-row)*8
+			glyph := " "
+			switch {
+			case level >= 8:
+				glyph = "█"
+			case level > 0:
+				glyph = string(ramp[level-1])
+			}
+			style := m.styles.muted
+			if day == len(counts)-1 {
+				style = m.styles.ink
+			}
+			cells = append(cells, style.Render(strings.Repeat(glyph, barWidth)))
+		}
+		lines = append(lines, strings.Join(cells, " "))
+	}
+	lines = append(lines, m.styles.muted.Render(fmt.Sprintf("14D +%d · peak %d/day", total, peak)))
+	return lines
+}
+
+// glanceStackLines renders the narrow OVERVIEW card below the band
+// header: ready queue first, then attention, questions, and activity
+// panels from the dashboard model, health pinned to the bottom. The
+// budget protects the ready heading and at least two ready rows;
+// panels yield in order at the floor (health first, then tally,
+// questions, then attention rows).
+func (m Model) glanceStackLines(width, capacity int) []string {
+	dash := m.glanceDashboard()
+	health := dash.health
+
+	readyMin := min(2, len(m.readyTasks()))
+	if len(m.readyTasks()) == 0 {
+		readyMin = 2
+	}
+	// At the floor, attention outranks the health strip: blocked and
+	// critical work stays visible while diag/index lines yield.
+	attentionRows := m.attentionDisplayLines(width, dash)
+	healthReserve := len(health)
+	if capacity <= 6 {
+		if len(attentionRows) > 0 {
+			healthReserve = 0
+			health = nil
+		} else {
+			healthReserve = 1
+			if len(health) > 1 {
+				health = health[:1]
+			}
+		}
+	}
+	room := max(0, capacity-1-readyMin-healthReserve)
+	attentionSection := m.glanceRailSection("ATTENTION", attentionRows, &room)
+	questionsSection := m.glanceRailSection("OPEN QUESTIONS", dash.questions, &room)
+	if len(questionsSection) == 0 && len(dash.questions) > 0 && health == nil && len(attentionSection) > 1 {
+		// The questions section was dropped whole and the health
+		// strip (which counts them) has yielded: fold the hidden
+		// questions into the ATTENTION heading count so nothing
+		// vanishes uncounted at the floor.
+		shown := max(0, len(attentionSection)-2)
+		hidden := len(attentionRows) - shown + len(dash.questions)
+		attentionSection[1] = m.glanceSectionHeading("ATTENTION", hidden)
+	}
+	activitySection := m.glanceActivitySection(dash.activity, &room)
+
+	readyCapacity := max(readyMin, capacity-1-len(attentionSection)-len(questionsSection)-len(activitySection)-healthReserve)
+	lines := []string{m.styles.muted.Render("READY TASKS")}
+	lines = append(lines, m.readyLines(width, readyCapacity)...)
+	lines = append(lines, attentionSection...)
+	lines = append(lines, questionsSection...)
+	lines = append(lines, activitySection...)
+	for len(lines) < capacity-len(health) {
+		lines = append(lines, "")
+	}
+	return append(lines, health...)
+}
+
+// readyHeroLines renders the wide READY TASKS card: the queue fills the
+// card and a muted count line anchors its bottom row.
+func (m Model) readyHeroLines(width, capacity int) []string {
+	if capacity < 3 {
+		return m.readyLines(width, capacity)
+	}
+	lines := m.readyLines(width, capacity-2)
+	for len(lines) < capacity-1 {
+		lines = append(lines, "")
+	}
+	count := m.styles.muted.Render(fmt.Sprintf("%d ready · %d total", len(m.readyTasks()), len(m.allTasks())))
+	return append(lines, count)
+}
+
+type bandSegment struct {
+	label      string
+	count      int
+	glyph      string
+	style      lipgloss.Style
+	barStyle   lipgloss.Style
+	labelStyle lipgloss.Style
+}
+
+func (m Model) glanceSegments() []bandSegment {
+	counts := taskCounts(m.allTasks())
+	return []bandSegment{
+		// OPEN carries docket amber: unclaimed work is the state that
+		// asks for attention, ahead of quiet DONE.
+		{"OPEN", counts["open"], "▓", m.styles.accent, m.styles.accent, m.styles.stampAccent},
+		{"ACTIVE", counts["active"], "█", m.styles.motion, m.styles.motion, m.styles.stampMotion},
+		{"HELD", counts["held"], "▒", m.styles.held, m.styles.held, m.styles.stampHeld},
+		// DONE bars render in bold sage: a fixed grey ░ reads as a
+		// murky empty fill, and plain terminal foreground reads grey
+		// on grey-foreground themes, while the legend word stays
+		// faint so done remains the quiet state.
+		{"DONE", counts["done"], "░", m.styles.done, m.styles.bandDone, m.styles.stampDone},
+	}
+}
+
+// bandLabel returns a segment's share label ("33%", "100%"): the
+// rounded percentage of total, at least 1% for any non-zero segment.
+func bandLabel(count, total int) string {
+	if count <= 0 || total <= 0 {
+		return ""
+	}
+	pct := (count*100 + total/2) / total
+	if pct < 1 {
+		pct = 1
+	}
+	return fmt.Sprintf("%d%%", pct)
+}
+
+// bandRun renders one segment's cells. When labeled, the share label
+// is centered over the glyphs in the segment's stamp style (segment
+// background, dark ink) so the text sits on solid colour instead of
+// showing the terminal ground between strokes; allocation guarantees
+// the segment is at least as wide as its label, so the text never
+// overflows into a neighbour.
+func (m Model) bandRun(segment bandSegment, cells int, label string) string {
+	if label == "" || cells < len(label) {
+		return segment.barStyle.Render(strings.Repeat(segment.glyph, cells))
+	}
+	left := (cells - len(label)) / 2
+	right := cells - left - len(label)
+	return segment.barStyle.Render(strings.Repeat(segment.glyph, left)) +
+		segment.labelStyle.Render(label) +
+		segment.barStyle.Render(strings.Repeat(segment.glyph, right))
+}
+
+// glanceBand draws state proportions as a segmented bar over a worded
+// legend. Each segment carries its share as centered percentage text
+// in stamp style (segment background, dark ink) inside the single
+// bar row, so the label is centered in its segment with no terminal
+// ground showing through. Non-zero segments are separated by one
+// blank cell so the bar reads as segments, not a slab. Legend
+// segments that do not fit drop zero counts first, then DONE, then
+// OPEN; the bar always carries every proportion.
+func (m Model) glanceBand(width int) []string {
+	dash := m.glanceDashboard()
+	segments := dash.segments
+	labels := dash.labels
+	counts := make([]int, len(segments))
+	total := 0
+	for i, segment := range segments {
+		counts[i] = segment.count
+		total += segment.count
+	}
+	bar := ""
+	if total == 0 {
+		track := bandSegment{glyph: "░", style: m.styles.done, barStyle: m.styles.done}
+		bar = m.bandRun(track, width, "")
+	} else {
+		nonzero := 0
+		for _, count := range counts {
+			if count > 0 {
+				nonzero++
+			}
+		}
+		effective := max(1, width-max(0, nonzero-1))
+		cells := bandCells(counts, labels, effective)
+		runs := make([]string, 0, nonzero)
+		for i, segmentCells := range cells {
+			if segmentCells > 0 {
+				runs = append(runs, m.bandRun(segments[i], segmentCells, labels[i]))
+			}
+		}
+		bar = strings.Join(runs, " ")
+	}
+
+	legend := make([]bandSegment, len(segments))
+	copy(legend, segments)
+	join := func(parts []bandSegment) string {
+		rendered := make([]string, len(parts))
+		for i, part := range parts {
+			rendered[i] = part.style.Render(fmt.Sprintf("%s %d", part.label, part.count))
+		}
+		return strings.Join(rendered, m.styles.muted.Render(" · "))
+	}
+	for len(legend) > 2 && lipgloss.Width(join(legend)) > width {
+		dropped := false
+		for i := len(legend) - 1; i >= 0; i-- {
+			if legend[i].count == 0 {
+				legend = append(legend[:i], legend[i+1:]...)
+				dropped = true
+				break
+			}
+		}
+		if dropped {
+			continue
+		}
+		legend = legend[:len(legend)-1]
+		if len(legend) > 2 && lipgloss.Width(join(legend)) > width {
+			legend = legend[1:]
+		}
+	}
+	return []string{bar, join(legend)}
+}
+
+// bandCells allocates width cells across counts in proportion. Every
+// non-zero segment first reserves enough cells to fit its percentage
+// label, so no label ever overflows into a neighbour, however small
+// its share; the remaining cells then distribute by proportion,
+// largest fractional remainders first.
+func bandCells(counts []int, labels []string, width int) []int {
+	cells := make([]int, len(counts))
+	total := 0
+	for _, count := range counts {
+		total += count
+	}
+	if total == 0 || width <= 0 {
+		return cells
+	}
+	minSum := 0
+	for i, count := range counts {
+		if count > 0 {
+			cells[i] = max(1, len(labels[i]))
+			minSum += cells[i]
+		}
+	}
+	if minSum > width {
+		// Degenerate widths only (every layout width fits the
+		// labels): fall back to one cell per non-zero segment.
+		minSum = 0
+		for i, count := range counts {
+			if count > 0 {
+				cells[i] = 1
+				minSum++
+			} else {
+				cells[i] = 0
+			}
+		}
+		if minSum >= width {
+			return cells
+		}
+	}
+	remaining := width - minSum
+	shares := make([]int, len(counts))
+	assigned := 0
+	for i, count := range counts {
+		if count > 0 {
+			shares[i] = count * remaining / total
+			assigned += shares[i]
+		}
+	}
+	// Hand leftover cells to the largest fractional remainders first.
+	order := make([]int, 0, len(counts))
+	remainders := make([]int, len(counts))
+	for i, count := range counts {
+		remainders[i] = count * remaining % total
+	}
+	for len(order) < len(counts) {
+		best := -1
+		for i, remainder := range remainders {
+			if remainder >= 0 && (best < 0 || remainder > remainders[best]) {
+				best = i
+			}
+		}
+		if best < 0 {
+			break
+		}
+		order = append(order, best)
+		remainders[best] = -1
+	}
+	for i, share := range shares {
+		cells[i] += share
+	}
+	for leftover, gi := remaining-assigned, 0; leftover > 0 && len(order) > 0; leftover-- {
+		cells[order[gi%len(order)]]++
+		gi++
+	}
+	return cells
+}
+
+// glanceAttentionItems collects the focusable ATTENTION rows in
+// display order: blocked tasks, then critical questions.
+func (m Model) glanceAttentionItems() []attentionItem {
+	items := make([]attentionItem, 0)
+	for _, task := range m.allTasks() {
+		if task.Status == "blocked" {
+			task.TreePrefix = ""
+			task := task
+			items = append(items, attentionItem{task: &task})
+		}
+	}
+	for _, doc := range m.openQuestions() {
+		if priority, _ := doc.Fields["priority"].(string); priority == "critical" {
+			doc := doc
+			items = append(items, attentionItem{question: &doc})
+		}
+	}
+	return items
+}
+
+// glanceFaultLines renders actionable workspace faults that trail the
+// focusable ATTENTION rows. They name their recovery key and are not
+// themselves focusable.
+func (m Model) glanceFaultLines() []string {
+	lines := make([]string, 0)
 	if m.data.CoordinatorErr != nil {
 		if m.data.CoordinatorErr.Code == "coordination_unavailable" || m.data.CoordinatorErr.Code == "acknowledgement_required" {
-			lines = append(lines, "c initialize · R recover coordinator")
+			lines = append(lines, m.styles.held.Render("! coordination unavailable · c initialize · R recover"))
 		}
 	}
-	if questionLines := m.questionLines(max(1, m.width*42/100-4)); len(questionLines) > 0 {
-		lines = append(lines, "", "OPEN QUESTIONS")
-		lines = append(lines, questionLines...)
+	if hasDiagnostic(m.data.Snapshot.Report.Diagnostics, "workspace_missing") {
+		lines = append(lines, m.styles.held.Render("! workspace missing · press i to initialize"))
+	}
+	return lines
+}
+
+// attentionDisplayLines renders the ATTENTION section rows for the
+// current focus state: focusable items first (the focused row filled
+// while ATTENTION owns the keyboard), then fault lines.
+func (m Model) attentionDisplayLines(width int, dash glanceDashboard) []string {
+	lines := make([]string, 0, len(dash.attentionItems)+len(dash.faults))
+	focused := -1
+	if m.focusAttention && len(dash.attentionItems) > 0 {
+		focused = max(0, min(m.attentionIndex, len(dash.attentionItems)-1))
+	}
+	for i, item := range dash.attentionItems {
+		state := 0
+		if i == focused {
+			state = 2
+		}
+		if item.task != nil {
+			lines = append(lines, "! "+m.taskRow(*item.task, state, width-2))
+		} else {
+			line := m.questionLine(*item.question)
+			if state == 2 {
+				line = m.styles.selected.Render(pad(xansi.Truncate(line, width, "…"), width))
+			}
+			lines = append(lines, line)
+		}
+	}
+	return append(lines, dash.faults...)
+}
+
+// glanceQuestionLines renders open questions filtered by criticality.
+func (m Model) glanceQuestionLines(critical bool) []string {
+	lines := make([]string, 0)
+	for _, doc := range m.openQuestions() {
+		priority, _ := doc.Fields["priority"].(string)
+		if (priority == "critical") == critical {
+			lines = append(lines, m.questionLine(doc))
+		}
+	}
+	return lines
+}
+
+type healthSegment struct {
+	text string
+	bad  bool
+}
+
+// glanceHealthSegments is the quiet health strip's facts, in reading
+// order. Bad segments render in the held style; words carry the rest.
+func (m Model) glanceHealthSegments() []healthSegment {
+	segments := []healthSegment{{"VALID", false}}
+	if !m.data.Snapshot.Report.Valid {
+		segments[0] = healthSegment{"INVALID", true}
+	}
+	segments = append(segments, healthSegment{fmt.Sprintf("%d docs", len(m.data.Snapshot.Documents)), false})
+	if sealed := m.data.Snapshot.Report.SealedDocuments; sealed > 0 {
+		segments = append(segments, healthSegment{fmt.Sprintf("%d sealed", sealed), false})
+	}
+	switch {
+	case m.data.CoordinatorErr != nil:
+		segments = append(segments, healthSegment{"coordination unavailable", true})
+	case m.data.Readiness != nil:
+		segments = append(segments, healthSegment{fmt.Sprintf("coord %d ready", countReady(m.data.Readiness.Tasks)), false})
+	}
+	switch {
+	case m.data.IndexErr != "":
+		segments = append(segments, healthSegment{"index stale", true})
+	case m.data.Index != nil:
+		stale := m.data.Index.Stale || !m.data.Index.Fresh
+		segments = append(segments, healthSegment{fmt.Sprintf("index %s", freshness(m.data.Index.Fresh, m.data.Index.Stale)), stale})
+	}
+	diagnostics := len(m.data.Snapshot.Report.Diagnostics)
+	segments = append(segments, healthSegment{fmt.Sprintf("diag %d", diagnostics), diagnostics > 0})
+	if open, critical := m.questionCounts(); open > 0 {
+		segments = append(segments, healthSegment{fmt.Sprintf("%d questions", open), critical > 0})
+		if critical > 0 {
+			segments = append(segments, healthSegment{fmt.Sprintf("%d critical", critical), true})
+		}
+	}
+	return segments
+}
+
+// glanceHealthLines packs health segments into lines no wider than
+// width, breaking only between segments.
+func (m Model) glanceHealthLines(width int) []string {
+	separator := m.styles.muted.Render(" · ")
+	lines := make([]string, 0, 2)
+	current := ""
+	for _, segment := range m.glanceHealthSegments() {
+		style := m.styles.muted
+		if segment.bad {
+			style = m.styles.held
+		}
+		rendered := style.Render(segment.text)
+		if current == "" {
+			current = rendered
+			continue
+		}
+		if lipgloss.Width(current)+lipgloss.Width(separator)+lipgloss.Width(rendered) > width {
+			lines = append(lines, current)
+			current = rendered
+			continue
+		}
+		current += separator + rendered
+	}
+	if current != "" {
+		lines = append(lines, current)
 	}
 	return lines
 }
@@ -257,7 +809,7 @@ func (m Model) workspaceLines() []string {
 func (m Model) readyLines(width, capacity int) []string {
 	ready := m.readyTasks()
 	if len(ready) == 0 {
-		return []string{"No tasks ready to claim."}
+		return []string{"No tasks ready to claim.", m.styles.muted.Render("see the Docket for blocked and in-progress work")}
 	}
 	lines := make([]string, 0, len(ready))
 	selected := 0
@@ -265,7 +817,14 @@ func (m Model) readyLines(width, capacity int) []string {
 		if task.Document.ID == m.taskID {
 			selected = len(lines)
 		}
-		lines = append(lines, m.taskRow(task, task.Document.ID == m.taskID, width))
+		state := 0
+		if task.Document.ID == m.taskID {
+			state = 2
+			if m.focusAttention {
+				state = 1
+			}
+		}
+		lines = append(lines, m.taskRow(task, state, width))
 	}
 	return windowAround(lines, selected, max(1, capacity))
 }
@@ -306,12 +865,19 @@ func (m Model) taskListLines(width int) []string {
 		lines = append(lines, fmt.Sprintf("%d ready · %d total", countReady(m.data.Readiness.Tasks), len(m.allTasks())))
 	}
 	for _, task := range tasks {
-		lines = append(lines, m.taskRow(task, task.Document.ID == m.taskID, width))
+		state := 0
+		if task.Document.ID == m.taskID {
+			state = 2
+		}
+		lines = append(lines, m.taskRow(task, state, width))
 	}
 	return lines
 }
 
-func (m Model) taskRow(task Task, selected bool, width int) string {
+// taskRow renders one task line. State 0 is plain, 1 is the selected
+// row in an unfocused list (underlined), and 2 is the selected row in
+// the focused list (filled with the selection ground).
+func (m Model) taskRow(task Task, state int, width int) string {
 	title, _ := task.Document.Fields["title"].(string)
 	label, stamp := m.taskStamp(task)
 	if task.ClaimStale {
@@ -341,8 +907,11 @@ func (m Model) taskRow(task Task, selected bool, width int) string {
 	prefixWidth := max(0, width-stampWidth)
 	value = xansi.Truncate(value, prefixWidth, "…")
 	value = pad(value, prefixWidth)
-	if selected {
+	switch state {
+	case 2:
 		value = m.styles.selected.Render(value)
+	case 1:
+		value = lipgloss.NewStyle().Underline(true).Render(value)
 	}
 	return value + stamp.Render(stampText)
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"sort"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/albetnov/dyad/internal/coordination"
@@ -42,31 +43,36 @@ type Options struct {
 }
 
 type Model struct {
-	ctx          context.Context
-	backend      Backend
-	options      Options
-	styles       styles
-	light        bool
-	width        int
-	height       int
-	page         page
-	returnPage   page
-	loading      bool
-	busy         bool
-	loadError    string
-	message      string
-	data         Data
-	taskID       string
-	decisionID   string
-	selected     int
-	searchQuery  string
-	searching    bool
-	searchError  string
-	searchResult index.SearchResult
-	collapsed    map[string]bool
-	actions      []operation
-	confirm      *confirmation
-	scroll       int
+	ctx            context.Context
+	backend        Backend
+	options        Options
+	styles         styles
+	light          bool
+	width          int
+	height         int
+	page           page
+	returnPage     page
+	loading        bool
+	busy           bool
+	loadError      string
+	message        string
+	data           Data
+	taskID         string
+	decisionID     string
+	selected       int
+	searchQuery    string
+	searching      bool
+	searchError    string
+	searchResult   index.SearchResult
+	collapsed      map[string]bool
+	actions        []operation
+	confirm        *confirmation
+	scroll         int
+	now            func() time.Time
+	dashboard      *glanceDashboard
+	dashboardW     int
+	focusAttention bool
+	attentionIndex int
 }
 
 type loadedMsg struct {
@@ -97,6 +103,7 @@ func New(ctx context.Context, backend Backend, options Options) Model {
 		styles:  newStyles(options.Color, false),
 		page:    pageGlance,
 		loading: true,
+		now:     time.Now,
 	}
 }
 
@@ -372,27 +379,32 @@ func (m Model) questionCounts() (open, critical int) {
 	return open, critical
 }
 
-// questionLines renders one line per open question with its full text,
-// priority, short identity, and anchor when recorded. The card truncates
+// questionLine renders one open question with its full text, priority,
+// short identity, and anchor when recorded.
+func (m Model) questionLine(doc document.Document) string {
+	priority, _ := doc.Fields["priority"].(string)
+	if priority == "" {
+		priority = "medium"
+	}
+	text := fieldString(doc.Fields, "question", doc.ID)
+	anchor := ""
+	if taskID, _ := doc.Fields["task_id"].(string); taskID != "" {
+		anchor += " · task " + shortID(taskID)
+	}
+	if releaseID, _ := doc.Fields["release_id"].(string); releaseID != "" {
+		anchor += " · release " + shortID(releaseID)
+	}
+	return "[" + priority + "] " + shortID(doc.ID) + " " + text + anchor
+}
+
+// questionLines renders one line per open question. The card truncates
 // each line to its body width.
 func (m Model) questionLines(width int) []string {
 	_ = width
 	questions := m.openQuestions()
 	lines := make([]string, 0, len(questions))
 	for _, doc := range questions {
-		priority, _ := doc.Fields["priority"].(string)
-		if priority == "" {
-			priority = "medium"
-		}
-		text := fieldString(doc.Fields, "question", doc.ID)
-		anchor := ""
-		if taskID, _ := doc.Fields["task_id"].(string); taskID != "" {
-			anchor += " · task " + shortID(taskID)
-		}
-		if releaseID, _ := doc.Fields["release_id"].(string); releaseID != "" {
-			anchor += " · release " + shortID(releaseID)
-		}
-		lines = append(lines, "["+priority+"] "+shortID(doc.ID)+" "+text+anchor)
+		lines = append(lines, m.questionLine(doc))
 	}
 	return lines
 }

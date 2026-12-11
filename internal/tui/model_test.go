@@ -2,10 +2,12 @@ package tui
 
 import (
 	"context"
+	"image/color"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/albetnov/dyad/internal/coordination"
@@ -104,8 +106,10 @@ func TestGlanceSelectionStaysWithinVisibleReadyTasks(t *testing.T) {
 		t.Fatalf("Glance moved outside its visible ready queue: %+v, ok=%t", task, ok)
 	}
 	view := xansi.Strip(model.render())
-	if strings.Contains(view, "Wait for repository analysis") {
-		t.Fatalf("Glance rendered an unready task in its queue:\n%s", view)
+	// The blocked task is surfaced in ATTENTION, but selection and
+	// Enter above stayed within the ready queue.
+	if !strings.Contains(view, "ATTENTION") || !strings.Contains(view, "Wait for") {
+		t.Fatalf("Glance does not surface the blocked task in ATTENTION:\n%s", view)
 	}
 	updated, _ = model.handleKey(key(tea.KeyEnter))
 	model = updated.(Model)
@@ -151,6 +155,12 @@ func TestGlanceReadyFocusRenderEvidence(t *testing.T) {
 
 	backend.data.Readiness.Tasks[1].Ready = false
 	backend.data.Readiness.Tasks[2].Ready = true
+	backend.data.Readiness.Tasks[2].Status = "unassigned"
+	for i := range backend.data.Snapshot.Documents {
+		if backend.data.Snapshot.Documents[i].ID == fixtureBlockedTaskID {
+			backend.data.Snapshot.Documents[i].Fields["status"] = "unassigned"
+		}
+	}
 	model.message = "Refreshing workspace…"
 	model, _ = update(t, model, loadedMsg{data: backend.data})
 	if task, ok := model.selectedReadyTask(); !ok || task.Document.ID != fixtureTaskID || model.taskID != fixtureTaskID {
@@ -436,7 +446,7 @@ func TestDocketPreservesAndFoldsTaskHierarchy(t *testing.T) {
 	}
 	updated, _ := model.handleKey(key(' '))
 	model = updated.(Model)
-	if tasks = model.tasks(); len(tasks) != 1 || tasks[0].Document.ID != fixtureTaskID || !strings.Contains(model.taskRow(tasks[0], false, 50), "[+]") {
+	if tasks = model.tasks(); len(tasks) != 1 || tasks[0].Document.ID != fixtureTaskID || !strings.Contains(model.taskRow(tasks[0], 0, 50), "[+]") {
 		t.Fatalf("folded task tree = %+v", tasks)
 	}
 	updated, _ = model.handleKey(key(' '))
@@ -589,7 +599,7 @@ func TestGlanceSurfacesOpenQuestions(t *testing.T) {
 
 	model.width, model.height = 80, 24
 	view := xansi.Strip(model.render())
-	if !strings.Contains(view, "QUESTIONS  2 open") || !strings.Contains(view, "OPEN QUESTIONS") {
+	if !strings.Contains(view, "2 questions") || !strings.Contains(view, "1 critical") || !strings.Contains(view, "OPEN QUESTIONS") {
 		t.Fatalf("wide Glance does not surface the question counts or section:\n%s", view)
 	}
 	if !strings.Contains(view, "[critical]") || !strings.Contains(view, "Ship wit") {
@@ -601,10 +611,333 @@ func TestGlanceSurfacesOpenQuestions(t *testing.T) {
 
 	model.width, model.height = 60, 24
 	view = xansi.Strip(model.render())
-	if !strings.Contains(view, "QUESTIONS  2 open · 1 critical") {
+	if !strings.Contains(view, "2 questions") || !strings.Contains(view, "1 critical") {
 		t.Fatalf("narrow Glance does not surface the question counts:\n%s", view)
 	}
 	if !strings.Contains(view, "Ship without warning?") {
 		t.Fatalf("narrow Glance does not list the full critical question text:\n%s", view)
+	}
+}
+
+func TestGlanceActivityTally(t *testing.T) {
+	backend := fixtureBackend()
+	day := func(offset int) string {
+		return time.Date(2026, 12, 11-offset, 12, 0, 0, 0, time.Local).Format(time.RFC3339)
+	}
+	add := func(id, created string) {
+		backend.data.Snapshot.Documents = append(backend.data.Snapshot.Documents, document.Document{
+			Path: "tasks/" + id + ".md", Kind: document.KindTask, ID: id,
+			Fields: map[string]any{"title": "T", "status": "open", "created_at": created},
+		})
+	}
+	add("tally-today", day(0))
+	add("tally-yesterday-1", day(1))
+	add("tally-yesterday-2", day(1))
+	add("tally-yesterday-3", day(1))
+	add("tally-oldest", day(13))
+	add("tally-outside", day(14))
+	add("tally-invalid", "not-a-time")
+
+	model := New(t.Context(), backend, Options{})
+	model.data = backend.data
+	model.loading = false
+	model.now = func() time.Time { return time.Date(2026, 12, 11, 12, 0, 0, 0, time.Local) }
+	counts := model.glanceActivityCounts()
+	if counts[0] != 1 || counts[12] != 3 || counts[13] != 1 {
+		t.Fatalf("activity counts = %v, want oldest 1, yesterday 3, today 1", counts)
+	}
+	for day, count := range counts {
+		if day != 0 && day != 12 && day != 13 && count != 0 {
+			t.Fatalf("activity counts[%d] = %d, want 0 in %v", day, count, counts)
+		}
+	}
+
+	model.width, model.height = 80, 24
+	view := xansi.Strip(model.render())
+	if !strings.Contains(view, "ACTIVITY") || !strings.Contains(view, "14D +5 · peak 3/day") {
+		t.Fatalf("wide Glance does not render the activity tally caption:\n%s", view)
+	}
+	if !strings.Contains(view, "█") {
+		t.Fatalf("wide Glance activity tally has no bars:\n%s", view)
+	}
+
+	// Without created_at records the tally collapses to its zero line.
+	empty := New(t.Context(), fixtureBackend(), Options{})
+	empty.data = empty.backend.(*fakeBackend).data
+	empty.loading = false
+	empty.width, empty.height = 80, 24
+	if view := xansi.Strip(empty.render()); !strings.Contains(view, "nothing new in 14 days") {
+		t.Fatalf("zero-window Glance omits the tally empty line:\n%s", view)
+	}
+}
+
+func TestGlanceBandLabels(t *testing.T) {
+	backend := fixtureBackend()
+	for i := range backend.data.Snapshot.Documents {
+		if backend.data.Snapshot.Documents[i].Kind == document.KindTask {
+			backend.data.Snapshot.Documents[i].Fields["status"] = "in_progress"
+		}
+	}
+	backend.data.Readiness.Tasks[0].Ready = false
+	backend.data.Readiness.Tasks[0].Status = "in_progress"
+	backend.data.Snapshot.Documents = append(backend.data.Snapshot.Documents,
+		document.Document{Path: "tasks/open.md", Kind: document.KindTask, ID: fixtureChildTaskID,
+			Fields: map[string]any{"title": "Open", "status": "unassigned"}},
+		document.Document{Path: "tasks/done.md", Kind: document.KindTask, ID: fixtureDoneTaskID,
+			Fields: map[string]any{"title": "Done", "status": "done"}},
+	)
+
+	model := New(t.Context(), backend, Options{})
+	model.data = backend.data
+	model.loading = false
+	model.width, model.height = 80, 24
+
+	// Equal shares: every segment carries its centered "33%" label
+	// exactly once, stamped (segment background, dark ink) in the
+	// single bar row with no terminal ground showing through.
+	lines := model.glanceBand(32)
+	if len(lines) != 2 {
+		t.Fatalf("glanceBand = %d lines, want bar+legend:\n%q", len(lines), lines)
+	}
+	first := xansi.Strip(lines[0])
+	if strings.Count(first, "33%") != 3 {
+		t.Fatalf("bar row should carry three 33%% labels:\n%s", first)
+	}
+	if strings.Count(strings.Join(lines, "\n"), "33%") != 3 {
+		t.Fatalf("labels duplicated somewhere in the band:\n%q", lines)
+	}
+	if !strings.Contains(lines[0], "\x1b[1;7m33%") {
+		t.Fatalf("labels should render as reverse-video stamps:\n%q", lines[0])
+	}
+	if legend := xansi.Strip(lines[1]); !strings.Contains(legend, "OPEN 1") || !strings.Contains(legend, "DONE 1") {
+		t.Fatalf("legend missing worded counts:\n%s", legend)
+	}
+
+	// Band labels are deterministic: repeated renders are identical.
+	if again := model.glanceBand(32); strings.Join(again, "\n") != strings.Join(lines, "\n") {
+		t.Fatal("glanceBand render is not deterministic")
+	}
+
+	// All done: the single segment reads "100%".
+	for i := range backend.data.Snapshot.Documents {
+		if backend.data.Snapshot.Documents[i].Kind == document.KindTask {
+			backend.data.Snapshot.Documents[i].Fields["status"] = "done"
+		}
+	}
+	model.data = backend.data
+	if line := xansi.Strip(model.glanceBand(32)[0]); !strings.Contains(line, "100%") {
+		t.Fatalf("all-done bar should read 100%%:\n%s", line)
+	}
+
+	// A 1% sliver still fits its label: allocation reserves label
+	// width before distributing the rest, so "1%" never overflows
+	// into the neighbouring segment.
+	many := fixtureBackend()
+	for i := 0; i < 99; i++ {
+		many.data.Snapshot.Documents = append(many.data.Snapshot.Documents, document.Document{
+			Path: "tasks/done/" + string(rune(i/26+65)) + string(rune(i%26+97)) + ".md", Kind: document.KindTask,
+			ID:     "done-" + string(rune(i)),
+			Fields: map[string]any{"title": "Done", "status": "done"},
+		})
+	}
+	for i := range many.data.Snapshot.Documents {
+		if many.data.Snapshot.Documents[i].Kind == document.KindTask && many.data.Snapshot.Documents[i].Fields["status"] == "unassigned" {
+			many.data.Snapshot.Documents[i].Fields["status"] = "done"
+		}
+	}
+	many.data.Snapshot.Documents = append(many.data.Snapshot.Documents, document.Document{
+		Path: "tasks/lone-open.md", Kind: document.KindTask, ID: "lone-open",
+		Fields: map[string]any{"title": "Lone open", "status": "unassigned"},
+	})
+	sliver := New(t.Context(), many, Options{})
+	sliver.data = many.data
+	sliver.loading = false
+	sliver.width, sliver.height = 80, 24
+	line := xansi.Strip(sliver.glanceBand(32)[0])
+	openIdx := strings.Index(line, "1%")
+	doneIdx := strings.Index(line, "99%")
+	if openIdx < 0 || doneIdx < 0 {
+		t.Fatalf("sliver bar missing labels:\n%s", line)
+	}
+	if openIdx > doneIdx {
+		t.Fatalf("OPEN label should precede DONE label:\n%s", line)
+	}
+	if width := xansi.StringWidth(line); width != 32 {
+		t.Fatalf("sliver bar width = %d, want exactly 32 (no overflow):\n%s", width, line)
+	}
+}
+
+func TestGlanceDashboardModel(t *testing.T) {
+	backend := fixtureBackend()
+	backend.data.Snapshot.Documents = append(backend.data.Snapshot.Documents,
+		document.Document{Path: "tasks/blocked.md", Kind: document.KindTask, ID: fixtureBlockedTaskID,
+			Fields: map[string]any{"title": "Wait for analysis", "status": "blocked",
+				"created_at": "2026-12-11T12:00:00Z"}},
+		document.Document{Path: "questions/critical.md", Kind: document.KindQuestion, ID: fixtureQuestionID,
+			Fields: map[string]any{"question": "Ship without warning?", "priority": "critical", "status": "open"}},
+		document.Document{Path: "questions/plain.md", Kind: document.KindQuestion, ID: fixtureQuestion2ID,
+			Fields: map[string]any{"question": "Which cache engine?", "priority": "high", "status": "open"}},
+	)
+
+	model := New(t.Context(), backend, Options{})
+	model.data = backend.data
+	model.loading = false
+	model.now = func() time.Time { return time.Date(2026, 12, 11, 12, 0, 0, 0, time.Local) }
+	model.width, model.height = 80, 24
+
+	dash := model.glanceDashboard()
+	if len(dash.segments) != 4 || dash.labels[0] != "50%" || dash.labels[2] != "50%" || dash.labels[1] != "" {
+		t.Fatalf("dashboard segments/labels = %+v / %v, want OPEN 50%%, ACTIVE —, HELD 50%%, DONE —", dash.segments, dash.labels)
+	}
+	if len(dash.attentionItems) != 2 || dash.attentionItems[0].task == nil || dash.attentionItems[1].question == nil {
+		t.Fatalf("attention items = %+v, want blocked task then critical question", dash.attentionItems)
+	}
+	attention := strings.Join(model.attentionDisplayLines(32, dash), "\n")
+	if !strings.Contains(xansi.Strip(attention), "BLOCKED") || !strings.Contains(attention, "[critical]") {
+		t.Fatalf("attention panel missing blocked/critical rows:\n%s", attention)
+	}
+	if joined := strings.Join(dash.questions, "\n"); !strings.Contains(joined, "Which cache engine?") || strings.Contains(joined, "Ship without warning?") {
+		t.Fatalf("questions panel should hold only non-critical questions:\n%s", joined)
+	}
+	if joined := strings.Join(dash.activity, "\n"); !strings.Contains(joined, "14D +1 · peak 1/day") {
+		t.Fatalf("activity panel caption missing:\n%s", joined)
+	}
+	if joined := xansi.Strip(strings.Join(dash.health, "\n")); !strings.Contains(joined, "VALID") || !strings.Contains(joined, "2 questions") {
+		t.Fatalf("health panel missing facts:\n%s", joined)
+	}
+
+	// Load path caches the dashboard at the current width; resize and
+	// background changes invalidate it.
+	model, _ = update(t, model, loadedMsg{data: backend.data})
+	if model.dashboard == nil || model.dashboardW != 80 {
+		t.Fatalf("loadedMsg did not cache dashboard (dashboard=%v width=%d)", model.dashboard != nil, model.dashboardW)
+	}
+	model, _ = update(t, model, tea.WindowSizeMsg{Width: 120, Height: 30})
+	if model.dashboard != nil {
+		t.Fatal("WindowSizeMsg did not invalidate the dashboard cache")
+	}
+	model, _ = update(t, model, loadedMsg{data: backend.data})
+	model, _ = update(t, model, tea.BackgroundColorMsg{Color: color.Black})
+	if model.dashboard != nil {
+		t.Fatal("BackgroundColorMsg did not invalidate the dashboard cache")
+	}
+	// Lazy rebuild at the new width still renders the band header.
+	if view := xansi.Strip(model.render()); !strings.Contains(view, "GLANCE") || !strings.Contains(view, "OVERVIEW") || !strings.Contains(view, "50%") {
+		t.Fatalf("render after cache invalidation missing dashboard header:\n%s", view)
+	}
+}
+
+func TestGlanceDashboardFloorAndRailTrim(t *testing.T) {
+	backend := fixtureBackend()
+	second := document.Document{Path: "tasks/second.md", Kind: document.KindTask, ID: fixtureChildTaskID,
+		Fields: map[string]any{"title": "Second ready task", "status": "unassigned"}}
+	backend.data.Snapshot.Documents = append(backend.data.Snapshot.Documents,
+		second,
+		document.Document{Path: "tasks/blocked.md", Kind: document.KindTask, ID: fixtureBlockedTaskID,
+			Fields: map[string]any{"title": "Blocked work", "status": "blocked"}},
+		document.Document{Path: "questions/plain.md", Kind: document.KindQuestion, ID: fixtureQuestion2ID,
+			Fields: map[string]any{"question": "Which cache engine?", "priority": "high", "status": "open"}},
+	)
+	backend.data.Readiness.Tasks = append(backend.data.Readiness.Tasks, coordination.TaskReadiness{
+		ID: fixtureChildTaskID, Path: second.Path, Title: "Second ready task", Status: "unassigned", Ready: true,
+	})
+
+	model := New(t.Context(), backend, Options{})
+	model.data = backend.data
+	model.loading = false
+
+	// Wide rail: the first section follows the card edge directly,
+	// with no leading blank separator row.
+	model.width, model.height = 80, 24
+	view := xansi.Strip(model.render())
+	lines := strings.Split(view, "\n")
+	for i, line := range lines {
+		if strings.Contains(line, "OVERVIEW") {
+			if i+1 >= len(lines) || !strings.Contains(lines[i+1], "ATTENTION") {
+				t.Fatalf("rail should start with ATTENTION heading, got:\n%s", lines[min(i+1, len(lines)-1)])
+			}
+			break
+		}
+	}
+
+	// Floor: ready rows survive, health yields, and the dropped
+	// attention + questions rows are counted in the ATTENTION heading.
+	model.width, model.height = 60, 12
+	view = xansi.Strip(model.render())
+	for _, want := range []string{"Ship the preview", "Second ready task", "ATTENTION · +2 more"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("floor Glance missing %q:\n%s", want, view)
+		}
+	}
+	if strings.Contains(view, "VALID") {
+		t.Fatalf("health strip should yield at the floor when attention exists:\n%s", view)
+	}
+}
+
+func TestGlanceAttentionFocus(t *testing.T) {
+	backend := fixtureBackend()
+	backend.data.Snapshot.Documents = append(backend.data.Snapshot.Documents,
+		document.Document{Path: "tasks/blocked.md", Kind: document.KindTask, ID: fixtureBlockedTaskID,
+			Fields: map[string]any{"title": "Blocked work", "status": "blocked"}},
+		document.Document{Path: "questions/critical.md", Kind: document.KindQuestion, ID: fixtureQuestionID,
+			Fields: map[string]any{"question": "Ship without warning?", "priority": "critical", "status": "open",
+				"task_id": fixtureTaskID}},
+	)
+	model := New(t.Context(), backend, Options{})
+	model.width, model.height = 80, 24
+	model, _ = update(t, model, loadedMsg{data: backend.data})
+	tab := tea.KeyPressMsg{Code: tea.KeyTab}
+	if view := xansi.Strip(model.render()); !strings.Contains(view, "tab attention") {
+		t.Fatalf("footer should advertise tab attention when items exist:\n%s", view)
+	}
+
+	// Tab moves focus to ATTENTION; j/k move within it.
+	model, _ = update(t, model, tab)
+	if !model.focusAttention || model.attentionIndex != 0 {
+		t.Fatalf("after tab: focusAttention=%v index=%d, want true/0", model.focusAttention, model.attentionIndex)
+	}
+	// The focused ATTENTION row is filled; the ready row drops to an
+	// underlined (unfocused) selection.
+	for _, line := range strings.Split(model.render(), "\n") {
+		if strings.Contains(line, "Blocked work") && !strings.Contains(line, "7m") {
+			t.Fatalf("focused attention row should be filled:\n%q", line)
+		}
+		if strings.Contains(line, "Ship the preview") && !strings.Contains(line, "[4m") {
+			t.Fatalf("ready row should be underlined while ATTENTION is focused:\n%q", line)
+		}
+	}
+	model, _ = update(t, model, key('j'))
+	if model.attentionIndex != 1 {
+		t.Fatalf("after j: attentionIndex=%d, want 1 (critical question)", model.attentionIndex)
+	}
+	// Enter opens the anchored task of the critical question.
+	model, _ = update(t, model, key(tea.KeyEnter))
+	if model.page != pageTask || model.taskID != fixtureTaskID {
+		t.Fatalf("enter on critical question opened page=%v task=%s, want task detail %s", model.page, model.taskID, fixtureTaskID)
+	}
+
+	// Back on Glance via 1: focus returns to the ready queue.
+	model, _ = update(t, model, key('1'))
+	if model.focusAttention {
+		t.Fatal("returning to Glance should restore ready focus")
+	}
+	// Tab again, Enter on the blocked task opens its detail.
+	model, _ = update(t, model, tab)
+	model, _ = update(t, model, key(tea.KeyEnter))
+	if model.page != pageTask || model.taskID != fixtureBlockedTaskID {
+		t.Fatalf("enter on blocked task opened page=%v task=%s, want %s", model.page, model.taskID, fixtureBlockedTaskID)
+	}
+
+	// With no attention items, Tab is a no-op, focus stays ready, and
+	// the footer does not advertise a switch that cannot happen.
+	empty := New(t.Context(), fixtureBackend(), Options{})
+	empty.width, empty.height = 80, 24
+	empty, _ = update(t, empty, loadedMsg{data: fixtureBackend().data})
+	if view := xansi.Strip(empty.render()); strings.Contains(view, "tab attention") {
+		t.Fatalf("footer advertises tab attention with no attention items:\n%s", view)
+	}
+	empty, _ = update(t, empty, tab)
+	if empty.focusAttention {
+		t.Fatal("tab focused ATTENTION with no attention items")
 	}
 }

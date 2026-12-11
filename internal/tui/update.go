@@ -15,10 +15,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
+		m.dashboard = nil
+		m.dashboardW = 0
 		return m, nil
 	case tea.BackgroundColorMsg:
 		m.light = !msg.IsDark()
 		m.styles = newStyles(m.options.Color, m.light)
+		m.dashboard = nil
+		m.dashboardW = 0
 		return m, nil
 	case loadedMsg:
 		m.loading = false
@@ -28,6 +32,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.data = msg.data
+		dash := m.buildGlanceDashboard()
+		m.dashboard = &dash
+		m.dashboardW = m.width
+		if m.focusAttention {
+			if len(dash.attentionItems) == 0 {
+				m.focusAttention = false
+			} else if m.attentionIndex > len(dash.attentionItems)-1 {
+				m.attentionIndex = len(dash.attentionItems) - 1
+			}
+		}
 		m.selectInitial()
 		if m.page == pageGlance {
 			m.selectReadyTask()
@@ -119,8 +133,18 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if key == "1" || key == "g" {
 		m.page = pageGlance
+		m.focusAttention = false
 		m.selectReadyTask()
 		m.scroll = 0
+		return m, nil
+	}
+	if key == "tab" && m.page == pageGlance {
+		if items := m.glanceDashboard().attentionItems; len(items) > 0 {
+			m.focusAttention = !m.focusAttention
+			if m.focusAttention {
+				m.attentionIndex = 0
+			}
+		}
 		return m, nil
 	}
 	if key == "2" || key == "t" {
@@ -200,7 +224,9 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if key == "enter" {
 		switch m.page {
 		case pageGlance:
-			if _, ok := m.selectedReadyTask(); ok {
+			if m.focusAttention {
+				m.openAttentionItem()
+			} else if _, ok := m.selectedReadyTask(); ok {
 				m.page = pageTask
 				m.scroll = 0
 			}
@@ -237,6 +263,10 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if m.page == pageGlance && key == "c" {
+		if m.focusAttention {
+			m.message = "tab ready to claim a task"
+			return m, nil
+		}
 		if task, ok := m.selectedReadyTask(); ok {
 			return m.selectActionKey(key, task)
 		}
@@ -291,9 +321,51 @@ func (m Model) searchKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// openAttentionItem opens the focused ATTENTION row: a blocked task's
+// detail, or the task a critical question anchors to. Questions with
+// no anchored task explain themselves in the footer message.
+func (m *Model) openAttentionItem() {
+	items := m.glanceDashboard().attentionItems
+	if len(items) == 0 {
+		m.focusAttention = false
+		return
+	}
+	item := items[max(0, min(m.attentionIndex, len(items)-1))]
+	if item.task != nil {
+		m.taskID = item.task.Document.ID
+		m.page = pageTask
+		m.scroll = 0
+		m.focusAttention = false
+		return
+	}
+	if item.question != nil {
+		if taskID, _ := item.question.Fields["task_id"].(string); taskID != "" {
+			for _, task := range m.allTasks() {
+				if task.Document.ID == taskID {
+					m.taskID = taskID
+					m.page = pageTask
+					m.scroll = 0
+					m.focusAttention = false
+					return
+				}
+			}
+		}
+		m.message = "Question " + shortID(item.question.ID) + " has no anchored task"
+	}
+}
+
 func (m *Model) move(delta int) {
 	switch m.page {
 	case pageGlance:
+		if m.focusAttention {
+			items := m.glanceDashboard().attentionItems
+			if len(items) == 0 {
+				m.focusAttention = false
+				return
+			}
+			m.attentionIndex = max(0, min(len(items)-1, m.attentionIndex+delta))
+			return
+		}
 		tasks := m.readyTasks()
 		if len(tasks) == 0 {
 			return
