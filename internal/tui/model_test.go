@@ -545,4 +545,66 @@ const (
 	fixtureDoneTaskID    = "0190a219-7c00-7000-8000-000000000107"
 	fixtureDecisionID    = "0190a219-7c00-7000-8000-000000000102"
 	fixtureProjectID     = "0190a219-7c00-7000-8000-000000000103"
+	fixtureQuestionID    = "0190a219-7c00-7000-8000-000000000108"
+	fixtureQuestion2ID   = "0190a219-7c00-7000-8000-000000000109"
+	fixtureQuestion3ID   = "0190a219-7c00-7000-8000-00000000010a"
 )
+
+func TestGlanceSurfacesOpenQuestions(t *testing.T) {
+	backend := fixtureBackend()
+	critical := document.Document{
+		Path: "questions/ship-without-warning.md", Kind: document.KindQuestion, ID: fixtureQuestionID,
+		Fields: map[string]any{
+			"question": "Ship without warning?", "priority": "critical", "status": "open",
+			"task_id": fixtureTaskID, "release_id": nil, "created_at": "2026-12-06T00:00:00Z",
+		},
+	}
+	high := document.Document{
+		Path: "questions/storage-engine.md", Kind: document.KindQuestion, ID: fixtureQuestion2ID,
+		Fields: map[string]any{
+			"question": "Which cache storage engine?", "priority": "high", "status": "open",
+			"created_at": "2026-12-06T01:00:00Z",
+		},
+	}
+	resolved := document.Document{
+		Path: "questions/old-question.md", Kind: document.KindQuestion, ID: fixtureQuestion3ID,
+		Fields: map[string]any{
+			"question": "Old resolved question?", "priority": "critical", "status": "resolved",
+			"resolution_decision_id": fixtureDecisionID, "created_at": "2026-12-06T02:00:00Z",
+		},
+	}
+	backend.data.Snapshot.Documents = append(backend.data.Snapshot.Documents, high, resolved, critical)
+
+	model := New(t.Context(), backend, Options{})
+	model.data = backend.data
+	model.loading = false
+	open, criticalCount := model.questionCounts()
+	if open != 2 || criticalCount != 1 {
+		t.Fatalf("question counts = %d open, %d critical; want 2 and 1", open, criticalCount)
+	}
+	questions := model.openQuestions()
+	if len(questions) != 2 || questions[0].ID != fixtureQuestionID {
+		t.Fatalf("open question order = %+v, want critical first", questions)
+	}
+
+	model.width, model.height = 80, 24
+	view := xansi.Strip(model.render())
+	if !strings.Contains(view, "QUESTIONS  2 open") || !strings.Contains(view, "OPEN QUESTIONS") {
+		t.Fatalf("wide Glance does not surface the question counts or section:\n%s", view)
+	}
+	if !strings.Contains(view, "[critical]") || !strings.Contains(view, "Ship wit") {
+		t.Fatalf("wide Glance does not list the critical question:\n%s", view)
+	}
+	if strings.Contains(view, "Old resolved question?") {
+		t.Fatalf("Glance lists a resolved question:\n%s", view)
+	}
+
+	model.width, model.height = 60, 24
+	view = xansi.Strip(model.render())
+	if !strings.Contains(view, "QUESTIONS  2 open · 1 critical") {
+		t.Fatalf("narrow Glance does not surface the question counts:\n%s", view)
+	}
+	if !strings.Contains(view, "Ship without warning?") {
+		t.Fatalf("narrow Glance does not list the full critical question text:\n%s", view)
+	}
+}

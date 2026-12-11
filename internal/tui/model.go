@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"sort"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -311,6 +312,89 @@ func (m Model) selectedTask() (Task, bool) {
 		return Task{}, false
 	}
 	return tasks[max(0, min(m.selected, len(tasks)-1))], true
+}
+
+func (m Model) questions() []document.Document {
+	items := make([]document.Document, 0)
+	for _, doc := range m.data.Snapshot.Documents {
+		if doc.Kind == document.KindQuestion {
+			items = append(items, doc)
+		}
+	}
+	return items
+}
+
+// openQuestions returns open questions ordered critical first, then by
+// priority, newest first within a priority, matching `dyad question list`.
+func (m Model) openQuestions() []document.Document {
+	items := make([]document.Document, 0)
+	for _, doc := range m.questions() {
+		if status, _ := doc.Fields["status"].(string); status == "open" {
+			items = append(items, doc)
+		}
+	}
+	sort.SliceStable(items, func(i, j int) bool {
+		a, b := items[i], items[j]
+		if questionPriorityRank(a) != questionPriorityRank(b) {
+			return questionPriorityRank(a) < questionPriorityRank(b)
+		}
+		aCreated, _ := a.Fields["created_at"].(string)
+		bCreated, _ := b.Fields["created_at"].(string)
+		if aCreated != bCreated {
+			return aCreated > bCreated
+		}
+		return a.ID < b.ID
+	})
+	return items
+}
+
+func questionPriorityRank(doc document.Document) int {
+	priority, _ := doc.Fields["priority"].(string)
+	switch priority {
+	case "critical":
+		return 0
+	case "high":
+		return 1
+	case "low":
+		return 3
+	default:
+		return 2
+	}
+}
+
+func (m Model) questionCounts() (open, critical int) {
+	for _, doc := range m.openQuestions() {
+		open++
+		if priority, _ := doc.Fields["priority"].(string); priority == "critical" {
+			critical++
+		}
+	}
+	return open, critical
+}
+
+// questionLines renders one line per open question with its full text,
+// priority, short identity, and anchor when recorded. The card truncates
+// each line to its body width.
+func (m Model) questionLines(width int) []string {
+	_ = width
+	questions := m.openQuestions()
+	lines := make([]string, 0, len(questions))
+	for _, doc := range questions {
+		priority, _ := doc.Fields["priority"].(string)
+		if priority == "" {
+			priority = "medium"
+		}
+		text := fieldString(doc.Fields, "question", doc.ID)
+		anchor := ""
+		if taskID, _ := doc.Fields["task_id"].(string); taskID != "" {
+			anchor += " · task " + shortID(taskID)
+		}
+		if releaseID, _ := doc.Fields["release_id"].(string); releaseID != "" {
+			anchor += " · release " + shortID(releaseID)
+		}
+		lines = append(lines, "["+priority+"] "+shortID(doc.ID)+" "+text+anchor)
+	}
+	return lines
 }
 
 func (m Model) decisions() []document.Document {

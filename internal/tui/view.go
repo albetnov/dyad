@@ -179,11 +179,22 @@ func (m Model) glanceBody(height int) []string {
 	} else if m.data.Index != nil {
 		lines = append(lines, "INDEX  "+freshness(m.data.Index.Fresh, m.data.Index.Stale))
 	}
+	questionOpen, questionCritical := m.questionCounts()
+	lines = append(lines, fmt.Sprintf("QUESTIONS  %d open · %d critical", questionOpen, questionCritical))
 	if hasDiagnostic(m.data.Snapshot.Report.Diagnostics, "workspace_missing") {
 		lines = append(lines, "i initialize workspace")
 	}
+	questionLines := m.questionLines(m.width - 6)
+	reserve := 0
+	if len(questionLines) > 0 {
+		reserve = len(questionLines) + 2
+	}
 	lines = append(lines, "", "READY TASKS")
-	lines = append(lines, m.readyLines(m.width-6, height-len(lines)-2)...)
+	lines = append(lines, m.readyLines(m.width-6, max(1, height-len(lines)-2-reserve))...)
+	if len(questionLines) > 0 {
+		lines = append(lines, "", "OPEN QUESTIONS")
+		lines = append(lines, questionLines...)
+	}
 	return m.card("GLANCE", m.width, height, true, lines)
 }
 
@@ -220,6 +231,8 @@ func (m Model) workspaceLines() []string {
 		}
 		lines = append(lines, fmt.Sprintf("INDEX  %s · %d documents", state, m.data.Index.Documents))
 	}
+	questionOpen, questionCritical := m.questionCounts()
+	lines = append(lines, fmt.Sprintf("QUESTIONS  %d open · %d critical", questionOpen, questionCritical))
 	if hasDiagnostic(m.data.Snapshot.Report.Diagnostics, "workspace_missing") {
 		lines = append(lines, "i initialize workspace")
 	}
@@ -227,6 +240,10 @@ func (m Model) workspaceLines() []string {
 		if m.data.CoordinatorErr.Code == "coordination_unavailable" || m.data.CoordinatorErr.Code == "acknowledgement_required" {
 			lines = append(lines, "c initialize · R recover coordinator")
 		}
+	}
+	if questionLines := m.questionLines(max(1, m.width*42/100-4)); len(questionLines) > 0 {
+		lines = append(lines, "", "OPEN QUESTIONS")
+		lines = append(lines, questionLines...)
 	}
 	return lines
 }
