@@ -112,8 +112,25 @@ OWN-WORLD: Docket Desk unchanged — status stamps (PLANNED muted, BLOCKED coral
 
 STORY: The developer presses 3 from any deck page, scans the register (stamp, name, version), and reads one release's case file: its facts, its work set with live task statuses, what blocks it, and its open questions — then Esc back to the list, Esc again to the page they came from.
 
-FIRST VIEWPORT: At 80+ columns a split deck: RELEASES list (40%, clamped 30-50) beside the selected release's case file (stamp row, VERSION/CREATED/CUT/COMMIT/TAG/REMOTE facts, TASKS work set, BLOCKERS when blocked, OPEN QUESTIONS, BODY when present). Below 80 one list card; Enter opens the full-width detail. At 60x12 one list card, stamp + name + version per row. Task detail gains an ARTIFACTS section (path, visibility word, caption) after PATH SCOPES, and the task tile folio gains an `N ARTIFACTS` token when refs exist.
+FIRST VIEWPORT: At 80+ columns a split deck: RELEASES list (40%, clamped 30-50) beside the selected release's case file (stamp row, VERSION/CREATED/CUT/COMMIT/TAG/REMOTE facts, TASKS work set, BLOCKERS when blocked, OPEN QUESTIONS, BODY when present). Below 80 one list card; Enter opens the full-width detail. At 60x12 one list card, stamp + version + name per row (version precedes the name so it survives the narrow column at 80). Task detail gains an ARTIFACTS section (path, visibility word, caption) after PATH SCOPES, and the task tile folio gains an `N ARTIFACTS` token when refs exist, ordered ahead of the REL/SCOPES tokens so it survives folio fitting at normal widths.
 
-FORM: Code-led; mirrors the Questions page grammar exactly (origin memory with Esc, j/k movement, instant swaps, no new motion, no writes of any kind). Read-only by construction: Enter never acts on a release. Seed: none (pinned) "add read only releases browsing and artifact refs in task detail".
+FORM: Code-led; mirrors the Questions page grammar exactly (origin memory with Esc, j/k movement, instant swaps, no new motion, no writes of any kind). Read-only by construction: Enter never acts on a release. Glance itself gains no queue: a blocked planned release joins the focusable ATTENTION rows (stamp, version, name; Tab to focus, Enter opens the case file), and clean planned or cut releases never appear on Glance. Seed: none (pinned) "add read only releases browsing and artifact refs in task detail".
 
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
+
+### Search Page (confirmed shape brief)
+
+Scope of this contract: the project-local SEARCH page only (`pageSearch`, `searchBody`/`searchKey` in `internal/tui`), opened with `/`. The DESIGN.md tree-filter strip and cross-project FIND card remain deferred and untouched, as do the index service, ranking, and result cap.
+
+THESIS: Jump, don't browse. Search refuses the flat two-line hit dump: unselected hits are compact one-line rows you scan by kind and title, and the selected hit expands in place with its full snippet so the choice to open is made on real match text, in one keystroke. It refuses a preview pane — opening the record is the point.
+
+OWN-WORLD: Docket Desk unchanged — double-ruled focused SEARCH card, inset query strip with amber `/` and caret, filled selected row with `▌` tab, kind words in a fixed tabular column, terminal ground, one painted header band.
+
+STORY: The developer presses `/` anywhere, types a few words, presses Enter to move, reads the expanded snippet of the leading hit, and opens the exact record — task, decision, question, or release detail — without leaving the terminal or losing the page they came from.
+
+FIRST VIEWPORT: One full-width SEARCH card at every size: inset query strip first, then a worded results line (count, index freshness, mode; naming the searched query when the edited query has diverged), then compact hit rows with the selected hit expanded. At 60x12 the query strip, results line, selected hit, and as many compact rows as fit remain, snippet lines yielding whole before the selected title does, overflow counted in the results line.
+
+FORM: Code-led inside the established world; two-mode input (type: Enter submits into move; move: j/k and arrows move, Enter opens, Esc steps back to type, Esc in type returns to the remembered origin; a text key in move mode returns to editing applying that edit). Question hits open the question detail; context/artifact/no-ID hits explain their path in the footer and stay. Re-entering with `/` starts fresh. No other new keys, no new data sources. Seed: none (pinned) "Expanded selected row (Recommended)".
+
+FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
+
