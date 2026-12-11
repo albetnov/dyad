@@ -1,4 +1,0 @@
-interface:
-  display_name: Dyad Migration
-  short_description: Migrate Classic or Markdown plans into Dyad.
-  default_prompt: Use $dyad-migration to migrate this project's planning data into Dyad.

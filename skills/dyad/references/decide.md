@@ -1,0 +1,53 @@
+# `$dyad decide`
+
+## Purpose and input
+
+Evaluate a consequential engineering question or record a decision already
+reached by the human. Input may be a question, alternatives, or a reference to
+an existing decision.
+
+## Required context and preconditions
+
+Read repository instructions, relevant project and scoped context, related
+decisions, tasks, requirements, and supporting evidence. Read the
+[canonical protocol](protocol/v1.md) before authoring or updating a decision.
+Confirm whether the human is asking for analysis, a recommendation, or a
+recording of an already authorized choice.
+
+## Investigation and decision record
+
+1. Establish the decision context, consequences, constraints, and affected
+   requirements. Search for a current decision before proposing another.
+2. If unresolved, compare viable options and their material trade-offs. Give
+   a recommendation when useful, while labeling it as a recommendation.
+3. If the human has already decided, preserve the stated rationale and choices
+   without forcing unnecessary reconsideration. Ask when the outcome or
+   approval authority is ambiguous.
+4. Record the decision with the canonical type and lifecycle. Use `proposed`
+   when the human has not accepted it; use `accepted` only when the human's
+   agreement is explicit. For supersession, preserve the earlier decision and
+   create consistent reciprocal links as required by the protocol.
+5. Link relevant evidence and affected specifications. Update a task or
+   question only when the relationship is necessary and authorized.
+
+## Permitted changes and authority
+
+The request permits decision analysis and, when appropriate, a canonical
+decision record. A recommendation is not approval. Do not change the status or
+meaning of an accepted decision without explicit human direction, rewrite
+history, or treat ordinary implementation choices as architectural decisions.
+
+## Expected output and validation
+
+Report the decision or recommendation, rationale, options considered,
+consequences, affected documents, and unresolved questions. Validate managed
+document changes with the existing Dyad validator and report the actual
+result.
+
+## Completion and failure behavior
+
+Finish when the record distinguishes accepted direction from proposals,
+preserves rationale and relevant history, links are coherent, and validation
+has been reported. If authority, evidence, or supersession is unclear, leave
+the record proposed or unchanged and ask; never invent acceptance or silently
+invalidate an existing decision.

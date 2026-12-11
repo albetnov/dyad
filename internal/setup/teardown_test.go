@@ -13,7 +13,6 @@ import (
 
 	indexsqlite "github.com/albetnov/dyad/internal/index/sqlite"
 	"github.com/albetnov/dyad/internal/workspace"
-	"github.com/albetnov/dyad/skills"
 	"github.com/google/uuid"
 	"github.com/pelletier/go-toml/v2"
 )
@@ -366,6 +365,7 @@ func TestSetupThenTeardownSmoke(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := NewService(git, workspaceService)
+	s.skillFiles = dyadSkillFixture()
 	s.userHome = func() (string, error) { return root, nil }
 	if _, err := s.Run(context.Background(), root, false, Options{Instructions: true, Skills: true}); err != nil {
 		t.Fatal(err)
@@ -389,11 +389,8 @@ func TestTeardownRemovesOnlySetupOwnedFilesAndRecognizedMCPEntries(t *testing.T)
 	if err := os.WriteFile(filepath.Join(root, "AGENTS.md"), agents, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	preexisting, err := skills.Files.ReadFile("dyad-planning/SKILL.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	preexistingPath := filepath.Join(root, ".agents", "skills", "dyad-planning", "SKILL.md")
+	preexisting := dyadSkillFixture()["dyad/SKILL.md"].Data
+	preexistingPath := filepath.Join(root, ".agents", "skills", "dyad", "SKILL.md")
 	if err := os.MkdirAll(filepath.Dir(preexistingPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -411,8 +408,29 @@ func TestTeardownRemovesOnlySetupOwnedFilesAndRecognizedMCPEntries(t *testing.T)
 	if err := json.Unmarshal(manifestBytes, &installed); err != nil {
 		t.Fatal(err)
 	}
-	if !installed.Owned["AGENTS.md"] || installed.Owned[".agents/skills/dyad-planning/SKILL.md"] {
+	if !installed.Owned["AGENTS.md"] || installed.Owned[".agents/skills/dyad/SKILL.md"] {
 		t.Fatalf("incorrect setup ownership metadata: %+v", installed.Owned)
+	}
+	retiredPath := ".agents/skills/dyad-planning/SKILL.md"
+	retiredBytes := []byte("previous setup-owned skill\n")
+	if err := os.MkdirAll(filepath.Dir(filepath.Join(root, retiredPath)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, retiredPath), retiredBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	retiredUserFile := filepath.Join(root, ".agents/skills/dyad-planning/notes.md")
+	if err := os.WriteFile(retiredUserFile, []byte("user-owned note\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	installed.Files[retiredPath] = digest(retiredBytes)
+	installed.Owned[retiredPath] = true
+	updatedManifest, err := json.MarshalIndent(installed, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, manifestPath), append(updatedManifest, '\n'), 0o600); err != nil {
+		t.Fatal(err)
 	}
 	if err := os.MkdirAll(filepath.Join(root, ".cursor"), 0o755); err != nil {
 		t.Fatal(err)
@@ -451,8 +469,14 @@ func TestTeardownRemovesOnlySetupOwnedFilesAndRecognizedMCPEntries(t *testing.T)
 	if data, err := os.ReadFile(preexistingPath); err != nil || !bytes.Equal(data, preexisting) {
 		t.Fatalf("pre-existing skill removed: err=%v", err)
 	}
-	if _, err := os.Stat(filepath.Join(root, ".agents", "skills", "dyad-migration", "SKILL.md")); !os.IsNotExist(err) {
-		t.Fatalf("setup-installed skill remains: %v", err)
+	if _, err := os.Stat(filepath.Join(root, ".agents", "skills", "dyad", "references", "init.md")); !os.IsNotExist(err) {
+		t.Fatalf("setup-installed skill reference remains: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, retiredPath)); !os.IsNotExist(err) {
+		t.Fatalf("retired setup-owned skill remains: %v", err)
+	}
+	if data, err := os.ReadFile(retiredUserFile); err != nil || string(data) != "user-owned note\n" {
+		t.Fatalf("user file in retired skill directory changed: %q err=%v", data, err)
 	}
 	var cursorDoc map[string]any
 	cursorData, err := os.ReadFile(cursor)
@@ -706,7 +730,7 @@ func TestTeardownUserScopeUsesUserManifestAndPreservesOtherSettings(t *testing.T
 	if data, err := os.ReadFile(userAgents); err != nil || string(data) != string(base) {
 		t.Fatalf("user instructions were not restored: %q err=%v", data, err)
 	}
-	if _, err := os.Stat(filepath.Join(home, ".agents", "skills", "dyad-planning", "SKILL.md")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(home, ".agents", "skills", "dyad", "SKILL.md")); !os.IsNotExist(err) {
 		t.Fatalf("user skill remains: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(home, ".agents", "dyad", "setup.json")); !os.IsNotExist(err) {
@@ -905,9 +929,17 @@ func TestTeardownPartialFailureReportsCompletedTargetsAndRetries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	firstInfo, err := os.Lstat(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondInfo, err := os.Lstat(second)
+	if err != nil {
+		t.Fatal(err)
+	}
 	plan := teardownPlan{files: []teardownFile{
-		{rootPath: root, rootRel: "first", path: first, rootInfo: rootInfo, before: []byte("first"), mode: 0o600, remove: true},
-		{rootPath: root, rootRel: "second", path: second, rootInfo: rootInfo, before: []byte("second"), mode: 0o600, remove: true},
+		{rootPath: root, rootRel: "first", path: first, rootInfo: rootInfo, objectInfo: firstInfo, before: []byte("first"), mode: 0o600, remove: true},
+		{rootPath: root, rootRel: "second", path: second, rootInfo: rootInfo, objectInfo: secondInfo, before: []byte("second"), mode: 0o600, remove: true},
 	}}
 	completed, err := applyTeardownPlan(plan, func(index int) error {
 		if index == 1 {
@@ -928,7 +960,11 @@ func TestTeardownPartialFailureReportsCompletedTargetsAndRetries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	retry := teardownPlan{files: []teardownFile{{rootPath: root, rootRel: "second", path: second, rootInfo: latestRootInfo(t, root), before: []byte("concurrent edit"), mode: latest.Mode().Perm(), remove: true}}}
+	latestInfo, err := os.Lstat(second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retry := teardownPlan{files: []teardownFile{{rootPath: root, rootRel: "second", path: second, rootInfo: latestRootInfo(t, root), objectInfo: latestInfo, before: []byte("concurrent edit"), mode: latest.Mode().Perm(), remove: true}}}
 	completed, err = applyTeardownPlan(retry, nil)
 	if err != nil || len(completed) != 1 {
 		t.Fatalf("retry completed=%v err=%v", completed, err)

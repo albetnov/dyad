@@ -179,7 +179,7 @@ func newSetupCommand(service *setup.Service, out io.Writer) *cobra.Command {
 				if !configureMCP {
 					return writeJSON(out, result)
 				}
-				return writeJSON(out, map[string]any{"root": result.Root, "scope": result.Scope, "dry_run": result.DryRun, "plan_digest": result.PlanDigest, "actions": result.Actions, "mcp": mcpResult})
+				return writeJSON(out, map[string]any{"root": result.Root, "scope": result.Scope, "dry_run": result.DryRun, "plan_digest": result.PlanDigest, "actions": result.Actions, "conflicts": result.Conflicts, "mcp": mcpResult})
 			}
 			if err := writeSetupResult(out, result); err != nil {
 				return err
@@ -285,6 +285,11 @@ func writeSetupResult(out io.Writer, result setup.Result) error {
 	}
 	for _, item := range result.Actions {
 		if _, err := fmt.Fprintf(out, "  %-13s %s\n", item.Action, item.Path); err != nil {
+			return err
+		}
+	}
+	for _, conflict := range result.Conflicts {
+		if _, err := fmt.Fprintf(out, "  conflict      %s\n", conflict); err != nil {
 			return err
 		}
 	}

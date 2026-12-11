@@ -3,7 +3,7 @@ package skills
 
 import "embed"
 
-// Files contains the skill sources and their agent metadata as shipped by Dyad.
+// Files contains the complete Dyad skill shipped by Dyad.
 //
-//go:embed dyad-planning/SKILL.md dyad-planning/agents/openai.yaml dyad-migration/SKILL.md dyad-migration/agents/openai.yaml
+//go:embed dyad
 var Files embed.FS

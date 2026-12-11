@@ -1,0 +1,4 @@
+interface:
+  display_name: "Dyad"
+  short_description: "Turn engineering intent into durable Dyad plans and context."
+  default_prompt: "Use $dyad to turn this engineering intent into a clear Dyad plan."

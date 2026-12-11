@@ -78,9 +78,38 @@ func TestCutoverPreviewAndApply(t *testing.T) {
 	if err := applyCutovers(cmd, svc, plans, nil, false, false); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"AGENTS.md", ".agents/skills/dyad-planning/SKILL.md", ".codex/config.toml"} {
+	for _, name := range []string{"AGENTS.md", ".agents/skills/dyad/SKILL.md", ".agents/skills/dyad/references/plan.md", ".codex/config.toml"} {
 		if _, err := os.Stat(filepath.Join(root, name)); err != nil {
 			t.Fatalf("missing %s: %v", name, err)
 		}
+	}
+}
+
+func TestCutoverApplyRejectsSkillConflictsBeforeAnyWrites(t *testing.T) {
+	root := t.TempDir()
+	git := cutoverGit{root: root}
+	svc := setup.NewService(git, workspace.NewService(git))
+	oldPath := filepath.Join(root, ".agents", "skills", "dyad-planning", "SKILL.md")
+	oldBytes := []byte("user-edited Classic skill\n")
+	if err := os.MkdirAll(filepath.Dir(oldPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(oldPath, oldBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := &cobra.Command{}
+	cmd.Flags().Bool("apply", false, "")
+	if err := cmd.Flags().Set("apply", "true"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := planCutovers(cmd, svc, []string{root}, []string{"codex"}, false, false)
+	if err == nil || !strings.Contains(err.Error(), "agent skill cutover has conflicts") {
+		t.Fatalf("apply accepted a modified Classic skill: %v", err)
+	}
+	if got, err := os.ReadFile(oldPath); err != nil || !bytes.Equal(got, oldBytes) {
+		t.Fatalf("modified Classic skill changed: %q err=%v", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".agents", "skills", "dyad")); !os.IsNotExist(err) {
+		t.Fatalf("conflicted cutover wrote the replacement skill: %v", err)
 	}
 }

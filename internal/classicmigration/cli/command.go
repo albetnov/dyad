@@ -45,6 +45,9 @@ func planCutovers(cmd *cobra.Command, service *setup.Service, roots, agents []st
 			if err != nil {
 				return nil, fmt.Errorf("preview %s agent instructions and skills: %w", scope, err)
 			}
+			if cmd.Flags().Changed("apply") && len(preview.Conflicts) > 0 {
+				return nil, fmt.Errorf("%s agent skill cutover has conflicts: %s", scope, strings.Join(preview.Conflicts, "; "))
+			}
 			target, err := filepath.EvalSymlinks(root)
 			if err != nil {
 				return nil, err

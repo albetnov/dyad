@@ -45,6 +45,7 @@ type teardownFile struct {
 	rootRel     string
 	path        string
 	rootInfo    fs.FileInfo
+	objectInfo  fs.FileInfo
 	before      []byte
 	after       []byte
 	mode        fs.FileMode
@@ -197,7 +198,7 @@ func (s *Service) Teardown(ctx context.Context, start string, dryRun bool, optio
 	if err := verifyTeardownPlan(plan); err != nil {
 		return result, err
 	}
-	result.Completed, err = applyTeardownPlan(plan, nil)
+	result.Completed, err = applyTeardownPlan(plan, s.beforeTeardownTarget)
 	if err != nil {
 		return result, err
 	}
@@ -339,7 +340,11 @@ func teardownDigest(root, scope string, removeAll bool, plan teardownPlan) strin
 	h := sha256.New()
 	fmt.Fprintf(h, "%q %q %t\n", root, scope, removeAll)
 	for _, file := range plan.files {
-		fmt.Fprintf(h, "file %q %q %o %t %q %x %x\n", file.rootPath, file.rootRel, file.mode, file.remove, fmt.Sprintf("%#v", file.rootInfo.Sys()), sha256.Sum256(file.before), sha256.Sum256(file.after))
+		var objectIdentity any
+		if file.objectInfo != nil {
+			objectIdentity = file.objectInfo.Sys()
+		}
+		fmt.Fprintf(h, "file %q %q %o %t %q %q %x %x\n", file.rootPath, file.rootRel, file.mode, file.remove, fmt.Sprintf("%#v", file.rootInfo.Sys()), fmt.Sprintf("%#v", objectIdentity), sha256.Sum256(file.before), sha256.Sum256(file.after))
 	}
 	for _, tree := range plan.trees {
 		fmt.Fprintf(h, "tree %q %q %q %q %s\n", tree.rootPath, tree.rootRel, fmt.Sprintf("%#v", tree.rootInfo.Sys()), tree.action, tree.digest)
@@ -537,7 +542,7 @@ func verifyTeardownPlan(plan teardownPlan) error {
 		if err := errors.Join(err, statErr, closeErr); err != nil {
 			return err
 		}
-		if !bytes.Equal(data, file.before) || info.Mode().Perm() != file.mode {
+		if !bytes.Equal(data, file.before) || info.Mode().Perm() != file.mode || (file.objectInfo != nil && !os.SameFile(file.objectInfo, info)) {
 			return fmt.Errorf("%s changed after teardown preview; review a new preview", file.path)
 		}
 	}
@@ -576,7 +581,7 @@ func applyTeardownFile(target teardownFile) error {
 	if err != nil {
 		return err
 	}
-	if !bytes.Equal(data, target.before) || info.Mode().Perm() != target.mode {
+	if !bytes.Equal(data, target.before) || info.Mode().Perm() != target.mode || (target.objectInfo != nil && !os.SameFile(target.objectInfo, info)) {
 		return fmt.Errorf("%s changed after preview; rerun teardown", target.path)
 	}
 	return commitTeardownFile(root, target)
@@ -611,7 +616,10 @@ func commitTeardownFile(root *os.Root, target teardownFile) error {
 	}
 	// Move the reviewed directory entry out of the way. This never follows a
 	// symlink; the moved entry is inspected before deletion or replacement.
-	if err := root.Rename(target.rootRel, backup); err != nil {
+	if !teardownNoReplaceRenameAvailable() {
+		return fmt.Errorf("this platform cannot move teardown targets without replacing concurrent content; preserved %s", target.path)
+	}
+	if err := renameTeardownNoReplace(target.rootPath, target.rootRel, backup, target.rootInfo); err != nil {
 		return err
 	}
 	backupInfo, err := root.Lstat(backup)
@@ -620,6 +628,9 @@ func commitTeardownFile(root *os.Root, target teardownFile) error {
 	}
 	if backupInfo.Mode()&os.ModeSymlink != 0 || !backupInfo.Mode().IsRegular() {
 		return restoreTeardownBackup(root, backup, target.rootRel, fmt.Errorf("%s was replaced by a symlink or special file", target.path))
+	}
+	if target.objectInfo != nil && !os.SameFile(target.objectInfo, backupInfo) {
+		return restoreTeardownBackup(root, backup, target.rootRel, fmt.Errorf("%s was replaced after preview; preserving it", target.path))
 	}
 	current, err := root.ReadFile(backup)
 	if err != nil {
@@ -803,9 +814,133 @@ func removeTreeGuardedWithNameGenerator(target teardownTree, beforeRename, after
 	return fmt.Errorf("could not allocate a unique quarantine name for %s after repeated collisions", target.path)
 }
 
+// planPendingTeardownArtifacts removes only paths named by the durable pending
+// install record. When an update backup and its prior receipt both remain, the
+// hard-link identity is required before either is treated as setup-owned.
+func planPendingTeardownArtifacts(root *os.Root, base string, rootInfo fs.FileInfo, skillBase, scope, key, targetRel, expectedHash string, pending pendingInstall, targetPresent bool) ([]teardownFile, string, error) {
+	conflict := func(path, reason string) ([]teardownFile, string, error) {
+		return nil, fmt.Sprintf("%s %s; preserved", filepath.Join(base, path), reason), nil
+	}
+	wantMarker := setupReceiptPath(skillBase, scope, key, expectedHash)
+	if pending.Digest != expectedHash || pending.Marker != wantMarker {
+		return conflict(pending.Marker, "has an ambiguous setup receipt")
+	}
+	var backupInfo fs.FileInfo
+	if pending.Backup != "" {
+		if pending.PreviousDigest == "" || pending.PreviousMarker == "" || pending.Backup != setupBackupPath(targetRel, key, pending.PreviousDigest, pending.Digest) || pending.PreviousMarker != setupReceiptPath(skillBase, scope, key, pending.PreviousDigest) {
+			return conflict(pending.Backup, "has an ambiguous interrupted-update backup record")
+		}
+		if err := rejectSymlinks(root, pending.Backup); err != nil {
+			return conflict(pending.Backup, "is unsafe or symlinked")
+		}
+		info, err := root.Lstat(pending.Backup)
+		if err == nil {
+			if !info.Mode().IsRegular() {
+				return conflict(pending.Backup, "is not a regular interrupted-update backup")
+			}
+			data, readErr := root.ReadFile(pending.Backup)
+			if readErr != nil || digest(data) != pending.PreviousDigest {
+				return conflict(pending.Backup, "does not match its recorded prior digest")
+			}
+			backupInfo = info
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return nil, "", err
+		}
+	}
+	markers := []struct {
+		path string
+		hash string
+	}{
+		{path: pending.Marker, hash: pending.Digest},
+	}
+	if pending.PreviousMarker != "" {
+		if pending.PreviousDigest == "" || pending.PreviousMarker != setupReceiptPath(skillBase, scope, key, pending.PreviousDigest) {
+			return conflict(pending.PreviousMarker, "has an ambiguous prior setup receipt record")
+		}
+		markers = append(markers, struct {
+			path string
+			hash string
+		}{path: pending.PreviousMarker, hash: pending.PreviousDigest})
+	}
+	markerInfos := make(map[string]fs.FileInfo, len(markers))
+	markerBytes := make(map[string][]byte, len(markers))
+	for _, marker := range markers {
+		if err := rejectSymlinks(root, marker.path); err != nil {
+			return conflict(marker.path, "is unsafe or symlinked")
+		}
+		info, err := root.Lstat(marker.path)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, "", err
+		}
+		data, err := root.ReadFile(marker.path)
+		if err != nil || !info.Mode().IsRegular() || digest(data) != marker.hash {
+			return conflict(marker.path, "is modified or ambiguous")
+		}
+		markerInfos[marker.path] = info
+		markerBytes[marker.path] = data
+	}
+	if currentInfo := markerInfos[pending.Marker]; currentInfo != nil {
+		if pending.CurrentID == "" && !targetPresent {
+			return conflict(pending.Marker, "has no durable identity record after its target disappeared")
+		}
+		if pending.CurrentID != "" {
+			identity, identityErr := fileIdentityAt(root, pending.Marker)
+			if identityErr != nil || identity != pending.CurrentID {
+				return conflict(pending.Marker, "no longer matches its durable file identity")
+			}
+		}
+	}
+	if backupInfo != nil {
+		previousInfo := markerInfos[pending.PreviousMarker]
+		if previousInfo == nil || !os.SameFile(backupInfo, previousInfo) {
+			return conflict(pending.Backup, "does not match its prior receipt identity")
+		}
+	}
+	if pending.PreviousMarker != "" {
+		previousInfo := markerInfos[pending.PreviousMarker]
+		if previousInfo != nil {
+			if pending.PreviousID == "" {
+				if backupInfo == nil {
+					return conflict(pending.PreviousMarker, "has no durable identity record or remaining backup to prove ownership")
+				}
+			} else {
+				identity, identityErr := fileIdentityAt(root, pending.PreviousMarker)
+				if identityErr != nil || identity != pending.PreviousID {
+					return conflict(pending.PreviousMarker, "no longer matches its durable file identity")
+				}
+			}
+		}
+	}
+	var files []teardownFile
+	if backupInfo != nil {
+		data := markerBytes[pending.Backup]
+		if data == nil {
+			data, _ = root.ReadFile(pending.Backup)
+		}
+		files = append(files, teardownFile{rootPath: base, rootRel: pending.Backup, path: filepath.Join(base, pending.Backup), rootInfo: rootInfo, objectInfo: backupInfo, before: bytes.Clone(data), mode: backupInfo.Mode().Perm(), remove: true, description: "remove verified quarantined update backup"})
+	}
+	if scope == "user" {
+		for _, marker := range markers {
+			if targetPresent && marker.path == pending.Marker {
+				continue // the live target branch already planned this receipt
+			}
+			info := markerInfos[marker.path]
+			if info == nil {
+				continue
+			}
+			files = append(files, teardownFile{rootPath: base, rootRel: marker.path, path: filepath.Join(base, marker.path), rootInfo: rootInfo, objectInfo: info, before: bytes.Clone(markerBytes[marker.path]), mode: info.Mode().Perm(), remove: true, description: "remove verified setup receipt after managed skill and backup", finalize: true})
+		}
+	}
+	return files, "", nil
+}
+
 func (s *Service) planAgentTeardown(repo, scope string) ([]teardownFile, []Action, []string, []string, error) {
 	type manifestLocation struct {
 		base, path, keyBase string
+		skillBase           string
 		expected            map[string]string
 		relative            map[string]string
 	}
@@ -818,11 +953,17 @@ func (s *Service) planAgentTeardown(repo, scope string) ([]teardownFile, []Actio
 		for _, name := range []string{"dyad-planning", "dyad-migration"} {
 			allowed[filepath.ToSlash(filepath.Join(".claude", "skills", name, "SKILL.md"))] = "skill"
 		}
+		if entries, err := skillFiles(s.skillFiles); err == nil {
+			for _, entry := range entries {
+				path := filepath.Join(".agents", "skills", filepath.FromSlash(entry.path))
+				allowed[filepath.ToSlash(path)] = "skill"
+			}
+		}
 		relative := make(map[string]string, len(allowed))
 		for key := range allowed {
 			relative[key] = filepath.FromSlash(key)
 		}
-		locations = append(locations, manifestLocation{base: repo, keyBase: repo, path: filepath.Join(repo, manifestPath), expected: allowed, relative: relative})
+		locations = append(locations, manifestLocation{base: repo, keyBase: repo, skillBase: ".", path: filepath.Join(repo, manifestPath), expected: allowed, relative: relative})
 	} else {
 		home, err := s.userHome()
 		if err != nil {
@@ -868,6 +1009,10 @@ func (s *Service) planAgentTeardown(repo, scope string) ([]teardownFile, []Actio
 			return nil, nil, nil, []string{"no user setup ownership manifest was found; user instructions and skills were left unchanged"}, nil
 		}
 		loc := found[0]
+		loc.skillBase, err = filepath.Rel(loc.keyBase, home)
+		if err != nil {
+			return nil, nil, nil, nil, err
+		}
 		codexRel, err := filepath.Rel(loc.keyBase, codexPath)
 		if err != nil {
 			return nil, nil, nil, nil, err
@@ -884,6 +1029,18 @@ func (s *Service) planAgentTeardown(repo, scope string) ([]teardownFile, []Actio
 			}
 			loc.expected[key] = "skill"
 			loc.relative[key] = rel
+		}
+		if entries, err := skillFiles(s.skillFiles); err == nil {
+			for _, entry := range entries {
+				absolute := filepath.Join(home, ".agents", "skills", filepath.FromSlash(entry.path))
+				key := filepath.ToSlash(absolute)
+				rel, err := filepath.Rel(loc.keyBase, absolute)
+				if err != nil {
+					return nil, nil, nil, nil, err
+				}
+				loc.expected[key] = "skill"
+				loc.relative[key] = rel
+			}
 		}
 		locations = append(locations, loc)
 	}
@@ -967,6 +1124,64 @@ func (s *Service) planAgentTeardown(repo, scope string) ([]teardownFile, []Actio
 				actions = append(actions, Action{Path: filepath.Join(base, rel), Action: "preserve: setup metadata says Dyad did not create this file"})
 				continue
 			}
+			targetInfo, targetErr := root.Lstat(rel)
+			if errors.Is(targetErr, fs.ErrNotExist) {
+				actions = append(actions, Action{Path: filepath.Join(base, rel), Action: "already absent"})
+				if pending, exists := state.Pending[key]; exists && kind == "skill" {
+					artifacts, conflict, artifactErr := planPendingTeardownArtifacts(root, base, rootInfo, location.skillBase, scope, key, rel, expectedHash, pending, false)
+					if artifactErr != nil {
+						_ = root.Close()
+						return nil, nil, nil, nil, artifactErr
+					}
+					if conflict != "" {
+						conflicts = append(conflicts, conflict)
+						actions = append(actions, Action{Path: filepath.Join(base, rel), Action: "conflict: interrupted update artifacts are ambiguous"})
+						continue
+					}
+					files = append(files, artifacts...)
+				}
+				continue
+			}
+			if targetErr != nil {
+				_ = root.Close()
+				return nil, nil, nil, nil, targetErr
+			}
+			if pending, exists := state.Pending[key]; exists && kind == "skill" {
+				expectedMarker := setupReceiptPath(location.skillBase, scope, key, expectedHash)
+				if pending.Digest != expectedHash || pending.Marker != expectedMarker || rejectSymlinks(root, pending.Marker) != nil {
+					msg := fmt.Sprintf("%s has an incomplete or ambiguous setup receipt; preserved", filepath.Join(base, rel))
+					conflicts = append(conflicts, msg)
+					actions = append(actions, Action{Path: filepath.Join(base, rel), Action: "conflict: setup receipt is ambiguous"})
+					continue
+				}
+				markerInfo, markerErr := root.Lstat(pending.Marker)
+				markerBytes, markerReadErr := root.ReadFile(pending.Marker)
+				if markerErr != nil || targetErr != nil || markerReadErr != nil || !markerInfo.Mode().IsRegular() || !targetInfo.Mode().IsRegular() || !os.SameFile(markerInfo, targetInfo) || digest(markerBytes) != pending.Digest {
+					msg := fmt.Sprintf("%s has an incomplete or ambiguous setup receipt; preserved", filepath.Join(base, rel))
+					conflicts = append(conflicts, msg)
+					actions = append(actions, Action{Path: filepath.Join(base, rel), Action: "conflict: setup receipt does not identify this file"})
+					continue
+				}
+				if scope == "user" {
+					markerInfo, markerErr = root.Lstat(pending.Marker)
+					if markerErr != nil {
+						_ = root.Close()
+						return nil, nil, nil, nil, markerErr
+					}
+					files = append(files, teardownFile{rootPath: base, rootRel: pending.Marker, path: filepath.Join(base, pending.Marker), rootInfo: rootInfo, objectInfo: markerInfo, before: bytes.Clone(markerBytes), mode: markerInfo.Mode().Perm(), remove: true, description: "remove verified setup receipt after managed skill", finalize: true})
+				}
+				artifacts, conflict, artifactErr := planPendingTeardownArtifacts(root, base, rootInfo, location.skillBase, scope, key, rel, expectedHash, pending, true)
+				if artifactErr != nil {
+					_ = root.Close()
+					return nil, nil, nil, nil, artifactErr
+				}
+				if conflict != "" {
+					conflicts = append(conflicts, conflict)
+					actions = append(actions, Action{Path: filepath.Join(base, rel), Action: "conflict: interrupted update artifacts are ambiguous"})
+					continue
+				}
+				files = append(files, artifacts...)
+			}
 			if err := rejectSymlinks(root, rel); err != nil {
 				conflicts = append(conflicts, err.Error())
 				actions = append(actions, Action{Path: filepath.Join(base, rel), Action: "conflict: unsafe managed file"})
@@ -1024,7 +1239,7 @@ func (s *Service) planAgentTeardown(repo, scope string) ([]teardownFile, []Actio
 				_ = root.Close()
 				return nil, nil, nil, nil, err
 			}
-			files = append(files, teardownFile{rootPath: base, rootRel: rel, path: filepath.Join(base, rel), rootInfo: rootInfo, before: before, after: after, mode: info.Mode().Perm(), remove: remove})
+			files = append(files, teardownFile{rootPath: base, rootRel: rel, path: filepath.Join(base, rel), rootInfo: rootInfo, objectInfo: info, before: before, after: after, mode: info.Mode().Perm(), remove: remove})
 		}
 		if scope == "user" {
 			info, err := root.Lstat(metaRel)
@@ -1032,7 +1247,7 @@ func (s *Service) planAgentTeardown(repo, scope string) ([]teardownFile, []Actio
 				_ = root.Close()
 				return nil, nil, nil, nil, err
 			}
-			files = append(files, teardownFile{rootPath: base, rootRel: metaRel, path: location.path, rootInfo: rootInfo, before: bytes.Clone(data), mode: info.Mode().Perm(), remove: true, description: "remove user setup ownership metadata after managed files", finalize: true})
+			files = append(files, teardownFile{rootPath: base, rootRel: metaRel, path: location.path, rootInfo: rootInfo, objectInfo: info, before: bytes.Clone(data), mode: info.Mode().Perm(), remove: true, description: "remove user setup ownership metadata after managed files", finalize: true})
 		}
 		_ = root.Close()
 	}
@@ -1129,7 +1344,7 @@ func (s *Service) planMCPTeardown(repo string, scope MCPScope) ([]teardownFile, 
 				_ = root.Close()
 				return nil, nil, nil, nil, err
 			}
-			files = append(files, teardownFile{rootPath: location.root, rootRel: rel, path: filepath.Join(location.root, rel), rootInfo: rootInfo, before: before, after: after, mode: info.Mode().Perm(), description: "remove Dyad MCP entry; preserve other server entries and settings"})
+			files = append(files, teardownFile{rootPath: location.root, rootRel: rel, path: filepath.Join(location.root, rel), rootInfo: rootInfo, objectInfo: info, before: before, after: after, mode: info.Mode().Perm(), description: "remove Dyad MCP entry; preserve other server entries and settings"})
 		}
 		_ = root.Close()
 	}

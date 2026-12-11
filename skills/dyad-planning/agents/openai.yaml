@@ -1,4 +1,0 @@
-interface:
-  display_name: Dyad Planning
-  short_description: Plan and track work in a Dyad workspace.
-  default_prompt: Use $dyad-planning to break this work into Dyad tasks.
