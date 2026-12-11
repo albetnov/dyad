@@ -8,9 +8,9 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"time"
 
+	"github.com/albetnov/dyad/internal/app"
 	"github.com/albetnov/dyad/internal/config"
 	"github.com/albetnov/dyad/internal/document"
 	"github.com/albetnov/dyad/internal/index"
@@ -100,19 +100,7 @@ func newVersionCommand(out io.Writer) *cobra.Command {
 }
 
 func newIndexService(ctx context.Context, git workspace.Git, start string) (*index.Service, *indexsqlite.Store, error) {
-	root, err := git.TopLevel(ctx, start)
-	if err != nil {
-		return nil, nil, fmt.Errorf("discover Git repository: %w", err)
-	}
-	root, err = filepath.Abs(root)
-	if err != nil {
-		return nil, nil, fmt.Errorf("resolve repository root: %w", err)
-	}
-	store, err := indexsqlite.Open(ctx, root)
-	if err != nil {
-		return nil, nil, fmt.Errorf("open new Dyad index: %w", err)
-	}
-	return index.NewService(workspace.NewService(git), store), store, nil
+	return app.NewIndexService(ctx, git, start)
 }
 
 func newInitCommand(service *workspace.Service, out io.Writer) *cobra.Command {

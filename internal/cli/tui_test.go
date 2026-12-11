@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/albetnov/dyad/internal/app"
 	"github.com/albetnov/dyad/internal/tui"
 	"github.com/albetnov/dyad/internal/workspace"
 )
@@ -14,7 +15,7 @@ func TestTUISingleAgentWorkflow(t *testing.T) {
 	root := initGitRepo(t)
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(t.TempDir(), "cache"))
 	t.Setenv("XDG_STATE_HOME", filepath.Join(t.TempDir(), "state"))
-	backend := tuiBackend{git: gitCLI{}, start: root, session: "tui-session"}
+	backend := app.NewBackend(gitCLI{}, root, "tui-session")
 
 	if err := backend.InitWorkspace(t.Context()); err != nil {
 		t.Fatalf("initialize workspace: %v", err)

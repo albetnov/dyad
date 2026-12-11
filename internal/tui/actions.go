@@ -1,6 +1,9 @@
 package tui
 
-import tea "charm.land/bubbletea/v2"
+import (
+	tea "charm.land/bubbletea/v2"
+	"github.com/albetnov/dyad/internal/app"
+)
 
 func (m *Model) openActions() {
 	task, ok := m.selectedTask()
@@ -13,28 +16,8 @@ func (m *Model) openActions() {
 		return
 	}
 	actions := make([]operation, 0, 6)
-	add := func(action Action) { actions = append(actions, operation{action: action, taskID: task.Document.ID}) }
-	if task.Lease != nil {
-		if task.ClaimStale {
-			add(ActionRecoverTask)
-		} else {
-			add(ActionHeartbeat)
-			if task.RevisionChanged {
-				add(ActionAcceptRevision)
-			} else {
-				add(ActionRelease)
-				if task.Status == "in_progress" || task.Status == "awaiting_review" {
-					add(ActionReview)
-					add(ActionBlock)
-					add(ActionComplete)
-					add(ActionCancel)
-				}
-			}
-		}
-	} else if task.Ready || task.Status == "awaiting_review" {
-		add(ActionClaim)
-	} else if task.Status == "done" || task.Status == "cancelled" {
-		add(ActionReopen)
+	for _, action := range app.AvailableActions(task) {
+		actions = append(actions, operation{action: action, taskID: task.Document.ID})
 	}
 	if len(actions) == 0 {
 		m.message = "No guarded action is available for this task state"

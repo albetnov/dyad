@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/albetnov/dyad/internal/app"
 	"github.com/albetnov/dyad/internal/coordination"
 	coordsqlite "github.com/albetnov/dyad/internal/coordination/sqlite"
 	"github.com/albetnov/dyad/internal/workspace"
-	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 )
 
@@ -435,34 +435,15 @@ func newTaskCoordinationCommand(git workspace.Git, service *workspace.Service, o
 }
 
 func openCoordination(ctx context.Context, git workspace.Git, start string) (*coordinationHandle, error) {
-	gitDirs, ok := git.(coordination.GitDirectories)
-	if !ok {
-		return nil, fmt.Errorf("Git adapter does not expose local coordinator identity paths")
-	}
-	root, err := gitRoot(ctx, git, start)
+	handle, err := app.OpenCoordination(ctx, git, start)
 	if err != nil {
 		return nil, err
 	}
-	stateRoot, err := coordination.StateRoot()
-	if err != nil {
-		return nil, err
-	}
-	store, identity, err := coordsqlite.OpenLocal(ctx, gitDirs, root, stateRoot)
-	if err != nil {
-		return nil, err
-	}
-	return &coordinationHandle{service: coordination.NewService(workspace.NewService(git), store), store: store, identity: identity, root: root}, nil
+	return &coordinationHandle{service: handle.Service, store: handle.Store, identity: handle.Identity, root: handle.Root}, nil
 }
 
 func gitRoot(ctx context.Context, git workspace.Git, start string) (string, error) {
-	if start == "" {
-		start = "."
-	}
-	root, err := git.TopLevel(ctx, start)
-	if err != nil {
-		return "", fmt.Errorf("discover Git repository: %w", err)
-	}
-	return root, nil
+	return app.GitRoot(ctx, git, start)
 }
 
 func confirmOperator(cmd *cobra.Command, acknowledged bool, errOut io.Writer, prompt string) bool {
@@ -550,11 +531,7 @@ func writeOperation(out io.Writer, asJSON bool, result operationResult, verb str
 }
 
 func newSessionID() (string, error) {
-	id, err := uuid.NewV7()
-	if err != nil {
-		return "", fmt.Errorf("generate local session ID: %w", err)
-	}
-	return id.String(), nil
+	return app.NewSessionID()
 }
 
 var _ context.Context
