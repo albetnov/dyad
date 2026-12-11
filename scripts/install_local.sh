@@ -1,17 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-usage() {
-	printf 'usage: %s [--replace-existing]\n' "${0##*/}" >&2
-}
-
-replace_existing=0
-if [[ $# -gt 1 || ( $# -eq 1 && "$1" != "--replace-existing" ) ]]; then
-	usage
+if [[ $# -ne 0 ]]; then
+	printf 'usage: %s\n' "${0##*/}" >&2
 	exit 2
-fi
-if [[ ${1:-} == "--replace-existing" ]]; then
-	replace_existing=1
 fi
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -26,20 +18,6 @@ fi
 
 bin_dir="${HOME}/.local/bin"
 target="${bin_dir}/dyad"
-backup="${target}.classic-backup"
-target_exists=0
-if [[ -e "$target" || -L "$target" ]]; then
-	target_exists=1
-fi
-
-if ((target_exists && !replace_existing)); then
-	printf 'error: %s already exists; preserve the current binary, then rerun with --replace-existing\n' "$target" >&2
-	exit 1
-fi
-if ((target_exists)) && [[ -e "$backup" || -L "$backup" ]]; then
-	printf 'error: refusing to overwrite existing rollback copy %s\n' "$backup" >&2
-	exit 1
-fi
 
 version="$(git -C "$repo_root" describe --tags --match='v1.*' --exclude='dyad-classic-pre-rewrite-*' --always --dirty 2>/dev/null || true)"
 version="${version#v}"
@@ -60,10 +38,6 @@ trap 'rm -f "$staging"' EXIT
 	CGO_ENABLED=0 go build -trimpath -ldflags="$ldflags" -o "$staging" ./cmd/dyad
 )
 
-if ((target_exists)); then
-	cp -p "$target" "$backup"
-	printf 'preserved the previous binary at %s\n' "$backup"
-fi
 chmod 0755 "$staging"
 mv -f "$staging" "$target"
 trap - EXIT
