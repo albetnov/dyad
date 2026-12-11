@@ -69,3 +69,51 @@ FIRST VIEWPORT: A full-width GLANCE band header card (proportional bar with cent
 FORM: Code-led inside the established world; structure A "Ready-first split" (seed: none (pinned) "A — Ready-first split (Recommended)"), later amended by the dashboard redesign (Structure C: band header over OVERVIEW rail + ready hero) and by focusable ATTENTION (`Tab` toggles READY TASKS <-> ATTENTION; `j`/`k` move in the focused list; `Enter` opens the blocked task or the critical question's anchored task). No other new keys, no new data sources.
 
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
+
+### Docket (redesign, confirmed shape brief)
+
+Scope of this contract: the project-local Docket page only (`docketBody`, task tiles, inspector preview in `internal/tui/view.go`). It realizes the tile grammar DESIGN.md already specifies, amended for accordion density. Glance, Decisions, Releases, modals, and all other surfaces are untouched.
+
+THESIS: Scan first. The tree itself — not a detail page — answers what is ready, claimed, stale, blocked, or nearly done, with the selected task expanding into the full rich tile while the rest stay compact; the inspector beside it reads as a case file, not a label dump.
+
+OWN-WORLD: Docket Desk unchanged — amber/teal/coral stamps, double-ruled focused card, rounded tiles, terminal ground, one painted header band. Tiles use ▸/▾ disclosure, !/?/· state marks, ━ idle meter, folio facts in tile-muted ink.
+
+STORY: The developer opens the Docket, reads hierarchy and claim/idle/folio state in the list at a glance, watches the selected tile expand to the full case tile, reads the case-file preview, and acts (claim/status) from the existing guarded flows without losing place.
+
+FIRST VIEWPORT: At 80+ columns a split deck: TASKS tree (40%, clamped 30-50) of accordion tiles beside the selected task's case file (stamp row, CLAIM/WINDOW, rendered DESCRIPTION, criteria/decisions/questions sections). Below 80 one list card; Enter opens the focused detail. At 60x12 compact tiles with the folio row yielding so at least two fit.
+
+FORM: Code-led inside the established world; split threshold lowered 88 -> 80. No tile animation: fold/unfold and accordion expand/collapse are instant state changes (the earlier spring easing was removed at the user's request as slow and purposeless); selection and inspector swaps are instant. Idle meter length encodes age statically.
+
+FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
+
+### Open Question View (confirmed shape brief)
+
+Scope of this contract: the project-local Questions page only. It mirrors the Decisions page grammar inside the established Docket Desk world.
+
+THESIS: The open questions as a queue, in the TUI. Shift-Q opens them critical-first; the preview and detail pages carry the full question, its context, and its anchors, and Enter jumps to the anchored task.
+
+OWN-WORLD: Docket Desk unchanged — priority stamps (critical coral, high amber, medium/low muted), double-ruled focused list card, worded legend-free rows, terminal ground.
+
+STORY: The developer presses Q anywhere, scans the queue by priority, reads the full question and context in the preview, and jumps to the anchored task when the question is about live work.
+
+FIRST VIEWPORT: At 80+ columns a split deck: QUESTIONS list (40%, clamped 30-50) with priority-stamped rows beside the selected question's case file (stamp row, QUESTION, TASK/RELEASE/CREATED facts, CONTEXT, SCOPES). Below 80 one list card; Enter opens the full-width detail. At 60x12 one list card, stamp + ID + truncated text per row.
+
+FORM: Code-led; Q opens from any deck page (not while searching, confirming, or in help/actions) remembering its origin (Esc returns), open questions first with an `a` toggle to include resolved (open-first ordering, `QUESTIONS · ALL` title), read-only except the anchor jump. Resolving stays on the CLI. Seed: none (pinned) "Shift-Q from anywhere, open only (Recommended)".
+
+FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
+
+### Releases Register + Task Artifacts (confirmed shape brief)
+
+Scope of this contract: a read-only Releases page (`pageReleases`/`pageRelease` in `internal/tui`, opened with `3`) and an `ARTIFACTS` section in the existing task case file. No release cutting, no artifact promotion/opening, no Glance queue: those stay on the CLI and arrive only with their services.
+
+THESIS: The milestone register, browsable. Planned releases sort before cut ones; a planned release with unfinished work or an open critical question is stamped BLOCKED in words, never by colour alone.
+
+OWN-WORLD: Docket Desk unchanged — status stamps (PLANNED muted, BLOCKED coral, CUT done, FORCED amber), double-ruled focused list card, selected row filled, terminal ground. Artifact rows carry their visibility word (`DURABLE`/`LOCAL`) so local quarantine never reads as tracked.
+
+STORY: The developer presses 3 from any deck page, scans the register (stamp, name, version), and reads one release's case file: its facts, its work set with live task statuses, what blocks it, and its open questions — then Esc back to the list, Esc again to the page they came from.
+
+FIRST VIEWPORT: At 80+ columns a split deck: RELEASES list (40%, clamped 30-50) beside the selected release's case file (stamp row, VERSION/CREATED/CUT/COMMIT/TAG/REMOTE facts, TASKS work set, BLOCKERS when blocked, OPEN QUESTIONS, BODY when present). Below 80 one list card; Enter opens the full-width detail. At 60x12 one list card, stamp + name + version per row. Task detail gains an ARTIFACTS section (path, visibility word, caption) after PATH SCOPES, and the task tile folio gains an `N ARTIFACTS` token when refs exist.
+
+FORM: Code-led; mirrors the Questions page grammar exactly (origin memory with Esc, j/k movement, instant swaps, no new motion, no writes of any kind). Read-only by construction: Enter never acts on a release. Seed: none (pinned) "add read only releases browsing and artifact refs in task detail".
+
+FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
