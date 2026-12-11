@@ -12,8 +12,11 @@ approved for this command.
 
 Read repository instructions and the relevant project and scoped context.
 Inspect related tasks, decisions, questions, source documentation, and current
-implementation. Read the [canonical protocol](protocol/v1.md) before writing
-managed documents. Confirm that a new Dyad workspace exists; if it does not,
+implementation. Create new tasks and decisions with `dyad prepare task` /
+`dyad prepare decision` (or the MCP equivalents) when the binary is
+available; read the [canonical protocol](protocol/v1.md) before direct
+file edits, other document kinds, or authoring without the binary.
+Confirm that a new Dyad workspace exists; if it does not,
 explain that initialization is separate and continue with a draft only when
 useful, without initializing automatically. Inspect CLI help for current
 deterministic capabilities.

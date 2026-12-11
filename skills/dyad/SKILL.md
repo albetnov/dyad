@@ -28,10 +28,15 @@ otherwise briefly describe these choices and ask which outcome the human wants.
 
 Read only the matching [command playbook](references/init.md) for `init`,
 [explore](references/explore.md), [plan](references/plan.md),
-[decide](references/decide.md), or [refine](references/refine.md). Read the
-[canonical protocol v1](references/protocol/v1.md) whenever you need to create
-or edit managed Dyad documents. That bundled file is a byte-identical offline
-copy of the canonical protocol; do not recreate its schemas, templates, or
+[decide](references/decide.md), or [refine](references/refine.md). Prefer
+the deterministic creation operations when the binary is available —
+`dyad prepare task` / `dyad prepare decision` (MCP `prepare_task` /
+`prepare_decision`) and `dyad question raise` — which generate valid
+frontmatter, identities, and timestamps. Read the
+[canonical protocol v1](references/protocol/v1.md) when you need to edit
+existing documents directly, create other document kinds, or author
+without the binary. That bundled file is a byte-identical offline copy of
+the canonical protocol; do not recreate its schemas, templates, or
 lifecycle rules here.
 
 ## Shared behavior

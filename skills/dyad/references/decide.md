@@ -9,8 +9,10 @@ an existing decision.
 ## Required context and preconditions
 
 Read repository instructions, relevant project and scoped context, related
-decisions, tasks, requirements, and supporting evidence. Read the
-[canonical protocol](protocol/v1.md) before authoring or updating a decision.
+decisions, tasks, requirements, and supporting evidence. Record new
+decisions with `dyad prepare decision` (or MCP `prepare_decision`) when the
+binary is available; read the [canonical protocol](protocol/v1.md) before
+direct edits, supersession links, or authoring without the binary.
 Confirm whether the human is asking for analysis, a recommendation, or a
 recording of an already authorized choice.
 
