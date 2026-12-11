@@ -74,6 +74,17 @@ lifecycle rules here.
   when available. State clearly when the binary, a needed capability, or
   validation is unavailable; never claim an operation or validation succeeded
   when it did not.
+- Lease handling for agents in the owning worktree: `dyad task` lifecycle
+  commands resolve the stored lease automatically, so `--lease` is optional
+  there (still record the lease token from `claim` as a fallback). The
+  default claim session persists per worktree. If you edit a claimed task —
+  including flipping acceptance criteria to satisfied before completing —
+  digest-guarded operations fail with a conflict naming the remedy: pass
+  `--accept-revision` (heartbeat/complete/transition/release) or run
+  `dyad task accept-revision TASK --digest <current>` to rebind after
+  reviewing the current file. `dyad task recover --confirm-owner-stopped`
+  reclaims immediately in the lease's own worktree; foreign leases still
+  need expiry or an acknowledged transfer.
 
 If the binary is absent, semantic investigation and draft specifications may
 continue when their format is known. Do not imitate initialization, validation,

@@ -467,6 +467,8 @@ Investigate:
 - Interrupted execution recovery.
 - Conflicting assignments.
 
+Lease operation must stay usable by autonomous agents without weakening those guarantees: same-worktree callers resolve their stored lease without token plumbing, session identity persists per worktree, an owner reclaiming its own worktree's lease does not wait for expiry, and an explicit accept-revision attestation rebinds a lease after the owner edits its task (including flipping acceptance criteria) — all journaled, with foreign takeover still requiring expiry or acknowledged transfer.
+
 A critical distinction must be maintained between open and guarded operations.
 
 Open operations allow agents and humans to directly edit Markdown documents.

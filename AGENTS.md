@@ -22,15 +22,18 @@ CLI workflow; the skill does not migrate Classic data implicitly.
    applicable context it identifies.
 2. Follow the task's scope and acceptance criteria. Use `dyad ready` and
    `dyad task claim TASK_UUID` for guarded local ownership; retain the returned
-   lease for lifecycle operations. Initialize or recover the coordinator only
+   lease for lifecycle operations (same-worktree CLI commands also resolve
+   the stored lease when `--lease` is omitted). Initialize or recover the coordinator only
    after the required operator acknowledgement that no prior worker remains.
 3. Record questions that gate work and consequential architecture decisions as
    workspace documents. Record routine choices, progress, and deferrals in the
    task; link durable evidence when traceability warrants it.
 4. Edit workspace documents through the filesystem and run `dyad validate`.
-   Complete a claimed task with `dyad task complete TASK_UUID --lease LEASE`
-   only when every acceptance criterion has evidence and no reachable work
-   remains.
+   Complete a claimed task with `dyad task complete TASK_UUID` (add
+   `--lease LEASE` only when resolving outside the owning worktree) only when
+   every acceptance criterion has evidence and no reachable work remains.
+   If the completion reports a revision conflict because you flipped
+   criteria in the task file, retry with `--accept-revision`.
 
 ## 1. Non-negotiables
 
