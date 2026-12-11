@@ -535,3 +535,70 @@ func TestQuestionCheckReleaseGate(t *testing.T) {
 		t.Fatalf("validate exit=%d stdout=%q", code, out.String())
 	}
 }
+
+func TestPrepareCommandsEndToEnd(t *testing.T) {
+	root := initGitRepo(t)
+	var out, errOut bytes.Buffer
+	run := func(args ...string) int {
+		out.Reset()
+		errOut.Reset()
+		return Execute(t.Context(), args, &out, &errOut)
+	}
+	if code := run("init", root); code != 0 {
+		t.Fatalf("init exit=%d stderr=%q", code, errOut.String())
+	}
+	if code := run("prepare", "task", "--path", root, "--title=Ship the preview", "--criteria=Preview ships.", "--criteria=Docs updated.", "--scope=internal/cli/**", "--body=## Objective\n\nShip it."); code != 0 {
+		t.Fatalf("prepare task exit=%d stdout=%q stderr=%q", code, out.String(), errOut.String())
+	}
+	if !strings.Contains(out.String(), "Ship the preview") || !strings.Contains(out.String(), ".dyad/tasks/ship-the-preview.md") {
+		t.Fatalf("prepare task output must name the task and path: %q", out.String())
+	}
+
+	// JSON shape and similar-title reporting on a second prepare.
+	if code := run("prepare", "task", "--path", root, "--json", "--title=Ship the preview", "--criteria=Second scope."); code != 0 {
+		t.Fatalf("second prepare task exit=%d stderr=%q", code, errOut.String())
+	}
+	var prepared struct {
+		Task struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+			Path   string `json:"path"`
+		} `json:"task"`
+		Similar []struct {
+			ID string `json:"id"`
+		} `json:"similar"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &prepared); err != nil {
+		t.Fatalf("prepare task json: %v %q", err, out.String())
+	}
+	if prepared.Task.Status != "unassigned" || prepared.Task.Path == "" || len(prepared.Similar) != 1 {
+		t.Fatalf("unexpected prepared json: %+v", prepared)
+	}
+
+	// Criteria are required; the error must be reported, not a silent stub.
+	if code := run("prepare", "task", "--path", root, "--title=No criteria"); code == 0 {
+		t.Fatalf("prepare task without criteria succeeded: %q", out.String())
+	}
+
+	if code := run("prepare", "decision", "--path", root, "--title=Use SQLite", "--context=Cache index.", "--option=SQLite", "--option=JSON files", "--decision=Use SQLite.", "--consequences=Single file."); code != 0 {
+		t.Fatalf("prepare decision exit=%d stdout=%q stderr=%q", code, out.String(), errOut.String())
+	}
+	if !strings.Contains(out.String(), "proposed") || !strings.Contains(out.String(), "Use SQLite") {
+		t.Fatalf("prepare decision output must describe the proposed decision: %q", out.String())
+	}
+	if code := run("prepare", "decision", "--path", root, "--json", "--title=Accepted choice", "--decision=Ship it.", "--accepted"); code != 0 {
+		t.Fatalf("prepare accepted decision exit=%d stderr=%q", code, errOut.String())
+	}
+	var accepted struct {
+		Decision struct {
+			Status    string `json:"status"`
+			DecidedAt string `json:"decided_at"`
+		} `json:"decision"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &accepted); err != nil || accepted.Decision.Status != "accepted" || accepted.Decision.DecidedAt == "" {
+		t.Fatalf("accepted decision json: %v %+v %q", err, accepted, out.String())
+	}
+	if code := run("validate", root); code != 0 {
+		t.Fatalf("validate exit=%d stdout=%q", code, out.String())
+	}
+}

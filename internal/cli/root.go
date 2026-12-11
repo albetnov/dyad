@@ -78,6 +78,7 @@ func NewRootCommand(out, errOut io.Writer, extensions ...*cobra.Command) *cobra.
 		newIndexCommand(git, out),
 		newReadyCommand(git, out),
 		newQuestionCommand(service, out),
+		newPrepareCommand(service, out),
 		newCoordinationCommand(git, out, errOut),
 		newTaskCoordinationCommand(git, service, out, errOut),
 		newTUICommand(git, out, errOut),
