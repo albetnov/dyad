@@ -39,6 +39,30 @@ type completeInput struct {
 	LeaseID string `json:"lease_id" jsonschema:"current lease token returned by claim_task"`
 }
 
+type prepareTaskInput struct {
+	Path         string   `json:"path,omitempty" jsonschema:"repository path; defaults to the server working directory"`
+	Title        string   `json:"title" jsonschema:"task title"`
+	Body         string   `json:"body,omitempty" jsonschema:"optional Markdown body; generated Objective skeleton when omitted"`
+	Criteria     []string `json:"criteria" jsonschema:"measurable acceptance criteria; at least one required, each starts unsatisfied"`
+	ParentID     string   `json:"parent_id,omitempty" jsonschema:"parent task UUIDv7"`
+	DependsOn    []string `json:"depends_on,omitempty" jsonschema:"dependency task UUIDv7s"`
+	DecisionRefs []string `json:"decision_refs,omitempty" jsonschema:"linked decision UUIDv7s"`
+	ReleaseID    string   `json:"release_id,omitempty" jsonschema:"release UUIDv7 this task belongs to"`
+	PathScopes   []string `json:"path_scopes,omitempty" jsonschema:"workspace-relative path scopes or globs"`
+}
+
+type prepareDecisionInput struct {
+	Path         string   `json:"path,omitempty" jsonschema:"repository path; defaults to the server working directory"`
+	Title        string   `json:"title" jsonschema:"decision title"`
+	Context      string   `json:"context,omitempty" jsonschema:"context or problem the decision addresses"`
+	Options      []string `json:"options_considered,omitempty" jsonschema:"options considered"`
+	Decision     string   `json:"decision,omitempty" jsonschema:"chosen decision text; omit while undecided"`
+	Consequences string   `json:"consequences,omitempty" jsonschema:"expected consequences"`
+	PathScopes   []string `json:"path_scopes,omitempty" jsonschema:"workspace-relative path scopes or globs"`
+	Body         string   `json:"body,omitempty" jsonschema:"optional Markdown body; generated Context/Decision/Consequences sections when omitted"`
+	Accepted     bool     `json:"accepted,omitempty" jsonschema:"set only when a human explicitly agreed to this decision; otherwise recorded as proposed"`
+}
+
 type raiseQuestionInput struct {
 	Path       string   `json:"path,omitempty" jsonschema:"repository path; defaults to the server working directory"`
 	Question   string   `json:"question" jsonschema:"verbatim open question text"`
@@ -223,6 +247,86 @@ func registerTypedTools(server *sdk.Server) {
 			args = append(args, "--", in.ReleaseID)
 			return runTyped[workspace.ReleaseCheckResult](ctx, args)
 		})
+	sdk.AddTool(server, &sdk.Tool{Name: "prepare_task", Description: "Create a new validated task document in its initial (unassigned) state with generated UUIDv7 identity and timestamps; no hand-authored frontmatter. References are validated against the workspace. Similar existing task titles are reported. Direct filesystem authoring remains supported."},
+		func(ctx context.Context, _ *sdk.CallToolRequest, in prepareTaskInput) (*sdk.CallToolResult, workspace.PrepareTaskResult, error) {
+			if strings.TrimSpace(in.Title) == "" {
+				return nil, workspace.PrepareTaskResult{}, fmt.Errorf("title is required")
+			}
+			if err := checkIDs(in.ParentID, "parent_id"); err != nil {
+				return nil, workspace.PrepareTaskResult{}, err
+			}
+			for _, id := range in.DependsOn {
+				if err := checkID(id, "depends_on"); err != nil {
+					return nil, workspace.PrepareTaskResult{}, err
+				}
+			}
+			for _, id := range in.DecisionRefs {
+				if err := checkID(id, "decision_refs"); err != nil {
+					return nil, workspace.PrepareTaskResult{}, err
+				}
+			}
+			if err := checkIDs(in.ReleaseID, "release_id"); err != nil {
+				return nil, workspace.PrepareTaskResult{}, err
+			}
+			args := []string{"prepare", "task", "--json", "--title=" + in.Title}
+			if in.Path != "" {
+				args = append(args, "--path="+in.Path)
+			}
+			if in.Body != "" {
+				args = append(args, "--body="+in.Body)
+			}
+			for _, criterion := range in.Criteria {
+				args = append(args, "--criteria="+criterion)
+			}
+			if in.ParentID != "" {
+				args = append(args, "--parent="+in.ParentID)
+			}
+			for _, id := range in.DependsOn {
+				args = append(args, "--depends-on="+id)
+			}
+			for _, id := range in.DecisionRefs {
+				args = append(args, "--decision-ref="+id)
+			}
+			if in.ReleaseID != "" {
+				args = append(args, "--release="+in.ReleaseID)
+			}
+			for _, scope := range in.PathScopes {
+				args = append(args, "--scope="+scope)
+			}
+			return runTyped[workspace.PrepareTaskResult](ctx, args)
+		})
+	sdk.AddTool(server, &sdk.Tool{Name: "prepare_decision", Description: "Create a new validated decision document with generated UUIDv7 identity and timestamps; no hand-authored frontmatter. Recorded as proposed unless accepted=true asserts explicit human agreement. Direct filesystem authoring remains supported."},
+		func(ctx context.Context, _ *sdk.CallToolRequest, in prepareDecisionInput) (*sdk.CallToolResult, workspace.PrepareDecisionResult, error) {
+			if strings.TrimSpace(in.Title) == "" {
+				return nil, workspace.PrepareDecisionResult{}, fmt.Errorf("title is required")
+			}
+			args := []string{"prepare", "decision", "--json", "--title=" + in.Title}
+			if in.Path != "" {
+				args = append(args, "--path="+in.Path)
+			}
+			if in.Context != "" {
+				args = append(args, "--context="+in.Context)
+			}
+			for _, option := range in.Options {
+				args = append(args, "--option="+option)
+			}
+			if in.Decision != "" {
+				args = append(args, "--decision="+in.Decision)
+			}
+			if in.Consequences != "" {
+				args = append(args, "--consequences="+in.Consequences)
+			}
+			for _, scope := range in.PathScopes {
+				args = append(args, "--scope="+scope)
+			}
+			if in.Accepted {
+				args = append(args, "--accepted")
+			}
+			if in.Body != "" {
+				args = append(args, "--body="+in.Body)
+			}
+			return runTyped[workspace.PrepareDecisionResult](ctx, args)
+		})
 	sdk.AddTool(server, &sdk.Tool{Name: "complete_task", Description: "Complete a claimed task after workspace validation, revision, dependency and acceptance-criteria checks. A current lease token is required."},
 		func(ctx context.Context, _ *sdk.CallToolRequest, in completeInput) (*sdk.CallToolResult, completion, error) {
 			if err := checkID(in.TaskID, "task_id"); err != nil {
@@ -238,6 +342,14 @@ func registerTypedTools(server *sdk.Server) {
 			args = append(args, "--", in.TaskID)
 			return runTyped[completion](ctx, args)
 		})
+}
+
+// checkIDs validates an optional ID: empty is allowed.
+func checkIDs(value, field string) error {
+	if value == "" {
+		return nil
+	}
+	return checkID(value, field)
 }
 
 func checkID(value, field string) error {

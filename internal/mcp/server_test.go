@@ -98,7 +98,7 @@ func TestTypedTaskWorkflow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantTools := map[string]bool{"validate_workspace": false, "resolve_context": false, "claim_task": false, "complete_task": false, "workspace": false, "coordination": false}
+	wantTools := map[string]bool{"validate_workspace": false, "resolve_context": false, "claim_task": false, "complete_task": false, "prepare_task": false, "prepare_decision": false, "workspace": false, "coordination": false}
 	for _, tool := range listing.Tools {
 		if _, ok := wantTools[tool.Name]; ok {
 			wantTools[tool.Name] = true
@@ -127,6 +127,21 @@ func TestTypedTaskWorkflow(t *testing.T) {
 		}
 	}
 	result := call("workspace", input{Operation: "init", Arguments: []string{root}})
+	requireOK(result)
+	result = call("prepare_task", prepareTaskInput{Path: root, Title: "Ship the preview", Criteria: []string{"Preview ships."}, PathScopes: []string{"internal/cli/**"}})
+	requireOK(result)
+	if !strings.Contains(fmt.Sprint(result.StructuredContent), ".dyad/tasks/ship-the-preview.md") {
+		t.Fatalf("prepare_task missing prepared task: %+v", result)
+	}
+	if got := call("prepare_task", prepareTaskInput{Path: root, Title: "No criteria"}); !got.IsError {
+		t.Fatal("prepare_task without criteria should fail")
+	}
+	result = call("prepare_decision", prepareDecisionInput{Path: root, Title: "Use SQLite", Context: "Cache index.", Decision: "Use SQLite.", Consequences: "Single file."})
+	requireOK(result)
+	if !strings.Contains(fmt.Sprint(result.StructuredContent), "proposed") {
+		t.Fatalf("prepare_decision should record a proposed decision: %+v", result)
+	}
+	result = call("workspace", input{Operation: "prepare task", Arguments: []string{"--path", root, "--title=Legacy gateway task", "--criteria=Via gateway."}})
 	requireOK(result)
 	requireOK(call("coordination", input{Operation: "coord init", Arguments: []string{root, "--confirm-no-prior-workers"}}))
 	const taskID = "0190a219-7c00-7000-8000-000000000081"
