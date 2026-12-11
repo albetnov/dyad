@@ -56,5 +56,6 @@ accepted by the operator in-session):
   with migration/promotion warnings and remediation (shrink under the limit,
   or operator-managed external storage linked by URL + sha256). Dyad does
   not upload, fetch, or hold credentials in preview1.
-- Remaining enforcement follow-up: over-limit validation warning and the
-  size-named migration quarantine reason (see DEC-133).
+- Enforcement implemented with the decision: `artifact_too_large` validation
+  warning for over-limit durable artifacts (not for local ones) and a
+  size-named migration quarantine warning (see DEC-133).

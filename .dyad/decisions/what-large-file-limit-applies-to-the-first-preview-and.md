@@ -60,10 +60,10 @@ consequences: >-
   oversized items instead of copying them into tracked content, and an
   over-limit durable artifact found in a checkout is a validation warning,
   not silent acceptance. DEC-132 archive compaction is unaffected: text
-  packs never use Git LFS either. Remaining enforcement work for the preview:
-  emit the over-limit warning from validation and name the size reason in
-  migration reporting; until then migration's quarantine-everything default
-  already keeps oversized payloads out of tracked content.
+  packs never use Git LFS either. Enforcement is implemented: validation
+  emits an `artifact_too_large` warning for durable artifacts over the limit
+  (local artifacts do not warn), and migration reporting names the size when
+  an attachment stays quarantined for exceeding it.
 decided_at: "2026-12-11T11:01:10Z"
 superseded_at: null
 superseded_by_id: null
@@ -131,12 +131,14 @@ per-workspace configurability can be revisited with usage evidence.
   sha256, size) or a different fixed limit requires a new recorded decision
   and, for the reference form, a protocol revision.
 
-Enforcement follow-up before the preview claims the policy end to end:
-validation warns on a durable artifact over 1 MiB, and migration reporting
-names size as the quarantine reason for oversized attachments. Until that
-lands, the existing defaults already hold the line that matters most:
-migration quarantines every attachment regardless of size, and there is no
-promotion command that could copy an oversized file into tracked content.
+Enforcement (implemented with this decision): validation warns
+(`artifact_too_large`, warning severity) on a durable artifact over 1 MiB
+and does not warn for local artifacts; migration reporting names size as
+the quarantine reason for oversized attachments. The defaults underneath
+already held the line: migration quarantines every attachment regardless
+of size, and there is no promotion command that could copy an oversized
+file into tracked content. A general quarantine/promote command remains
+future work, not a preview requirement.
 
 ## Consequences
 
