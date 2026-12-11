@@ -356,6 +356,19 @@ When upgrading from `dyad-planning` and `dyad-migration`, setup preserves and
 reports modified or unowned files, and handles setup-owned unchanged content
 through a reviewed upgrade plan.
 
+New task and decision documents can be created deterministically with
+`dyad prepare task|decision` (MCP `prepare_task`, `prepare_decision`)
+instead of hand-authored frontmatter: identities and timestamps are
+generated, references (parent, dependencies, decision links, release) and
+path scopes are validated before writing, and the file is allocated without
+clobbering an existing document. A prepared task starts `unassigned` with
+every acceptance criterion unsatisfied; a prepared decision starts
+`proposed` unless a human has explicitly agreed, in which case `accepted`
+records that agreement. Similar existing task titles are reported at
+creation. Direct Markdown authoring remains a supported open operation,
+and the protocol copy in the skill remains the fallback when no binary is
+available.
+
 Open questions are tracked as first-class documents under
 `.dyad/questions/`. The CLI (`dyad question raise|list|show|resolve|
 check-release`) and the MCP tools (`raise_open_question`,

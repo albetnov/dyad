@@ -97,6 +97,8 @@ The local coordinator ID is stored under the Git common directory, each worktree
 
 Open operations deliberately include filesystem authoring. People and agents may create tasks; edit descriptive fields, scopes, criteria, context, references, progress notes, and proposed lifecycle values; and author or revise decisions and questions. Subsequent validation reports malformed schemas, missing references, duplicates, dependency cycles, and static lifecycle inconsistencies. Direct editing is not locked or prevented.
 
+Deterministic creation is available as a convenience on the same open-operation boundary: `dyad prepare task|decision` (MCP `prepare_task`, `prepare_decision`) encodes a new document in `internal/workspace` with generated UUIDv7 identity and timestamps, validates references against a valid snapshot, parses the encoded bytes before writing, and allocates the file without clobbering. Creation forces the initial lifecycle state (`unassigned` for tasks; `proposed` for decisions unless explicit human agreement is asserted); lifecycle transitions remain guarded operations. Questions use the analogous `dyad question raise`. Prepare never becomes the only authoring path: hand-written and migrated files remain valid, and validation stays authoritative.
+
 Guarded operations use shared domain logic and local coordinator state:
 
 | Operation | Required guard |
