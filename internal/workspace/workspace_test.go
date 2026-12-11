@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/albetnov/dyad/internal/document"
+	"github.com/google/uuid"
 )
 
 type fakeGit struct {
@@ -502,4 +503,178 @@ func hasCode(diagnostics []document.Diagnostic, code string) bool {
 		}
 	}
 	return false
+}
+
+func questionTestService(root string) *Service {
+	service := NewService(fakeGit{root: root, ignored: map[string]bool{}})
+	service.now = func() time.Time { return time.Date(2026, 12, 6, 0, 0, 0, 0, time.UTC) }
+	service.newID = func() (string, error) {
+		id, err := uuid.NewV7()
+		return id.String(), err
+	}
+	return service
+}
+
+func TestRaiseListResolveQuestion(t *testing.T) {
+	root := newTestRepo(t)
+	if _, err := testService(root).Init(context.Background(), root, false); err != nil {
+		t.Fatal(err)
+	}
+	const taskID = "0190a219-7c00-7000-8000-000000000081"
+	writeTask(t, filepath.Join(root, ".dyad"), "task.md", taskID, "")
+	if err := os.MkdirAll(filepath.Join(root, ".dyad", "tasks"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// writeTask wrote directly under .dyad; move it to the tasks directory.
+	if err := os.Rename(filepath.Join(root, ".dyad", "task.md"), filepath.Join(root, ".dyad", "tasks", "task.md")); err != nil {
+		t.Fatal(err)
+	}
+	service := questionTestService(root)
+	ctx := context.Background()
+
+	if _, err := service.RaiseQuestion(ctx, root, QuestionInput{Question: "Which cache?", Context: ""}); err == nil {
+		t.Fatal("raise without context succeeded")
+	}
+	if _, err := service.RaiseQuestion(ctx, root, QuestionInput{Question: "Which cache?", Context: "Blocks index work.", Priority: "urgent"}); err == nil {
+		t.Fatal("raise with invalid priority succeeded")
+	}
+	if _, err := service.RaiseQuestion(ctx, root, QuestionInput{Question: "Which cache?", Context: "Blocks index work.", TaskID: "0190a219-7c00-7000-8000-000000000099"}); err == nil {
+		t.Fatal("raise with missing task anchor succeeded")
+	}
+
+	raised, err := service.RaiseQuestion(ctx, root, QuestionInput{
+		Question: "Which storage engine should the cache use?", Context: "Blocks index implementation.",
+		Priority: "high", TaskID: taskID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raised.Question.Status != "open" || raised.Question.TaskID != taskID || !strings.HasPrefix(raised.Question.Path, ".dyad/questions/") {
+		t.Fatalf("unexpected raised question: %+v", raised.Question)
+	}
+	if report, err := service.Validate(ctx, root); err != nil || !report.Valid {
+		t.Fatalf("workspace invalid after raise: %+v %v", report.Diagnostics, err)
+	}
+
+	// Exact duplicate (case/punctuation-insensitive) is rejected with the existing record.
+	_, err = service.RaiseQuestion(ctx, root, QuestionInput{Question: "which storage engine should the cache use!", Context: "Duplicate attempt."})
+	if !errors.Is(err, ErrDuplicateQuestion) {
+		t.Fatalf("duplicate error = %v, want ErrDuplicateQuestion", err)
+	}
+	var duplicate *DuplicateQuestionError
+	if !errors.As(err, &duplicate) || duplicate.Existing.ID != raised.Question.ID || !strings.Contains(duplicate.Existing.Question, "storage engine") {
+		t.Fatalf("duplicate payload = %+v, want existing question", duplicate)
+	}
+
+	// Near duplicate is created but reported as similar.
+	similar, err := service.RaiseQuestion(ctx, root, QuestionInput{Question: "Which storage engine should the cache use for indexing?", Context: "Related decision."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundSimilar := false
+	for _, candidate := range similar.Similar {
+		if candidate.ID == raised.Question.ID {
+			foundSimilar = true
+		}
+	}
+	if !foundSimilar {
+		t.Fatalf("near duplicate not reported similar: %+v", similar.Similar)
+	}
+
+	critical, err := service.RaiseQuestion(ctx, root, QuestionInput{Question: "Ship without migration warning?", Context: "Release gate.", Priority: "critical"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	open, err := service.ListQuestions(ctx, root, "open")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(open) != 3 || open[0].ID != critical.Question.ID {
+		t.Fatalf("open list order = %+v, want critical first", open)
+	}
+
+	resolved, err := service.ResolveQuestion(ctx, root, raised.Question.ID, ResolveQuestionInput{Decision: "Use SQLite.", Consequences: "Single file."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolved.Decision.Status != "proposed" || resolved.Question.Status != "resolved" || resolved.Question.ResolutionDecisionID != resolved.Decision.ID {
+		t.Fatalf("unexpected resolution: %+v", resolved)
+	}
+	if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(resolved.Decision.Path))); err != nil {
+		t.Fatalf("decision file missing: %v", err)
+	}
+	if report, err := service.Validate(ctx, root); err != nil || !report.Valid {
+		t.Fatalf("workspace invalid after resolve: %+v %v", report.Diagnostics, err)
+	}
+	if _, err := service.ResolveQuestion(ctx, root, raised.Question.ID, ResolveQuestionInput{Decision: "Again."}); !errors.Is(err, ErrQuestionResolved) {
+		t.Fatalf("second resolve error = %v, want ErrQuestionResolved", err)
+	}
+
+	accepted, err := service.ResolveQuestion(ctx, root, critical.Question.ID, ResolveQuestionInput{Decision: "Warn loudly.", Accepted: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if accepted.Decision.Status != "accepted" {
+		t.Fatalf("accepted resolution status = %s", accepted.Decision.Status)
+	}
+	got, err := service.GetQuestion(ctx, root, raised.Question.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != "resolved" || got.Context != "Blocks index implementation." {
+		t.Fatalf("stored question = %+v", got)
+	}
+	if _, err := service.GetQuestion(ctx, root, "0190a219-7c00-7000-8000-000000000099"); !errors.Is(err, ErrQuestionNotFound) {
+		t.Fatalf("missing question error = %v", err)
+	}
+}
+
+func TestCheckReleaseGatesOnCriticalQuestions(t *testing.T) {
+	root := newTestRepo(t)
+	if _, err := testService(root).Init(context.Background(), root, false); err != nil {
+		t.Fatal(err)
+	}
+	const releaseID = "0190a219-7c00-7000-8000-0000000000aa"
+	releaseDir := filepath.Join(root, ".dyad", "releases")
+	if err := os.MkdirAll(releaseDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	release := "---\nschema: dyad/release@1\nid: " + releaseID + "\nname: Preview\nversion_tag: v1.0.0-preview.1\nstatus: planned\ntask_ids: []\nquestion_ids: []\nforced: false\ncut_at: null\ngit_commit: \"\"\ngit_tag: \"\"\ngit_remote_url: \"\"\ncreated_at: \"2026-12-06T00:00:00Z\"\nupdated_at: \"2026-12-06T00:00:00Z\"\n---\n"
+	if err := os.WriteFile(filepath.Join(releaseDir, "preview.md"), []byte(release), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	service := questionTestService(root)
+	ctx := context.Background()
+	if _, err := service.RaiseQuestion(ctx, root, QuestionInput{Question: "Ordinary question?", Context: "Not blocking.", Priority: "high", ReleaseID: releaseID}); err != nil {
+		t.Fatal(err)
+	}
+	result, err := service.CheckRelease(ctx, root, releaseID, false)
+	if err != nil || len(result.Blockers) != 0 {
+		t.Fatalf("non-critical check = %+v, %v", result, err)
+	}
+	if _, err := service.RaiseQuestion(ctx, root, QuestionInput{Question: "Blocking question?", Context: "Blocks release.", Priority: "critical", ReleaseID: releaseID}); err != nil {
+		t.Fatal(err)
+	}
+	result, err = service.CheckRelease(ctx, root, releaseID, false)
+	if !errors.Is(err, ErrReleaseBlocked) || len(result.Blockers) != 1 {
+		t.Fatalf("blocked check = %+v, %v", result, err)
+	}
+	result, err = service.CheckRelease(ctx, root, releaseID, true)
+	if err != nil || !result.Forced || !result.Overridden {
+		t.Fatalf("forced check = %+v, %v", result, err)
+	}
+	contents, err := os.ReadFile(filepath.Join(releaseDir, "preview.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(contents), "forced: true") {
+		t.Fatalf("release override not recorded: %s", contents)
+	}
+	if report, err := service.Validate(ctx, root); err != nil || !report.Valid {
+		t.Fatalf("workspace invalid after force: %+v %v", report.Diagnostics, err)
+	}
+	result, err = service.CheckRelease(ctx, root, releaseID, false)
+	if err != nil || !result.Overridden || len(result.Blockers) != 1 {
+		t.Fatalf("recheck = %+v, %v", result, err)
+	}
 }
