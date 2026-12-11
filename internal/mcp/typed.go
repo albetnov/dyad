@@ -34,9 +34,10 @@ type claimInput struct {
 }
 
 type completeInput struct {
-	Path    string `json:"path,omitempty" jsonschema:"repository path; defaults to the server working directory"`
-	TaskID  string `json:"task_id" jsonschema:"canonical task UUID"`
-	LeaseID string `json:"lease_id" jsonschema:"current lease token returned by claim_task"`
+	Path           string `json:"path,omitempty" jsonschema:"repository path; defaults to the server working directory"`
+	TaskID         string `json:"task_id" jsonschema:"canonical task UUID"`
+	LeaseID        string `json:"lease_id,omitempty" jsonschema:"current lease token; omit to resolve this worktree's stored lease"`
+	AcceptRevision bool   `json:"accept_revision,omitempty" jsonschema:"rebind to the current task revision instead of failing on digest mismatch (for example after flipping acceptance criteria)"`
 }
 
 type prepareTaskInput struct {
@@ -327,15 +328,21 @@ func registerTypedTools(server *sdk.Server) {
 			}
 			return runTyped[workspace.PrepareDecisionResult](ctx, args)
 		})
-	sdk.AddTool(server, &sdk.Tool{Name: "complete_task", Description: "Complete a claimed task after workspace validation, revision, dependency and acceptance-criteria checks. A current lease token is required."},
+	sdk.AddTool(server, &sdk.Tool{Name: "complete_task", Description: "Complete a claimed task after workspace validation, revision, dependency and acceptance-criteria checks. The lease resolves from this worktree when lease_id is omitted."},
 		func(ctx context.Context, _ *sdk.CallToolRequest, in completeInput) (*sdk.CallToolResult, completion, error) {
 			if err := checkID(in.TaskID, "task_id"); err != nil {
 				return nil, completion{}, err
 			}
-			if strings.TrimSpace(in.LeaseID) == "" {
-				return nil, completion{}, fmt.Errorf("lease_id is required")
+			if err := checkIDs(in.LeaseID, "lease_id"); err != nil {
+				return nil, completion{}, err
 			}
-			args := []string{"task", "complete", "--json", "--lease=" + in.LeaseID}
+			args := []string{"task", "complete", "--json"}
+			if in.LeaseID != "" {
+				args = append(args, "--lease="+in.LeaseID)
+			}
+			if in.AcceptRevision {
+				args = append(args, "--accept-revision")
+			}
 			if in.Path != "" {
 				args = append(args, "--path="+in.Path)
 			}
