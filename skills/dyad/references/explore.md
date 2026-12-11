@@ -51,7 +51,11 @@ evidence-backed answer or the remaining uncertainty and next decision are
 clear, and durable findings are discoverable when persistence was warranted.
 Unresolved questions you name in your report must also be discoverable from
 the persisted findings or context links; a chat-only caveat is not persisted
-knowledge.
+knowledge. Describe each such question in full in your report (verbatim text,
+priority, anchor, what it blocks, options or a recommendation) and invite an
+in-session answer, per the shared reporting rule in SKILL.md; if persisted as
+a question document, quote its text rather than only reporting that it was
+recorded.
 
 ## Failure behavior
 

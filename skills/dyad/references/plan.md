@@ -67,9 +67,14 @@ representing the plan as consistent.
 Create only the canonical task, decision, question, and supporting documents
 needed for the requirements. Then run the existing Dyad validator. Summarize
 the intended outcome, created or updated documents, dependencies, unresolved
-questions, assumptions, and validation result. A successful plan is
-independently understandable by a fresh executor without the planning
-conversation.
+questions, assumptions, and validation result. Describe each unresolved
+question in full in that summary — verbatim text, priority, anchor, what it
+blocks, and options or a recommendation where you have one — and invite the
+human to answer in the session; a count, bare IDs, or "see the documents" do
+not satisfy this. If the human answers, record the decision and resolve the
+question in the same session and confirm back; if they defer, state
+explicitly that it remains open. A successful plan is independently
+understandable by a fresh executor without the planning conversation.
 
 ## Completion and failure behavior
 
