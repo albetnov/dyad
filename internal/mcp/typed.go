@@ -39,6 +39,42 @@ type completeInput struct {
 	LeaseID string `json:"lease_id" jsonschema:"current lease token returned by claim_task"`
 }
 
+type raiseQuestionInput struct {
+	Path       string   `json:"path,omitempty" jsonschema:"repository path; defaults to the server working directory"`
+	Question   string   `json:"question" jsonschema:"verbatim open question text"`
+	Context    string   `json:"context" jsonschema:"why this blocks or matters"`
+	Priority   string   `json:"priority,omitempty" jsonschema:"critical, high, medium (default), or low"`
+	TaskID     string   `json:"task_id,omitempty" jsonschema:"anchoring task UUIDv7"`
+	ReleaseID  string   `json:"release_id,omitempty" jsonschema:"anchoring release UUIDv7"`
+	PathScopes []string `json:"path_scopes,omitempty" jsonschema:"workspace-relative path scopes"`
+}
+
+type listQuestionsInput struct {
+	Path      string `json:"path,omitempty" jsonschema:"repository path; defaults to the server working directory"`
+	Status    string `json:"status,omitempty" jsonschema:"open, resolved, or omit for all"`
+	TaskID    string `json:"task_id,omitempty" jsonschema:"only questions anchored to this task UUIDv7"`
+	ReleaseID string `json:"release_id,omitempty" jsonschema:"only questions anchored to this release UUIDv7"`
+}
+
+type getQuestionInput struct {
+	Path       string `json:"path,omitempty" jsonschema:"repository path; defaults to the server working directory"`
+	QuestionID string `json:"question_id" jsonschema:"canonical question UUIDv7"`
+}
+
+type resolveQuestionInput struct {
+	Path         string `json:"path,omitempty" jsonschema:"repository path; defaults to the server working directory"`
+	QuestionID   string `json:"question_id" jsonschema:"canonical question UUIDv7"`
+	Decision     string `json:"decision" jsonschema:"chosen decision text"`
+	Consequences string `json:"consequences,omitempty" jsonschema:"expected consequences"`
+	Accepted     bool   `json:"accepted,omitempty" jsonschema:"set only when a human explicitly agreed to this decision; otherwise the decision is recorded as proposed"`
+}
+
+type checkReleaseInput struct {
+	Path      string `json:"path,omitempty" jsonschema:"repository path; defaults to the server working directory"`
+	ReleaseID string `json:"release_id" jsonschema:"canonical release UUIDv7"`
+	Force     bool   `json:"force,omitempty" jsonschema:"record forced=true on the release to override open critical blockers"`
+}
+
 type completion struct {
 	TaskID string `json:"task_id"`
 	Status string `json:"status"`
@@ -92,6 +128,100 @@ func registerTypedTools(server *sdk.Server) {
 			}
 			args = append(args, "--", in.TaskID)
 			return runTyped[coordination.Lease](ctx, args)
+		})
+	sdk.AddTool(server, &sdk.Tool{Name: "raise_open_question", Description: "File a consequential open question in .dyad/questions during any workflow when ambiguity materially affects scope, behavior, security, compatibility, or acceptance. After filing, describe the question in full in your session report (verbatim text, priority, anchor, what it blocks, options or recommendation), never only that it was recorded, a count, or its ID, and invite an in-session answer. Exact duplicates of open questions are rejected with the existing question in the error."},
+		func(ctx context.Context, _ *sdk.CallToolRequest, in raiseQuestionInput) (*sdk.CallToolResult, workspace.RaiseResult, error) {
+			args := []string{"question", "raise", "--json", "--question=" + in.Question, "--context=" + in.Context}
+			if in.Path != "" {
+				args = append(args, "--path="+in.Path)
+			}
+			if in.Priority != "" {
+				args = append(args, "--priority="+in.Priority)
+			}
+			if in.TaskID != "" {
+				if err := checkID(in.TaskID, "task_id"); err != nil {
+					return nil, workspace.RaiseResult{}, err
+				}
+				args = append(args, "--task="+in.TaskID)
+			}
+			if in.ReleaseID != "" {
+				if err := checkID(in.ReleaseID, "release_id"); err != nil {
+					return nil, workspace.RaiseResult{}, err
+				}
+				args = append(args, "--release="+in.ReleaseID)
+			}
+			for _, scope := range in.PathScopes {
+				args = append(args, "--scope="+scope)
+			}
+			return runTyped[workspace.RaiseResult](ctx, args)
+		})
+	sdk.AddTool(server, &sdk.Tool{Name: "list_open_questions", Description: "List questions with full text, open first then priority. Anchored open questions also surface through resolve_context for their task or release."},
+		func(ctx context.Context, _ *sdk.CallToolRequest, in listQuestionsInput) (*sdk.CallToolResult, []workspace.QuestionRecord, error) {
+			args := []string{"question", "list", "--json"}
+			if in.Path != "" {
+				args = append(args, "--path="+in.Path)
+			}
+			if in.Status != "" {
+				args = append(args, "--status="+in.Status)
+			}
+			if in.TaskID != "" {
+				if err := checkID(in.TaskID, "task_id"); err != nil {
+					return nil, nil, err
+				}
+				args = append(args, "--task="+in.TaskID)
+			}
+			if in.ReleaseID != "" {
+				if err := checkID(in.ReleaseID, "release_id"); err != nil {
+					return nil, nil, err
+				}
+				args = append(args, "--release="+in.ReleaseID)
+			}
+			return runTyped[[]workspace.QuestionRecord](ctx, args)
+		})
+	sdk.AddTool(server, &sdk.Tool{Name: "get_open_question", Description: "Show one question in full by canonical UUIDv7."},
+		func(ctx context.Context, _ *sdk.CallToolRequest, in getQuestionInput) (*sdk.CallToolResult, workspace.QuestionRecord, error) {
+			if err := checkID(in.QuestionID, "question_id"); err != nil {
+				return nil, workspace.QuestionRecord{}, err
+			}
+			args := []string{"question", "show", "--json"}
+			if in.Path != "" {
+				args = append(args, "--path="+in.Path)
+			}
+			args = append(args, "--", in.QuestionID)
+			return runTyped[workspace.QuestionRecord](ctx, args)
+		})
+	sdk.AddTool(server, &sdk.Tool{Name: "resolve_open_question", Description: "Record the decision resolving a question and link it back, usually after the human answers in-session. The decision is proposed unless accepted=true asserts explicit human agreement. Confirm the resolution, with question and decision text, in your session report."},
+		func(ctx context.Context, _ *sdk.CallToolRequest, in resolveQuestionInput) (*sdk.CallToolResult, workspace.ResolveResult, error) {
+			if err := checkID(in.QuestionID, "question_id"); err != nil {
+				return nil, workspace.ResolveResult{}, err
+			}
+			args := []string{"question", "resolve", "--json", "--decision=" + in.Decision}
+			if in.Path != "" {
+				args = append(args, "--path="+in.Path)
+			}
+			if in.Consequences != "" {
+				args = append(args, "--consequences="+in.Consequences)
+			}
+			if in.Accepted {
+				args = append(args, "--accepted")
+			}
+			args = append(args, "--", in.QuestionID)
+			return runTyped[workspace.ResolveResult](ctx, args)
+		})
+	sdk.AddTool(server, &sdk.Tool{Name: "check_release_questions", Description: "Report open critical questions blocking a release. With force=true, records forced=true on the release document as the override."},
+		func(ctx context.Context, _ *sdk.CallToolRequest, in checkReleaseInput) (*sdk.CallToolResult, workspace.ReleaseCheckResult, error) {
+			if err := checkID(in.ReleaseID, "release_id"); err != nil {
+				return nil, workspace.ReleaseCheckResult{}, err
+			}
+			args := []string{"question", "check-release", "--json"}
+			if in.Path != "" {
+				args = append(args, "--path="+in.Path)
+			}
+			if in.Force {
+				args = append(args, "--force")
+			}
+			args = append(args, "--", in.ReleaseID)
+			return runTyped[workspace.ReleaseCheckResult](ctx, args)
 		})
 	sdk.AddTool(server, &sdk.Tool{Name: "complete_task", Description: "Complete a claimed task after workspace validation, revision, dependency and acceptance-criteria checks. A current lease token is required."},
 		func(ctx context.Context, _ *sdk.CallToolRequest, in completeInput) (*sdk.CallToolResult, completion, error) {

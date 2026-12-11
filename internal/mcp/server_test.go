@@ -206,3 +206,107 @@ func TestTypedTaskWorkflow(t *testing.T) {
 		t.Fatal("missing lease must fail schema validation")
 	}
 }
+
+func TestTypedQuestionWorkflow(t *testing.T) {
+	root := t.TempDir()
+	if output, err := exec.Command("git", "init", "-q", root).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %s: %v", output, err)
+	}
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(t.TempDir(), "cache"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(t.TempDir(), "state"))
+	ctx := context.Background()
+	serverTransport, clientTransport := sdk.NewInMemoryTransports()
+	serverSession, err := NewServer().Connect(ctx, serverTransport, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = serverSession.Close() })
+	session, err := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "1"}, nil).Connect(ctx, clientTransport, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = session.Close() })
+	listing, err := session.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantTools := map[string]bool{"raise_open_question": false, "list_open_questions": false, "get_open_question": false, "resolve_open_question": false, "check_release_questions": false}
+	for _, tool := range listing.Tools {
+		if _, ok := wantTools[tool.Name]; ok {
+			wantTools[tool.Name] = true
+			if tool.InputSchema == nil || tool.OutputSchema == nil {
+				t.Fatalf("missing typed schema for %s", tool.Name)
+			}
+		}
+	}
+	for name, found := range wantTools {
+		if !found {
+			t.Fatalf("missing tool %s", name)
+		}
+	}
+	call := func(name string, args any) *sdk.CallToolResult {
+		t.Helper()
+		result, err := session.CallTool(ctx, &sdk.CallToolParams{Name: name, Arguments: args})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	requireOK := func(result *sdk.CallToolResult) {
+		t.Helper()
+		if result.IsError {
+			t.Fatalf("tool error: %+v", result.Content)
+		}
+	}
+	requireOK(call("workspace", input{Operation: "init", Arguments: []string{root}}))
+
+	result := call("raise_open_question", raiseQuestionInput{
+		Path: root, Question: "Which storage engine should the cache use?",
+		Context: "Blocks index implementation.", Priority: "high",
+	})
+	requireOK(result)
+	encoded, err := json.Marshal(result.StructuredContent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(encoded), "Which storage engine should the cache use?") {
+		t.Fatalf("raise result missing full question text: %s", encoded)
+	}
+	var raised struct {
+		Question struct {
+			ID string `json:"id"`
+		} `json:"question"`
+	}
+	if err := json.Unmarshal(encoded, &raised); err != nil || raised.Question.ID == "" {
+		t.Fatalf("raise result decode: %v %s", err, encoded)
+	}
+	duplicate := call("raise_open_question", raiseQuestionInput{
+		Path: root, Question: "Which storage engine should the cache use?", Context: "Duplicate.",
+	})
+	text, ok := duplicate.Content[0].(*sdk.TextContent)
+	if !duplicate.IsError || !ok || !strings.Contains(text.Text, "Which storage engine should the cache use?") {
+		t.Fatalf("duplicate should fail naming the existing question: %+v", duplicate)
+	}
+	result = call("list_open_questions", listQuestionsInput{Path: root, Status: "open"})
+	requireOK(result)
+	if !strings.Contains(fmt.Sprint(result.StructuredContent), "Which storage engine should the cache use?") {
+		t.Fatalf("list missing full question text: %+v", result.StructuredContent)
+	}
+	result = call("resolve_open_question", resolveQuestionInput{
+		Path: root, QuestionID: raised.Question.ID, Decision: "Use SQLite for the cache index.",
+	})
+	requireOK(result)
+	encoded, err = json.Marshal(result.StructuredContent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(encoded), "proposed") || !strings.Contains(string(encoded), "Use SQLite") {
+		t.Fatalf("resolve result missing decision: %s", encoded)
+	}
+	result = call("get_open_question", getQuestionInput{Path: root, QuestionID: raised.Question.ID})
+	requireOK(result)
+	if !strings.Contains(fmt.Sprint(result.StructuredContent), "resolved") {
+		t.Fatalf("get after resolve should show resolved: %+v", result.StructuredContent)
+	}
+	requireOK(call("validate_workspace", workspaceInput{Path: root}))
+}
