@@ -101,4 +101,5 @@ jobs:
       - name: Validate skill frontmatter and links
         run: |
           uv sync --locked
+          uv run --locked python scripts/sync_skill_protocol.py --check
           uv run --locked python scripts/validate_skills.py
