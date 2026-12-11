@@ -438,3 +438,100 @@ func git(root string, args ...string) error {
 	}
 	return nil
 }
+
+func TestQuestionCommandsEndToEnd(t *testing.T) {
+	root := initGitRepo(t)
+	var out, errOut bytes.Buffer
+	run := func(args ...string) int {
+		out.Reset()
+		errOut.Reset()
+		return Execute(t.Context(), args, &out, &errOut)
+	}
+	if code := run("init", root); code != 0 {
+		t.Fatalf("init exit=%d stderr=%q", code, errOut.String())
+	}
+	if code := run("question", "raise", "--path", root, "--question=Which storage engine should the cache use?", "--context=Blocks index implementation.", "--priority=high"); code != 0 {
+		t.Fatalf("raise exit=%d stdout=%q stderr=%q", code, out.String(), errOut.String())
+	}
+	raised := out.String()
+	if !strings.Contains(raised, "Which storage engine should the cache use?") || !strings.Contains(raised, "Blocks index implementation.") {
+		t.Fatalf("raise output must describe the question in full: %q", raised)
+	}
+	var raisedRecord struct {
+		ID string `json:"id"`
+	}
+	// Re-raise is a duplicate: exit 1 and the message repeats the full existing question.
+	if code := run("question", "raise", "--path", root, "--question=Which storage engine should the cache use?", "--context=Duplicate."); code != 1 || !strings.Contains(out.String(), "Which storage engine should the cache use?") {
+		t.Fatalf("duplicate exit=%d stdout=%q stderr=%q", code, out.String(), errOut.String())
+	}
+	if code := run("question", "list", "--path", root, "--json"); code != 0 {
+		t.Fatalf("list exit=%d stderr=%q", code, errOut.String())
+	}
+	var records []struct {
+		ID       string `json:"id"`
+		Question string `json:"question"`
+		Status   string `json:"status"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &records); err != nil || len(records) != 1 {
+		t.Fatalf("list json: %v %q", err, out.String())
+	}
+	raisedRecord.ID = records[0].ID
+	if code := run("question", "show", "--path", root, records[0].ID); code != 0 || !strings.Contains(out.String(), "Blocks index implementation.") {
+		t.Fatalf("show exit=%d stdout=%q", code, out.String())
+	}
+	if code := run("question", "resolve", "--path", root, "--decision=Use SQLite for the cache index.", records[0].ID); code != 0 {
+		t.Fatalf("resolve exit=%d stdout=%q stderr=%q", code, out.String(), errOut.String())
+	}
+	if !strings.Contains(out.String(), "Use SQLite for the cache index.") || !strings.Contains(out.String(), "proposed") {
+		t.Fatalf("resolve output must describe the decision: %q", out.String())
+	}
+	if code := run("question", "resolve", "--path", root, "--decision=Again.", records[0].ID); code != 1 {
+		t.Fatalf("second resolve exit=%d stdout=%q", code, out.String())
+	}
+	if code := run("validate", root); code != 0 {
+		t.Fatalf("validate exit=%d stdout=%q stderr=%q", code, out.String(), errOut.String())
+	}
+	_ = raisedRecord
+}
+
+func TestQuestionCheckReleaseGate(t *testing.T) {
+	root := initGitRepo(t)
+	var out, errOut bytes.Buffer
+	run := func(args ...string) int {
+		out.Reset()
+		errOut.Reset()
+		return Execute(t.Context(), args, &out, &errOut)
+	}
+	if code := run("init", root); code != 0 {
+		t.Fatalf("init exit=%d stderr=%q", code, errOut.String())
+	}
+	const releaseID = "0190a219-7c00-7000-8000-0000000000aa"
+	releaseDir := filepath.Join(root, ".dyad", "releases")
+	if err := os.MkdirAll(releaseDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	releasePath := filepath.Join(releaseDir, "preview.md")
+	release := "---\nschema: dyad/release@1\nid: " + releaseID + "\nname: Preview\nversion_tag: v1.0.0-preview.1\nstatus: planned\ntask_ids: []\nquestion_ids: []\nforced: false\ncut_at: null\ngit_commit: \"\"\ngit_tag: \"\"\ngit_remote_url: \"\"\ncreated_at: \"2026-12-06T00:00:00Z\"\nupdated_at: \"2026-12-06T00:00:00Z\"\n---\n"
+	if err := os.WriteFile(releasePath, []byte(release), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code := run("question", "raise", "--path", root, "--question=Ship preview without migration warning?", "--context=Release gate decision.", "--priority=critical", "--release="+releaseID); code != 0 {
+		t.Fatalf("raise exit=%d stdout=%q stderr=%q", code, out.String(), errOut.String())
+	}
+	if code := run("question", "check-release", "--path", root, releaseID); code != 1 || !strings.Contains(out.String(), "Ship preview without migration warning?") {
+		t.Fatalf("blocked check exit=%d stdout=%q", code, out.String())
+	}
+	if code := run("question", "check-release", "--path", root, "--force", releaseID); code != 0 {
+		t.Fatalf("forced check exit=%d stdout=%q stderr=%q", code, out.String(), errOut.String())
+	}
+	contents, err := os.ReadFile(releasePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(contents), "forced: true") {
+		t.Fatalf("override not recorded: %s", contents)
+	}
+	if code := run("validate", root); code != 0 {
+		t.Fatalf("validate exit=%d stdout=%q", code, out.String())
+	}
+}

@@ -67,6 +67,7 @@ func NewRootCommand(out, errOut io.Writer, extensions ...*cobra.Command) *cobra.
 		newSearchCommand(git, out),
 		newIndexCommand(git, out),
 		newReadyCommand(git, out),
+		newQuestionCommand(service, out),
 		newCoordinationCommand(git, out, errOut),
 		newTaskCoordinationCommand(git, out, errOut),
 		newTUICommand(git, out, errOut),
@@ -433,7 +434,7 @@ func ExecuteWithCommands(ctx context.Context, args []string, out, errOut io.Writ
 		if errors.Is(err, errCoordinationReported) {
 			return 1
 		}
-		if errors.Is(err, errValidation) {
+		if errors.Is(err, errValidation) || errors.Is(err, errQuestionReported) {
 			return 1
 		}
 		if errors.Is(err, errInitConflict) {

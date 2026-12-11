@@ -63,8 +63,21 @@ func newReadyCommand(git workspace.Git, out io.Writer) *cobra.Command {
 				if err := writeJSON(out, result); err != nil {
 					return err
 				}
-			} else if err := writeReadiness(out, result); err != nil {
-				return err
+			} else {
+				if err := writeReadiness(out, result); err != nil {
+					return err
+				}
+				if questions, qerr := workspace.NewService(git).ListQuestions(cmd.Context(), start, "open"); qerr == nil && len(questions) > 0 {
+					critical := 0
+					for _, question := range questions {
+						if question.Priority == "critical" {
+							critical++
+						}
+					}
+					if _, err := fmt.Fprintf(out, "\nOpen questions: %d (%d critical). Run `dyad question list` for full text.\n", len(questions), critical); err != nil {
+						return err
+					}
+				}
 			}
 			if !result.Valid {
 				return errValidation
@@ -544,3 +557,295 @@ func newSessionID() (string, error) {
 }
 
 var _ context.Context
+
+// --- Question commands (raise, list, show, resolve, check-release) ---
+
+// errQuestionReported marks failures whose full message was already written
+// to output (duplicate, not found, blocked release), mapping to exit code 1.
+var errQuestionReported = errors.New("question operation reported")
+
+func newQuestionCommand(service *workspace.Service, out io.Writer) *cobra.Command {
+	root := &cobra.Command{
+		Use:   "question",
+		Short: "Raise, list, show, and resolve open questions in .dyad/questions",
+		Long: "Open questions are filed quietly while working and described in full when reported: " +
+			"never report only that questions were recorded, a count, or IDs. Resolve in-session when the human answers.",
+		Args: cobra.NoArgs,
+	}
+
+	var raisePath, raiseQuestion, raiseContext, raisePriority, raiseTask, raiseRelease string
+	var raiseScopes []string
+	var raiseJSON bool
+	raise := &cobra.Command{
+		Use:   "raise",
+		Short: "File a new open question in .dyad/questions",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			result, err := service.RaiseQuestion(cmd.Context(), raisePath, workspace.QuestionInput{
+				Question: raiseQuestion, Context: raiseContext, Priority: raisePriority,
+				TaskID: raiseTask, ReleaseID: raiseRelease, PathScopes: raiseScopes,
+			})
+			if err != nil {
+				return reportQuestionError(out, raiseJSON, err)
+			}
+			if raiseJSON {
+				return writeJSON(out, result)
+			}
+			if _, err := fmt.Fprintf(out, "Raised open question %s (%s) at %s\nQuestion: %s\n", result.Question.ID, result.Question.Priority, result.Question.Path, result.Question.Question); err != nil {
+				return err
+			}
+			if err := writeQuestionDetail(out, result.Question); err != nil {
+				return err
+			}
+			for _, similar := range result.Similar {
+				if _, err := fmt.Fprintf(out, "Similar open question %s (%s): %s (%s)\n", similar.ID, similar.Priority, similar.Question, similar.Path); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	}
+	raise.Flags().StringVar(&raisePath, "path", ".", "repository path containing the workspace")
+	raise.Flags().StringVar(&raiseQuestion, "question", "", "question text (required)")
+	raise.Flags().StringVar(&raiseContext, "context", "", "why this blocks or matters (required)")
+	raise.Flags().StringVar(&raisePriority, "priority", "", "critical, high, medium, or low (default medium)")
+	raise.Flags().StringVar(&raiseTask, "task", "", "anchoring task UUIDv7")
+	raise.Flags().StringVar(&raiseRelease, "release", "", "anchoring release UUIDv7")
+	raise.Flags().StringArrayVar(&raiseScopes, "scope", nil, "workspace-relative path scope; may be repeated")
+	raise.Flags().BoolVar(&raiseJSON, "json", false, "write a machine-readable result")
+	root.AddCommand(raise)
+
+	var listPath, listStatus, listTask, listRelease string
+	var listJSON bool
+	list := &cobra.Command{
+		Use:   "list",
+		Short: "List open questions with their full text",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			records, err := service.ListQuestions(cmd.Context(), listPath, listStatus)
+			if err != nil {
+				return reportQuestionError(out, listJSON, err)
+			}
+			filtered := make([]workspace.QuestionRecord, 0, len(records))
+			for _, record := range records {
+				if listTask != "" && record.TaskID != listTask {
+					continue
+				}
+				if listRelease != "" && record.ReleaseID != listRelease {
+					continue
+				}
+				filtered = append(filtered, record)
+			}
+			if listJSON {
+				return writeJSON(out, filtered)
+			}
+			if _, err := fmt.Fprintf(out, "Questions: %d\n", len(filtered)); err != nil {
+				return err
+			}
+			for index, record := range filtered {
+				if _, err := fmt.Fprintf(out, "\n%d. [%s/%s] %s %s\n", index+1, record.Priority, record.Status, record.ID, record.Question); err != nil {
+					return err
+				}
+				if err := writeQuestionDetail(out, record); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	}
+	list.Flags().StringVar(&listPath, "path", ".", "repository path containing the workspace")
+	list.Flags().StringVar(&listStatus, "status", "", "open or resolved; omit for all")
+	list.Flags().StringVar(&listTask, "task", "", "only questions anchored to this task UUIDv7")
+	list.Flags().StringVar(&listRelease, "release", "", "only questions anchored to this release UUIDv7")
+	list.Flags().BoolVar(&listJSON, "json", false, "write a machine-readable result")
+	root.AddCommand(list)
+
+	var showPath string
+	var showJSON bool
+	show := &cobra.Command{
+		Use:   "show QUESTION_ID",
+		Short: "Show one open question in full",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			record, err := service.GetQuestion(cmd.Context(), showPath, args[0])
+			if err != nil {
+				return reportQuestionError(out, showJSON, err)
+			}
+			if showJSON {
+				return writeJSON(out, record)
+			}
+			if _, err := fmt.Fprintf(out, "[%s/%s] %s %s\n", record.Priority, record.Status, record.ID, record.Question); err != nil {
+				return err
+			}
+			return writeQuestionDetail(out, record)
+		},
+	}
+	show.Flags().StringVar(&showPath, "path", ".", "repository path containing the workspace")
+	show.Flags().BoolVar(&showJSON, "json", false, "write a machine-readable result")
+	root.AddCommand(show)
+
+	var resolvePath, resolveDecision, resolveConsequences string
+	var resolveAccepted, resolveJSON bool
+	resolve := &cobra.Command{
+		Use:   "resolve QUESTION_ID",
+		Short: "Record a decision resolving an open question",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			result, err := service.ResolveQuestion(cmd.Context(), resolvePath, args[0], workspace.ResolveQuestionInput{
+				Decision: resolveDecision, Consequences: resolveConsequences, Accepted: resolveAccepted,
+			})
+			if err != nil {
+				if errors.Is(err, workspace.ErrDuplicateQuestion) || errors.Is(err, workspace.ErrQuestionNotFound) ||
+					errors.Is(err, workspace.ErrQuestionResolved) || errors.Is(err, workspace.ErrDocumentConflict) || errors.Is(err, workspace.ErrManagedPath) {
+					return reportQuestionError(out, resolveJSON, err)
+				}
+				if _, writeErr := fmt.Fprintf(out, "error: %v\n", err); writeErr != nil {
+					return writeErr
+				}
+				return errQuestionReported
+			}
+			if resolveJSON {
+				return writeJSON(out, result)
+			}
+			if _, err := fmt.Fprintf(out, "Resolved question %s: %s\n", result.Question.ID, result.Question.Question); err != nil {
+				return err
+			}
+			if _, err := fmt.Fprintf(out, "Recorded decision %s (%s) at %s\n", result.Decision.ID, result.Decision.Status, result.Decision.Path); err != nil {
+				return err
+			}
+			if _, err := fmt.Fprintf(out, "Decision: %s\n", resolveDecision); err != nil {
+				return err
+			}
+			if !resolveAccepted {
+				if _, err := fmt.Fprintln(out, "Decision is proposed; it takes effect only when a human accepts it."); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	}
+	resolve.Flags().StringVar(&resolvePath, "path", ".", "repository path containing the workspace")
+	resolve.Flags().StringVar(&resolveDecision, "decision", "", "chosen decision text (required)")
+	resolve.Flags().StringVar(&resolveConsequences, "consequences", "", "expected consequences")
+	resolve.Flags().BoolVar(&resolveAccepted, "accepted", false, "record that a human explicitly agreed to this decision")
+	resolve.Flags().BoolVar(&resolveJSON, "json", false, "write a machine-readable result")
+	root.AddCommand(resolve)
+
+	var checkPath string
+	var checkForce, checkJSON bool
+	checkRelease := &cobra.Command{
+		Use:   "check-release RELEASE_ID",
+		Short: "Report open critical questions blocking a release; --force records an override",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			result, err := service.CheckRelease(cmd.Context(), checkPath, args[0], checkForce)
+			blocked := err != nil && errors.Is(err, workspace.ErrReleaseBlocked)
+			if err != nil && !blocked {
+				if errors.Is(err, workspace.ErrDocumentConflict) || errors.Is(err, workspace.ErrManagedPath) {
+					return reportQuestionError(out, checkJSON, err)
+				}
+				if _, writeErr := fmt.Fprintf(out, "error: %v\n", err); writeErr != nil {
+					return writeErr
+				}
+				return errQuestionReported
+			}
+			if checkJSON {
+				if writeErr := writeJSON(out, result); writeErr != nil {
+					return writeErr
+				}
+				if blocked {
+					return errQuestionReported
+				}
+				return nil
+			}
+			if len(result.Blockers) == 0 {
+				_, writeErr := fmt.Fprintf(out, "No open critical questions block release %s.\n", args[0])
+				return writeErr
+			}
+			header := fmt.Sprintf("Release %s is blocked by %d open critical question(s):\n", args[0], len(result.Blockers))
+			if result.Overridden {
+				header = fmt.Sprintf("Release %s proceeds with a recorded override (forced=true) despite %d open critical question(s):\n", args[0], len(result.Blockers))
+			}
+			if _, err := fmt.Fprint(out, header); err != nil {
+				return err
+			}
+			for index, blocker := range result.Blockers {
+				if _, err := fmt.Fprintf(out, "\n%d. [%s] %s %s\n", index+1, blocker.Priority, blocker.ID, blocker.Question); err != nil {
+					return err
+				}
+				if err := writeQuestionDetail(out, blocker); err != nil {
+					return err
+				}
+			}
+			if blocked {
+				if _, err := fmt.Fprintln(out, "\nfix: resolve the question(s) above or rerun with --force to record an override on the release."); err != nil {
+					return err
+				}
+				return errQuestionReported
+			}
+			return nil
+		},
+	}
+	checkRelease.Flags().StringVar(&checkPath, "path", ".", "repository path containing the workspace")
+	checkRelease.Flags().BoolVar(&checkForce, "force", false, "record forced=true on the release document to override blockers")
+	checkRelease.Flags().BoolVar(&checkJSON, "json", false, "write a machine-readable result")
+	root.AddCommand(checkRelease)
+	return root
+}
+
+func writeQuestionDetail(out io.Writer, record workspace.QuestionRecord) error {
+	anchors := make([]string, 0, 3)
+	if record.TaskID != "" {
+		anchors = append(anchors, "task "+record.TaskID)
+	}
+	if record.ReleaseID != "" {
+		anchors = append(anchors, "release "+record.ReleaseID)
+	}
+	if len(record.PathScopes) > 0 {
+		anchors = append(anchors, "scopes "+strings.Join(record.PathScopes, ", "))
+	}
+	if len(anchors) == 0 {
+		anchors = append(anchors, "none recorded")
+	}
+	if _, err := fmt.Fprintf(out, "  path: %s\n  anchor: %s\n", record.Path, strings.Join(anchors, "; ")); err != nil {
+		return err
+	}
+	if record.Context != "" {
+		if _, err := fmt.Fprintf(out, "  context: %s\n", record.Context); err != nil {
+			return err
+		}
+	}
+	if record.ResolutionDecisionID != "" {
+		if _, err := fmt.Fprintf(out, "  resolution: decision %s resolved at %s\n", record.ResolutionDecisionID, record.ResolvedAt); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func reportQuestionError(out io.Writer, asJSON bool, err error) error {
+	var duplicate *workspace.DuplicateQuestionError
+	if errors.As(err, &duplicate) {
+		if asJSON {
+			payload := map[string]any{"error": err.Error(), "existing": duplicate.Existing}
+			if writeErr := writeJSON(out, payload); writeErr != nil {
+				return writeErr
+			}
+		} else if _, writeErr := fmt.Fprintf(out, "error: duplicate open question: %s (%s) already asks: %s\n  fix: resolve or reference the existing question instead of filing a second one.\n", duplicate.Existing.ID, duplicate.Existing.Path, duplicate.Existing.Question); writeErr != nil {
+			return writeErr
+		}
+		return errQuestionReported
+	}
+	if asJSON {
+		if writeErr := writeJSON(out, map[string]any{"error": err.Error()}); writeErr != nil {
+			return writeErr
+		}
+	} else if _, writeErr := fmt.Fprintf(out, "error: %v\n", err); writeErr != nil {
+		return writeErr
+	}
+	if errors.Is(err, workspace.ErrQuestionNotFound) || errors.Is(err, workspace.ErrQuestionResolved) ||
+		errors.Is(err, workspace.ErrDocumentConflict) || errors.Is(err, workspace.ErrManagedPath) {
+		return errQuestionReported
+	}
+	return err
+}
