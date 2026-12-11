@@ -412,13 +412,20 @@ type RaiseResult struct {
 }
 
 // DecisionRecord is the resolved view of a decision created by resolving a
-// question.
+// question or by preparing one directly.
 type DecisionRecord struct {
-	ID       string `json:"id"`
-	Path     string `json:"path"`
-	Title    string `json:"title"`
-	Status   string `json:"status"`
-	Decision string `json:"decision"`
+	ID                string   `json:"id"`
+	Path              string   `json:"path"`
+	Title             string   `json:"title"`
+	Status            string   `json:"status"`
+	Context           string   `json:"context,omitempty"`
+	OptionsConsidered []string `json:"options_considered,omitempty"`
+	Decision          string   `json:"decision"`
+	Consequences      string   `json:"consequences,omitempty"`
+	PathScopes        []string `json:"path_scopes,omitempty"`
+	DecidedAt         string   `json:"decided_at,omitempty"`
+	CreatedAt         string   `json:"created_at,omitempty"`
+	UpdatedAt         string   `json:"updated_at,omitempty"`
 }
 
 // ResolveQuestionInput describes how a question is resolved. Accepted must
@@ -919,6 +926,12 @@ func jaccard(a, b map[string]bool) float64 {
 
 // slugify converts text to a short lowercase hyphenated file slug.
 func slugify(text string) string {
+	return slugifyFallback(text, "question")
+}
+
+// slugifyFallback is slugify with a caller-chosen fallback for text with no
+// slug characters.
+func slugifyFallback(text, fallback string) string {
 	normalized := normalizeQuestionText(text)
 	slug := strings.ReplaceAll(normalized, " ", "-")
 	if len(slug) > 56 {
@@ -931,7 +944,7 @@ func slugify(text string) string {
 	}
 	slug = strings.Trim(slug, "-")
 	if slug == "" {
-		return "question"
+		return fallback
 	}
 	return slug
 }
