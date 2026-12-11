@@ -121,10 +121,13 @@ Read the [migration guide](docs/migration-guide.md) before applying a plan.
 The migration guide explains project selection, review, apply, validation,
 and recovery.
 
-## Skills
+## Agent skill
 
-The repository includes `dyad-planning` and `dyad-migration` Agent Skills;
-project setup can install them for agents.
+Project setup installs the `dyad` Agent Skill, which provides five semantic
+commands: `init`, `explore`, `plan`, `decide`, and `refine`. Use `plan` to
+convert selected existing Markdown plans into Dyad records while preserving
+the source and reporting conflicts. The skill complements the CLI; Classic
+ledger migration remains the explicit `dyad migrate classic` command.
 
 ## Documentation
 

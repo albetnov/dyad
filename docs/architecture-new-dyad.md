@@ -181,6 +181,29 @@ status, and instruction separators. These metadata files track setup
 ownership, not task state or leases.
 The workspace-only `init` contract remains unchanged (DEC-130, DEC-131).
 
+The `dyad` Agent Skill is the semantic interface for interpreting engineering
+intent and authoring Dyad knowledge. It exposes five commands: `init`,
+`explore`, `plan`, `decide`, and `refine`. The skill guides judgment and
+filesystem edits; deterministic validation, context resolution, readiness,
+and lifecycle operations remain CLI responsibilities. `plan` also supports
+converting selected existing Markdown plans, with source provenance,
+reconciliation against existing records, and validation. It preserves source
+files and reports omissions and conflicts.
+
+The skill discovers the canonical document protocol through an offline copy
+of `docs/protocol/v1.md` generated from that source and checked byte-for-byte.
+The binary remains the validator. The generated reference does not create a
+second protocol authority. During upgrades from `dyad-planning` and
+`dyad-migration`, setup preserves and reports modified or unowned files;
+unmodified setup-owned content can be safely replaced or removed according to
+the reviewed upgrade plan. Classic ledger migration remains the separate
+`dyad migrate classic` CLI workflow and is never implicit in skill commands.
+
+The skill's structural and behavioral evaluation evidence is tracked
+separately from this architecture contract; a valid generated reference or
+successful command invocation alone does not establish behavioral quality
+or release readiness.
+
 `dyad teardown` removes only an identified new-Dyad `.dyad/` tree and the
 current worktree's hashed derived-index directory after a digest-checked
 preview. A `.dyad/ledger` legacy Classic raw mirror blocks all mutation, and a

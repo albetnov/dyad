@@ -333,6 +333,32 @@ MCP integration may remain available as an optional compatibility layer, particu
 
 Do not make MCP the architectural foundation of the new Dyad.
 
+### Dyad Agent Skill
+
+The `dyad` Agent Skill complements the CLI with five semantic commands:
+`init`, `explore`, `plan`, `decide`, and `refine`. It interprets human intent,
+discovers relevant context, and guides authorship of durable Dyad documents.
+It does not replace deterministic CLI operations or create a separate
+document protocol or task lifecycle.
+
+`plan` can convert selected existing Markdown plans into canonical Dyad
+records. Conversion preserves source files and provenance, reconciles against
+existing records, validates the result, and reports omissions and conflicts.
+Classic ledger migration remains the explicit `dyad migrate classic` CLI
+workflow; invoking the skill does not authorize or start it.
+
+The skill carries an offline generated copy of the canonical
+[`protocol/v1.md`](protocol/v1.md). Generation is checked byte-for-byte
+against that source, and the Dyad binary remains responsible for validation.
+The copy is a distribution mechanism, not an independent schema authority.
+When upgrading from `dyad-planning` and `dyad-migration`, setup preserves and
+reports modified or unowned files, and handles setup-owned unchanged content
+through a reviewed upgrade plan.
+
+Structural checks and model-dependent behavioral evaluations are distinct.
+Passing structural checks or generating valid Markdown does not by itself
+demonstrate command quality, successful dogfooding, or release readiness.
+
 ---
 
 ## 9. Context Architecture and Handover
@@ -618,7 +644,7 @@ Keyboard navigation, task actions, Markdown rendering, `NO_COLOR`, and the compa
 The fresh-agent path starts with repository instructions and the root `.dyad/CONTEXT.md`. Once an assignment is known, use `dyad context resolve TASK_UUID` with any relevant `--for-path PATH` values, then read the returned task, applicable directory context, and directly linked records. The resolver returns bounded references and provenance; it does not concatenate document bodies or follow every transitive link. Validate the workspace and update the task handoff before stopping.
 
 `dyad setup [PATH]` initializes the project workspace and local coordinator,
-then offers agent instructions, embedded planning and migration skills, and MCP client
+then offers agent instructions, the unified `dyad` Agent Skill, and MCP client
 configuration for the new `dyad mcp` stdio server. The client catalog matches
 Classic: OMP, OpenCode, Claude Code, Codex, Pi, Antigravity (`agy`), Cursor,
 GitHub Copilot CLI, and Zed. Project scope is the default. Antigravity (`agy`)

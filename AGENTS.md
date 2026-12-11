@@ -11,9 +11,11 @@ implementation.
 ## Self-tracking
 
 The repository's `.dyad/` documents are authoritative for engineering work.
-Read [.dyad/CONTEXT.md](.dyad/CONTEXT.md) first. Use the `dyad-planning` skill
-when planning or tracking work, and the `dyad-migration` skill when importing
-Classic data or existing plans.
+Read [.dyad/CONTEXT.md](.dyad/CONTEXT.md) first. Use the `dyad` skill's
+`init`, `explore`, `plan`, `decide`, and `refine` commands for semantic
+workspace and planning work. `plan` also converts selected existing Markdown
+plans. Classic ledger migration remains the explicit `dyad migrate classic`
+CLI workflow; the skill does not migrate Classic data implicitly.
 
 1. Search the workspace for relevant tasks, decisions, and open questions. For
    an assigned task, run `dyad context resolve TASK_UUID` and read the task and
