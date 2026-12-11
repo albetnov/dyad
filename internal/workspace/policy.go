@@ -44,11 +44,14 @@ func validateIgnorePolicy(root string) []document.Diagnostic {
 	return diagnostics
 }
 
-func (s *Service) validateDocumentTracking(ctx context.Context, root string, docs []document.Document) []document.Diagnostic {
+func (s *Service) validateDocumentTracking(ctx context.Context, root string, docs []document.Document, extraPaths ...[]string) []document.Diagnostic {
 	paths := make([]string, 0, len(docs)+1)
 	paths = append(paths, ".dyad/.gitignore")
 	for _, doc := range docs {
 		paths = append(paths, doc.Path)
+	}
+	for _, group := range extraPaths {
+		paths = append(paths, group...)
 	}
 	var diagnostics []document.Diagnostic
 	for _, path := range paths {

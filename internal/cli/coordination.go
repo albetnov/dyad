@@ -223,7 +223,7 @@ func newCoordinationCommand(git workspace.Git, out, errOut io.Writer) *cobra.Com
 	return root
 }
 
-func newTaskCoordinationCommand(git workspace.Git, out, errOut io.Writer) *cobra.Command {
+func newTaskCoordinationCommand(git workspace.Git, service *workspace.Service, out, errOut io.Writer) *cobra.Command {
 	root := &cobra.Command{Use: "task", Short: "Claim and transition workspace tasks", Args: cobra.NoArgs}
 
 	claim := &cobra.Command{Use: "claim TASK_ID", Short: "Claim a ready task and mark it in progress", Args: cobra.ExactArgs(1)}
@@ -430,6 +430,7 @@ func newTaskCoordinationCommand(git workspace.Git, out, errOut io.Writer) *cobra
 	recover.Flags().BoolVar(&recoverJSON, "json", false, "write a machine-readable result")
 
 	root.AddCommand(claim, heartbeat, acceptRevision, release, transition, complete, reopen, transfer, recover)
+	root.AddCommand(newTaskArchiveCommand(service, out, errOut), newTaskUnarchiveCommand(service, out, errOut))
 	return root
 }
 

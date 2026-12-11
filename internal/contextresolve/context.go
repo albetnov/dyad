@@ -30,6 +30,7 @@ type Item struct {
 	Title    string `json:"title,omitempty"`
 	LegacyID string `json:"legacy_id,omitempty"`
 	Reason   string `json:"reason"`
+	Sealed   bool   `json:"sealed,omitempty"`
 }
 
 // Plan is a bounded list of document references. It never embeds document
@@ -127,7 +128,15 @@ func (s *Service) Resolve(ctx context.Context, start, taskID string, targetPaths
 		if _, exists := itemByPath[doc.Path]; exists {
 			return
 		}
-		item := Item{ID: doc.ID, Kind: string(doc.Kind), Path: doc.Path, Title: titleFor(doc), Reason: reason}
+		itemPath := doc.Path
+		sealed := false
+		if strings.HasPrefix(doc.Path, ".dyad/archive/") {
+			sealed = true
+			if idx := strings.Index(itemPath, "#"); idx >= 0 {
+				itemPath = itemPath[:idx]
+			}
+		}
+		item := Item{ID: doc.ID, Kind: string(doc.Kind), Path: itemPath, Title: titleFor(doc), Reason: reason, Sealed: sealed}
 		if legacy, ok := doc.Fields["legacy_id"].(string); ok {
 			item.LegacyID = legacy
 		}

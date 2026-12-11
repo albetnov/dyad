@@ -27,9 +27,10 @@ type Git interface {
 // Service owns safe workspace operations. Persistent project knowledge is
 // read from or written to the filesystem; cached metadata never overrides it.
 type Service struct {
-	git   Git
-	now   func() time.Time
-	newID func() (string, error)
+	git          Git
+	now          func() time.Time
+	newID        func() (string, error)
+	archivePrefs ArchivePreferences
 }
 
 // NewService constructs a workspace service with production clock and UUIDv7.
@@ -51,11 +52,12 @@ type InitResult struct {
 
 // Report is the current-checkout validation result.
 type Report struct {
-	Root        string                `json:"root"`
-	WorkspaceID string                `json:"workspace_id,omitempty"`
-	Valid       bool                  `json:"valid"`
-	Documents   int                   `json:"documents"`
-	Diagnostics []document.Diagnostic `json:"diagnostics"`
+	Root            string                `json:"root"`
+	WorkspaceID     string                `json:"workspace_id,omitempty"`
+	Valid           bool                  `json:"valid"`
+	Documents       int                   `json:"documents"`
+	SealedDocuments int                   `json:"sealed_documents,omitempty"`
+	Diagnostics     []document.Diagnostic `json:"diagnostics"`
 }
 
 // Snapshot is the result of reading one current filesystem view. Documents
@@ -63,6 +65,8 @@ type Report struct {
 type Snapshot struct {
 	Report           Report
 	Documents        []document.Document
+	SealedDocuments  []document.Document
+	Sealed           []SealedRecord
 	Files            []SourceFile
 	Artifacts        []ArtifactFile
 	IndexDiagnostics []document.Diagnostic
@@ -79,6 +83,8 @@ type SourceFile struct {
 	ParseDiagnostics []document.Diagnostic
 	Diagnostics      []document.Diagnostic
 	Valid            bool
+	Sealed           bool   `json:"sealed,omitempty"`
+	ArchivePack      string `json:"archive_pack,omitempty"`
 }
 
 // ParseCache can supply a previously parsed document only when the current
@@ -256,15 +262,21 @@ func (s *Service) read(ctx context.Context, start string, cache ParseCache) (Sna
 		return Snapshot{Report: finish(report)}, nil
 	}
 	report.Diagnostics = append(report.Diagnostics, validateIgnorePolicy(root)...)
+	_, configDiagnostics := loadWorkspaceConfig(root)
+	report.Diagnostics = append(report.Diagnostics, configDiagnostics...)
 
-	docs, files, scanDiagnostics, err := scanDocuments(ctx, root, cache)
+	docs, files, sealedDocs, sealedRecords, packPaths, scanDiagnostics, err := scanDocuments(ctx, root, cache)
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("scan workspace documents: %w", err)
 	}
 	report.Diagnostics = append(report.Diagnostics, scanDiagnostics...)
 	report.Documents = len(docs)
-	report.Diagnostics = append(report.Diagnostics, s.validateDocumentTracking(ctx, root, docs)...)
-	report.Diagnostics = append(report.Diagnostics, validateRelations(docs)...)
+	report.SealedDocuments = len(sealedDocs)
+	report.Diagnostics = append(report.Diagnostics, s.validateDocumentTracking(ctx, root, docs, packPaths)...)
+	allDocs := make([]document.Document, 0, len(docs)+len(sealedDocs))
+	allDocs = append(allDocs, docs...)
+	allDocs = append(allDocs, sealedDocs...)
+	report.Diagnostics = append(report.Diagnostics, validateRelations(allDocs)...)
 	report.Diagnostics = append(report.Diagnostics, s.validateArtifacts(ctx, root, docs)...)
 	for index := range files {
 		for _, diagnostic := range report.Diagnostics {
@@ -288,7 +300,7 @@ func (s *Service) read(ctx context.Context, start string, cache ParseCache) (Sna
 		}
 	}
 	artifacts, indexDiagnostics := s.indexableArtifacts(ctx, root, validDocs)
-	return Snapshot{Report: finish(report), Documents: docs, Files: files, Artifacts: artifacts, IndexDiagnostics: indexDiagnostics}, nil
+	return Snapshot{Report: finish(report), Documents: docs, SealedDocuments: sealedDocs, Sealed: sealedRecords, Files: files, Artifacts: artifacts, IndexDiagnostics: indexDiagnostics}, nil
 }
 
 func finish(report Report) Report {

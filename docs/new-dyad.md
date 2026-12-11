@@ -151,6 +151,7 @@ repository/
 │   │   └── <document-id>.md
 │   ├── questions/
 │   ├── releases/
+│   ├── archive/                   # sealed terminal-task packs + manifest (protocol v2, DEC-132)
 │   ├── artifacts/                 # only promoted collaboration-safe files
 │   └── local/                     # ignored local state and quarantine
 └── src/

@@ -34,6 +34,7 @@ type FileRecord struct {
 	Size             int64
 	ModifiedAt       time.Time
 	Valid            bool
+	Sealed           bool
 	ParsedJSON       []byte
 	ParseDiagnostics []document.Diagnostic
 	Diagnostics      []document.Diagnostic
@@ -67,6 +68,7 @@ type State struct {
 	Generation       int64                 `json:"generation"`
 	LastSync         time.Time             `json:"last_sync"`
 	Documents        int                   `json:"documents"`
+	SealedDocuments  int                   `json:"sealed_documents,omitempty"`
 	Artifacts        int                   `json:"artifacts"`
 	InvalidDocuments int                   `json:"invalid_documents"`
 	Edges            int                   `json:"edges"`
@@ -86,6 +88,7 @@ type Hit struct {
 	Title   string  `json:"title"`
 	Snippet string  `json:"snippet"`
 	Rank    float64 `json:"rank"`
+	Sealed  bool    `json:"sealed,omitempty"`
 }
 
 // SearchResult combines current workspace validity with ranked matches.
@@ -99,7 +102,7 @@ type SearchResult struct {
 type Repository interface {
 	LoadParsed(context.Context, string, string) (document.Document, []document.Diagnostic, bool, error)
 	Synchronize(context.Context, Snapshot) (State, error)
-	Search(context.Context, string, int) ([]Hit, error)
+	Search(context.Context, string, int, bool) ([]Hit, error)
 	Status(context.Context) (State, error)
 	Clear(context.Context) error
 }
@@ -125,9 +128,21 @@ func NewService(scanner *workspace.Service, repository Repository) *Service {
 	return &Service{workspace: scanner, repository: repository}
 }
 
+// SearchOptions controls search inclusion of sealed archive records.
+type SearchOptions struct {
+	// IncludeArchived includes sealed (cold-tier) records in results.
+	// Sealed records are excluded by default (protocol v2, DEC-132).
+	IncludeArchived bool
+}
+
 // Search validates the query, re-hashes current source files, synchronizes any
-// changes, then queries only the current valid records.
+// changes, then queries only the current valid hot records.
 func (s *Service) Search(ctx context.Context, start, query string, limit int) (SearchResult, error) {
+	return s.SearchWithOptions(ctx, start, query, limit, SearchOptions{})
+}
+
+// SearchWithOptions is Search with explicit inclusion options.
+func (s *Service) SearchWithOptions(ctx context.Context, start, query string, limit int, opts SearchOptions) (SearchResult, error) {
 	if strings.TrimSpace(query) == "" {
 		return SearchResult{}, ErrInvalidQuery
 	}
@@ -146,7 +161,7 @@ func (s *Service) Search(ctx context.Context, start, query string, limit int) (S
 		stale := s.staleState(ctx, snapshot)
 		return SearchResult{Query: query, State: stale}, &StaleIndexError{State: stale, Cause: fmt.Errorf("synchronize workspace index: %w", err)}
 	}
-	hits, err := s.repository.Search(ctx, query, limit)
+	hits, err := s.repository.Search(ctx, query, limit, opts.IncludeArchived)
 	if err != nil {
 		stale := s.staleState(ctx, snapshot)
 		return SearchResult{Query: query, State: stale}, &StaleIndexError{State: stale, Cause: fmt.Errorf("search workspace index: %w", err)}
@@ -235,6 +250,7 @@ func buildSnapshot(snapshot workspace.Snapshot) Snapshot {
 			Size:             source.Size,
 			ModifiedAt:       source.ModifiedAt,
 			Valid:            source.Valid,
+			Sealed:           source.Sealed,
 			ParsedJSON:       parsed,
 			ParseDiagnostics: append([]document.Diagnostic(nil), source.ParseDiagnostics...),
 			Diagnostics:      append([]document.Diagnostic(nil), source.Diagnostics...),
@@ -254,7 +270,10 @@ func buildSnapshot(snapshot workspace.Snapshot) Snapshot {
 			Valid:      true,
 		})
 	}
-	result.Edges = documentEdges(snapshot.Documents)
+	allDocs := make([]document.Document, 0, len(snapshot.Documents)+len(snapshot.SealedDocuments))
+	allDocs = append(allDocs, snapshot.Documents...)
+	allDocs = append(allDocs, snapshot.SealedDocuments...)
+	result.Edges = documentEdges(allDocs)
 	return result
 }
 

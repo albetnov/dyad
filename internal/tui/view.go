@@ -169,6 +169,9 @@ func (m Model) glanceBody(height int) []string {
 	lines := []string{fmt.Sprintf("SOURCE  %s · %d documents · %d diagnostics", state, len(m.data.Snapshot.Documents), len(m.data.Snapshot.Report.Diagnostics))}
 	lines = append(lines, fmt.Sprintf("OPEN %d  ACTIVE %d", counts["open"], counts["active"]))
 	lines = append(lines, fmt.Sprintf("HELD %d  DONE %d", counts["held"], counts["done"]))
+	if sealed := m.data.Snapshot.Report.SealedDocuments; sealed > 0 {
+		lines = append(lines, fmt.Sprintf("SEALED %d", sealed))
+	}
 	if m.data.CoordinatorErr != nil {
 		lines = append(lines, "COORDINATION  unavailable · see ! diagnostics")
 	} else if m.data.Readiness != nil {
@@ -216,6 +219,9 @@ func (m Model) workspaceLines() []string {
 	counts := taskCounts(m.allTasks())
 	lines = append(lines, fmt.Sprintf("OPEN %d  ACTIVE %d", counts["open"], counts["active"]))
 	lines = append(lines, fmt.Sprintf("HELD %d  DONE %d", counts["held"], counts["done"]))
+	if sealed := m.data.Snapshot.Report.SealedDocuments; sealed > 0 {
+		lines = append(lines, fmt.Sprintf("SEALED %d", sealed))
+	}
 	if m.data.CoordinatorErr != nil {
 		lines = append(lines, "COORDINATION  unavailable")
 		lines = append(lines, m.data.CoordinatorErr.Remediation)

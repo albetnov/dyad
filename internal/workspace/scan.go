@@ -81,7 +81,7 @@ func readRegular(path string) ([]byte, error) {
 	return io.ReadAll(file)
 }
 
-func scanDocuments(ctx context.Context, root string, cache ParseCache) ([]document.Document, []SourceFile, []document.Diagnostic, error) {
+func scanDocuments(ctx context.Context, root string, cache ParseCache) ([]document.Document, []SourceFile, []document.Document, []SealedRecord, []string, []document.Diagnostic, error) {
 	base := filepath.Join(root, ".dyad")
 	paths := make([]string, 0)
 	var diagnostics []document.Diagnostic
@@ -156,7 +156,7 @@ func scanDocuments(ctx context.Context, root string, cache ParseCache) ([]docume
 		if cache != nil {
 			doc, docDiagnostics, cached, err = cache.LoadParsed(ctx, rel, digestText)
 			if err != nil {
-				return nil, nil, nil, fmt.Errorf("load cached parse for %s: %w", rel, err)
+				return nil, nil, nil, nil, nil, nil, fmt.Errorf("load cached parse for %s: %w", rel, err)
 			}
 		}
 		if !cached {
@@ -179,7 +179,10 @@ func scanDocuments(ctx context.Context, root string, cache ParseCache) ([]docume
 		sources = append(sources, source)
 		docs = append(docs, doc)
 	}
-	return docs, sources, diagnostics, nil
+	sealedRecords, sealedDocs, sealedSources, packPaths, archiveDiagnostics := loadArchive(ctx, root)
+	diagnostics = append(diagnostics, archiveDiagnostics...)
+	sources = append(sources, sealedSources...)
+	return docs, sources, sealedDocs, sealedRecords, packPaths, diagnostics, nil
 }
 
 func pathKindAllowed(rel string, kind document.Kind) bool {

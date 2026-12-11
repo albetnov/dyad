@@ -554,6 +554,11 @@ func findTask(snapshot workspace.Snapshot, taskID string) (document.Document, wo
 		}
 	}
 	if doc.ID == "" {
+		for _, sealed := range snapshot.Sealed {
+			if sealed.ID == taskID {
+				return document.Document{}, workspace.SourceFile{}, fmt.Errorf("%w: task %s is sealed in %s; run `dyad task unarchive %s` before claiming or transitioning it", ErrInvalidTask, taskID, sealed.PackPath, taskID)
+			}
+		}
 		return document.Document{}, workspace.SourceFile{}, fmt.Errorf("%w: task %s is not a valid current task document", ErrInvalidTask, taskID)
 	}
 	for _, file := range snapshot.Files {

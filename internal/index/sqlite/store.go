@@ -39,6 +39,7 @@ type fileRow struct {
 	Size                 int64
 	ModifiedAt           int64
 	Valid                bool `gorm:"index"`
+	Sealed               bool `gorm:"index"`
 	ParsedJSON           []byte
 	ParseDiagnosticsJSON []byte
 	DiagnosticsJSON      []byte
@@ -62,6 +63,7 @@ type searchRow struct {
 	RecordID string `gorm:"index"`
 	Title    string
 	Body     string
+	Sealed   bool `gorm:"index"`
 }
 
 func (searchRow) TableName() string { return "index_search_docs" }

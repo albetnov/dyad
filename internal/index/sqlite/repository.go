@@ -155,21 +155,21 @@ func (s *Store) Synchronize(ctx context.Context, snapshot index.Snapshot) (index
 			row := fileRow{
 				Key: record.Key, Path: record.Path, Digest: record.Digest, Kind: record.Kind,
 				RecordID: record.ID, Title: record.Title, Text: record.Text, Size: record.Size,
-				ModifiedAt: record.ModifiedAt.UTC().UnixNano(), Valid: record.Valid,
+				ModifiedAt: record.ModifiedAt.UTC().UnixNano(), Valid: record.Valid, Sealed: record.Sealed,
 				ParsedJSON: record.ParsedJSON, ParseDiagnosticsJSON: parseDiagnosticsJSON,
 				DiagnosticsJSON: diagnosticsJSON,
 			}
 			old, exists := existingByKey[record.Key]
 			if !exists || !sameFileRow(old, row) {
 				if err := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "key"}}, DoUpdates: clause.AssignmentColumns([]string{
-					"path", "digest", "kind", "record_id", "title", "text", "size", "modified_at", "valid", "parsed_json", "parse_diagnostics_json", "diagnostics_json",
+					"path", "digest", "kind", "record_id", "title", "text", "size", "modified_at", "valid", "sealed", "parsed_json", "parse_diagnostics_json", "diagnostics_json",
 				})}).Create(&row).Error; err != nil {
 					return fmt.Errorf("update indexed file %s: %w", record.Path, err)
 				}
 				changed = true
 			}
 			if record.Valid && strings.TrimSpace(record.Text) != "" {
-				search := searchRow{Key: record.Key, Path: record.Path, Kind: record.Kind, RecordID: record.ID, Title: record.Title, Body: record.Text}
+				search := searchRow{Key: record.Key, Path: record.Path, Kind: record.Kind, RecordID: record.ID, Title: record.Title, Body: record.Text, Sealed: record.Sealed}
 				var oldSearch searchRow
 				searchErr := tx.Where("key = ?", record.Key).Take(&oldSearch).Error
 				if errors.Is(searchErr, gorm.ErrRecordNotFound) || (searchErr == nil && oldSearch != search) {
@@ -240,11 +240,11 @@ func (s *Store) Synchronize(ctx context.Context, snapshot index.Snapshot) (index
 func sameFileRow(left, right fileRow) bool {
 	return left.Key == right.Key && left.Path == right.Path && left.Digest == right.Digest && left.Kind == right.Kind &&
 		left.RecordID == right.RecordID && left.Title == right.Title && left.Text == right.Text && left.Size == right.Size &&
-		left.ModifiedAt == right.ModifiedAt && left.Valid == right.Valid && string(left.ParsedJSON) == string(right.ParsedJSON) &&
+		left.ModifiedAt == right.ModifiedAt && left.Valid == right.Valid && left.Sealed == right.Sealed && string(left.ParsedJSON) == string(right.ParsedJSON) &&
 		string(left.ParseDiagnosticsJSON) == string(right.ParseDiagnosticsJSON) && string(left.DiagnosticsJSON) == string(right.DiagnosticsJSON)
 }
 
-func (s *Store) Search(ctx context.Context, query string, limit int) ([]index.Hit, error) {
+func (s *Store) Search(ctx context.Context, query string, limit int, includeArchived bool) ([]index.Hit, error) {
 	expression := ftsExpression(query)
 	if expression == "" {
 		return nil, index.ErrInvalidQuery
@@ -256,15 +256,20 @@ func (s *Store) Search(ctx context.Context, query string, limit int) ([]index.Hi
 		Title   string
 		Snippet string
 		Rank    float64
+		Sealed  bool
+	}
+	sealedFilter := ""
+	if !includeArchived {
+		sealedFilter = "AND d.sealed = 0"
 	}
 	var rows []resultRow
 	err := s.gorm.WithContext(ctx).Raw(`
-		SELECT d.record_id AS id, d.kind, d.path, d.title,
+		SELECT d.record_id AS id, d.kind, d.path, d.title, d.sealed,
 		       snippet(index_search_fts, 1, '‹', '›', '…', 18) AS snippet,
 		       bm25(index_search_fts) AS rank
 		FROM index_search_fts
 		JOIN index_search_docs AS d ON d.rowid = index_search_fts.rowid
-		WHERE index_search_fts MATCH ?
+		WHERE index_search_fts MATCH ? `+sealedFilter+`
 		ORDER BY rank ASC, d.title COLLATE NOCASE ASC, d.path ASC
 		LIMIT ?`, expression, limit).Scan(&rows).Error
 	if err != nil {
@@ -272,7 +277,7 @@ func (s *Store) Search(ctx context.Context, query string, limit int) ([]index.Hi
 	}
 	hits := make([]index.Hit, 0, len(rows))
 	for _, row := range rows {
-		hits = append(hits, index.Hit{ID: row.ID, Kind: row.Kind, Path: row.Path, Title: row.Title, Snippet: row.Snippet, Rank: row.Rank})
+		hits = append(hits, index.Hit{ID: row.ID, Kind: row.Kind, Path: row.Path, Title: row.Title, Snippet: row.Snippet, Rank: row.Rank, Sealed: row.Sealed})
 	}
 	return hits, nil
 }
@@ -315,11 +320,14 @@ func (s *Store) Status(ctx context.Context) (index.State, error) {
 	if err := json.Unmarshal([]byte(values["index_diagnostics"]), &state.IndexDiagnostics); err != nil && values["index_diagnostics"] != "" {
 		return index.State{}, fmt.Errorf("decode index-specific diagnostics: %w", err)
 	}
-	var total, invalid, artifacts, edges int64
-	if err := s.gorm.WithContext(ctx).Model(&fileRow{}).Where("kind <> ?", "artifact").Count(&total).Error; err != nil {
+	var total, sealedTotal, invalid, artifacts, edges int64
+	if err := s.gorm.WithContext(ctx).Model(&fileRow{}).Where("kind <> ? AND sealed = ?", "artifact", false).Count(&total).Error; err != nil {
 		return index.State{}, err
 	}
-	if err := s.gorm.WithContext(ctx).Model(&fileRow{}).Where("kind <> ? AND valid = ?", "artifact", false).Count(&invalid).Error; err != nil {
+	if err := s.gorm.WithContext(ctx).Model(&fileRow{}).Where("kind <> ? AND sealed = ?", "artifact", true).Count(&sealedTotal).Error; err != nil {
+		return index.State{}, err
+	}
+	if err := s.gorm.WithContext(ctx).Model(&fileRow{}).Where("kind <> ? AND sealed = ? AND valid = ?", "artifact", false, false).Count(&invalid).Error; err != nil {
 		return index.State{}, err
 	}
 	if err := s.gorm.WithContext(ctx).Model(&fileRow{}).Where("kind = ?", "artifact").Count(&artifacts).Error; err != nil {
@@ -329,6 +337,7 @@ func (s *Store) Status(ctx context.Context) (index.State, error) {
 		return index.State{}, err
 	}
 	state.Documents = int(total)
+	state.SealedDocuments = int(sealedTotal)
 	state.InvalidDocuments = int(invalid)
 	state.Artifacts = int(artifacts)
 	state.Edges = int(edges)

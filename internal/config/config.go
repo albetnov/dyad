@@ -12,7 +12,18 @@ import (
 
 // File is the decoded user configuration file.
 type File struct {
-	Setup Setup `toml:"setup"`
+	Setup   Setup   `toml:"setup"`
+	Archive Archive `toml:"archive"`
+}
+
+// Archive is the [archive] section of the user configuration file. It holds
+// per-user overrides for the dyad doctor archive suggestion (DEC-132);
+// every field is optional and nil means "no override".
+type Archive struct {
+	// Suggest enables the doctor archive-compaction suggestion when true.
+	Suggest *bool `toml:"suggest"`
+	// MinCandidates is the suggestion threshold override.
+	MinCandidates *int `toml:"min_candidates"`
 }
 
 // Setup is the [setup] section of the user configuration file. It controls the

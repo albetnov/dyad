@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/albetnov/dyad/internal/config"
 	"github.com/albetnov/dyad/internal/document"
 	"github.com/albetnov/dyad/internal/index"
 	indexsqlite "github.com/albetnov/dyad/internal/index/sqlite"
@@ -47,6 +48,14 @@ func NewRootCommand(out, errOut io.Writer, extensions ...*cobra.Command) *cobra.
 		errOut = os.Stderr
 	}
 	service := workspace.NewService(gitCLI{})
+	if paths, err := config.ResolvePaths(); err == nil {
+		if file, err := config.Load(paths); err == nil {
+			service.SetArchivePreferences(workspace.ArchivePreferences{
+				Suggest:       file.Archive.Suggest,
+				MinCandidates: file.Archive.MinCandidates,
+			})
+		}
+	}
 	git := gitCLI{}
 	root := &cobra.Command{
 		Use:           "dyad",
@@ -63,13 +72,14 @@ func NewRootCommand(out, errOut io.Writer, extensions ...*cobra.Command) *cobra.
 		newSetupCommand(setup.NewService(git, service), out),
 		newTeardownCommand(setup.NewService(git, service), out),
 		newValidateCommand(service, out),
+		newDoctorCommand(service, out),
 		newContextCommand(service, out),
 		newSearchCommand(git, out),
 		newIndexCommand(git, out),
 		newReadyCommand(git, out),
 		newQuestionCommand(service, out),
 		newCoordinationCommand(git, out, errOut),
-		newTaskCoordinationCommand(git, out, errOut),
+		newTaskCoordinationCommand(git, service, out, errOut),
 		newTUICommand(git, out, errOut),
 	)
 	root.AddCommand(extensions...)
@@ -193,6 +203,7 @@ func newSearchCommand(git workspace.Git, out io.Writer) *cobra.Command {
 	var start string
 	var limit int
 	var asJSON bool
+	var includeArchived bool
 	cmd := &cobra.Command{
 		Use:   "search QUERY",
 		Short: "Search current workspace documents and promoted text artifacts",
@@ -203,7 +214,7 @@ func newSearchCommand(git workspace.Git, out io.Writer) *cobra.Command {
 				return err
 			}
 			defer store.Close()
-			result, err := service.Search(cmd.Context(), start, args[0], limit)
+			result, err := service.SearchWithOptions(cmd.Context(), start, args[0], limit, index.SearchOptions{IncludeArchived: includeArchived})
 			if err != nil {
 				var stale *index.StaleIndexError
 				if !errors.As(err, &stale) {
@@ -226,6 +237,7 @@ func newSearchCommand(git workspace.Git, out io.Writer) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&start, "path", ".", "repository path to search")
 	cmd.Flags().IntVar(&limit, "limit", 20, "maximum number of results (1-100)")
+	cmd.Flags().BoolVar(&includeArchived, "include-archived", false, "include sealed archive records in results")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "write a machine-readable result")
 	return cmd
 }
@@ -323,7 +335,11 @@ func writeHumanReport(out io.Writer, report workspace.Report) error {
 	if !report.Valid {
 		status = "invalid"
 	}
-	if _, err := fmt.Fprintf(out, "Workspace %s at %s: %s (%d documents)\n", report.WorkspaceID, report.Root, status, report.Documents); err != nil {
+	docCount := fmt.Sprintf("%d documents", report.Documents)
+	if report.SealedDocuments > 0 {
+		docCount += fmt.Sprintf(", %d sealed", report.SealedDocuments)
+	}
+	if _, err := fmt.Fprintf(out, "Workspace %s at %s: %s (%s)\n", report.WorkspaceID, report.Root, status, docCount); err != nil {
 		return err
 	}
 	for _, diagnostic := range report.Diagnostics {
@@ -367,7 +383,11 @@ func writeIndexStatus(out io.Writer, state index.State) error {
 	} else if !state.Valid {
 		status = "invalid or incomplete"
 	}
-	if _, err := fmt.Fprintf(out, "Index %s at %s (generation %d; %d documents, %d text artifacts, %d invalid documents, %d relationships)\n", status, state.Root, state.Generation, state.Documents, state.Artifacts, state.InvalidDocuments, state.Edges); err != nil {
+	docCount := fmt.Sprintf("%d documents", state.Documents)
+	if state.SealedDocuments > 0 {
+		docCount += fmt.Sprintf(", %d sealed", state.SealedDocuments)
+	}
+	if _, err := fmt.Fprintf(out, "Index %s at %s (generation %d; %s, %d text artifacts, %d invalid documents, %d relationships)\n", status, state.Root, state.Generation, docCount, state.Artifacts, state.InvalidDocuments, state.Edges); err != nil {
 		return err
 	}
 	if state.WorkspaceID != "" {
