@@ -260,7 +260,9 @@ func (s *Store) Search(ctx context.Context, query string, limit int, includeArch
 	}
 	sealedFilter := ""
 	if !includeArchived {
-		sealedFilter = "AND d.sealed = 0"
+		// COALESCE guards any legacy row whose sealed flag predates the
+		// column (NULL): unsealed before sealing existed, never archived.
+		sealedFilter = "AND COALESCE(d.sealed, 0) = 0"
 	}
 	var rows []resultRow
 	err := s.gorm.WithContext(ctx).Raw(`
@@ -321,13 +323,13 @@ func (s *Store) Status(ctx context.Context) (index.State, error) {
 		return index.State{}, fmt.Errorf("decode index-specific diagnostics: %w", err)
 	}
 	var total, sealedTotal, invalid, artifacts, edges int64
-	if err := s.gorm.WithContext(ctx).Model(&fileRow{}).Where("kind <> ? AND sealed = ?", "artifact", false).Count(&total).Error; err != nil {
+	if err := s.gorm.WithContext(ctx).Model(&fileRow{}).Where("kind <> ? AND COALESCE(sealed, 0) = ?", "artifact", false).Count(&total).Error; err != nil {
 		return index.State{}, err
 	}
 	if err := s.gorm.WithContext(ctx).Model(&fileRow{}).Where("kind <> ? AND sealed = ?", "artifact", true).Count(&sealedTotal).Error; err != nil {
 		return index.State{}, err
 	}
-	if err := s.gorm.WithContext(ctx).Model(&fileRow{}).Where("kind <> ? AND sealed = ? AND valid = ?", "artifact", false, false).Count(&invalid).Error; err != nil {
+	if err := s.gorm.WithContext(ctx).Model(&fileRow{}).Where("kind <> ? AND COALESCE(sealed, 0) = ? AND valid = ?", "artifact", false, false).Count(&invalid).Error; err != nil {
 		return index.State{}, err
 	}
 	if err := s.gorm.WithContext(ctx).Model(&fileRow{}).Where("kind = ?", "artifact").Count(&artifacts).Error; err != nil {

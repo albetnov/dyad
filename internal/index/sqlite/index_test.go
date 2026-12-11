@@ -264,6 +264,73 @@ func writeTestTask(t *testing.T, root, name, id, title, body string) string {
 	return path
 }
 
+func TestLegacyNullSealedRowsRemainSearchable(t *testing.T) {
+	root, scanner := newWorkspace(t)
+	writeTestTask(t, root, "legacy.md", "0190a219-7c00-7000-8000-000000000051", "Legacy sealed skills", "legacysealedtoken body")
+	store, err := Open(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := index.NewService(scanner, store)
+	result, err := service.Search(context.Background(), root, "legacysealedtoken", 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Results) != 1 {
+		t.Fatalf("setup search results = %#v, want the legacy task", result.Results)
+	}
+
+	// Simulate a database created before the sealed column existed:
+	// AutoMigrate added the column afterwards, leaving NULL behind.
+	for _, table := range []string{"index_files", "index_search_docs"} {
+		if err := store.gorm.Exec("UPDATE " + table + " SET sealed = NULL").Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Even before any repair, NULL must read as unsealed in both the
+	// search filter and the status counts.
+	hits, err := store.Search(context.Background(), "legacysealedtoken", 20, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 1 {
+		t.Fatalf("search with NULL sealed hits = %#v, want the legacy task", hits)
+	}
+	state, err := store.Status(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.Documents != 3 {
+		t.Fatalf("status documents = %d, want 3 (project, context, task)", state.Documents)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Reopening runs the migration backfill, leaving no NULL flags.
+	store, err = Open(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	for _, model := range []any{&fileRow{}, &searchRow{}} {
+		var nulls int64
+		if err := store.gorm.Model(model).Where("sealed IS NULL").Count(&nulls).Error; err != nil {
+			t.Fatal(err)
+		}
+		if nulls != 0 {
+			t.Fatalf("legacy NULL sealed rows in %T = %d after reopen, want backfilled", model, nulls)
+		}
+	}
+	result, err = index.NewService(scanner, store).Search(context.Background(), root, "legacysealedtoken", 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Results) != 1 || result.State.Documents != 3 {
+		t.Fatalf("search after reopen = %#v / state %#v", result.Results, result.State)
+	}
+}
+
 func TestSearchRejectsBlankQuery(t *testing.T) {
 	root, scanner := newWorkspace(t)
 	store, err := Open(context.Background(), root)

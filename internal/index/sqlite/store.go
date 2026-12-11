@@ -273,6 +273,21 @@ func (s *Store) migrate(ctx context.Context) error {
 			return fmt.Errorf("create full-text index: %w", err)
 		}
 	}
+	// Databases created before the sealed column existed gained it via
+	// AutoMigrate with NULL in every pre-existing row. NULL is neither
+	// sealed nor unsealed: "sealed = 0" filters silently dropped those
+	// documents from search and status counts, and Synchronize could not
+	// repair them because a NULL scans back as false and compared equal.
+	// Backfill them to unsealed (the only value possible before sealing
+	// existed) on every open.
+	for _, statement := range []string{
+		`UPDATE index_files SET sealed = 0 WHERE sealed IS NULL`,
+		`UPDATE index_search_docs SET sealed = 0 WHERE sealed IS NULL`,
+	} {
+		if err := db.Exec(statement).Error; err != nil {
+			return fmt.Errorf("backfill legacy sealed flags: %w", err)
+		}
+	}
 	return nil
 }
 
