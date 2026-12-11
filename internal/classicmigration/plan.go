@@ -470,6 +470,16 @@ func buildProject(ctx context.Context, source Source, p Project, snapshot Snapsh
 			Remediation: "Restore the Classic attachment revision and rerun the migration dry run; do not exclude it silently.",
 		})
 	}
+	for _, attachment := range attachmentPlans {
+		if attachment.Size <= workspace.MaxDurableArtifactBytes {
+			continue
+		}
+		projectReport.Diagnostics = append(projectReport.Diagnostics, document.Diagnostic{
+			Code: "artifact_too_large", Severity: document.SeverityWarning, Path: attachment.Path,
+			Message:     fmt.Sprintf("Classic attachment %s is %d bytes, larger than the %d MiB tracked-artifact limit; it stays quarantined as a local-only artifact", attachment.LegacyID, attachment.Size, workspace.MaxDurableArtifactBytes>>20),
+			Remediation: "Shrink, compress, or split a copy under the limit and promote that derivative, or store the original in operator-managed external storage and link its URL plus sha256.",
+		})
+	}
 	for _, warning := range snapshot.Warnings {
 		projectReport.Diagnostics = append(projectReport.Diagnostics, document.Diagnostic{
 			Code: warning.Code, Severity: document.SeverityWarning, Path: ".dyad", Message: warning.Message, Remediation: warning.Remediation,

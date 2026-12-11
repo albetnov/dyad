@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/albetnov/dyad/internal/document"
+	"github.com/albetnov/dyad/internal/workspace"
 	"github.com/google/uuid"
 )
 
@@ -134,6 +136,34 @@ func TestBuildAndApplyClassicMigrationIsStableAndNonDestructive(t *testing.T) {
 	}
 	if _, err := Apply(ctx, retry); !errors.Is(err, ErrPlanNotReady) {
 		t.Fatalf("Apply() with changed target error = %v, want ErrPlanNotReady", err)
+	}
+}
+
+func TestBuildWarnsOnOversizedAttachmentAndKeepsItQuarantined(t *testing.T) {
+	root := t.TempDir()
+	source := newFixtureSource(root)
+	payload := bytes.Repeat([]byte("x"), workspace.MaxDurableArtifactBytes+1)
+	source.attachments[8] = payload
+	source.snapshot.Projects[0].Attachments[0].Size = int64(len(payload))
+
+	plan, err := Build(context.Background(), source, Options{Destination: root})
+	if err != nil {
+		t.Fatalf("Build() error = %v", err)
+	}
+	if !plan.Report.Ready {
+		t.Fatalf("oversized attachment warning blocked the plan: %+v", plan.Report.Projects[0].Diagnostics)
+	}
+	warned := false
+	for _, diag := range plan.Report.Projects[0].Diagnostics {
+		if diag.Code == "artifact_too_large" && diag.Severity == document.SeverityWarning {
+			warned = true
+		}
+	}
+	if !warned {
+		t.Fatalf("oversized attachment produced no warning: %+v", plan.Report.Projects[0].Diagnostics)
+	}
+	if len(plan.projects[0].AttachmentFiles) != 1 || !strings.HasPrefix(plan.projects[0].AttachmentFiles[0].Path, ".dyad/local/migrations/") {
+		t.Fatalf("oversized attachment was not quarantined locally: %+v", plan.projects[0].AttachmentFiles)
 	}
 }
 
