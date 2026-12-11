@@ -305,11 +305,11 @@ const sections = [
               If you have a Classic executable named <code>dyad</code>, save a copy before
               installing the new command. A source checkout can build and install it with:
             </p>
-            <pre><code>scripts/install_local.sh --replace-existing</code></pre>
+            <pre><code>scripts/install_local.sh</code></pre>
             <p>
-              The script saves an existing <code>~/.local/bin/dyad</code> as
-              <code>~/.local/bin/dyad.classic-backup</code> and refuses to overwrite an existing
-              backup. To install a published build with Go, use its exact prerelease tag:
+              The script builds the current checkout and installs it to
+              <code>~/.local/bin/dyad</code>, replacing any existing binary. Run it again to
+              update. To install a published build with Go, use its exact prerelease tag:
             </p>
             <pre><code>go install github.com/albetnov/dyad/cmd/dyad@v1.0.0-preview.1
 dyad version</code></pre>

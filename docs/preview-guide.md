@@ -14,26 +14,24 @@ tag rather than relying on a moving `latest` selector.
 
 Use Go 1.27.3 or newer. Once the repository is public, install the exact
 prerelease version. `go install` replaces an existing executable named
-`dyad`; preserve a Classic copy first or use the source installer below.
+`dyad`; preserve a Classic copy first if you need to keep it.
 
 ```sh
 go install github.com/albetnov/dyad/cmd/dyad@v1.0.0-preview.1
 ```
 
-For a source checkout, use the guarded installer:
+For a source checkout, build and install the current checkout with:
 
 ```sh
-scripts/install_local.sh --replace-existing
+scripts/install_local.sh
 ```
 
-The installer refuses to replace an existing `dyad` by default. With
-`--replace-existing`, it saves the previous executable as
-`~/.local/bin/dyad.classic-backup`. To keep both available, rename or copy the
-Classic executable to a distinct name before replacing it.
+This builds `./cmd/dyad` and installs it to `~/.local/bin/dyad`, replacing any
+existing binary. Run it again to update to a newer checkout.
 
 Alternatively, run `go install ./cmd/dyad` from the source checkout. Go writes
-to `GOBIN`, or to `GOPATH/bin` when `GOBIN` is unset, and does not preserve an
-existing executable. Check which `dyad` your `PATH` resolves after installation.
+to `GOBIN`, or to `GOPATH/bin` when `GOBIN` is unset. Check which `dyad` your
+`PATH` resolves after installation.
 
 ### From a release archive
 
@@ -160,16 +158,13 @@ go install github.com/albetnov/dyad/cmd/dyad@v1.0.0-preview.1
 dyad version
 ```
 
-To update from an archive, verify its checksum and keep a copy of the current
-binary before replacing `dyad`. To roll back to Classic, restore
-`dyad.classic-backup`; to roll back to an earlier new-Dyad build, restore that
-version's saved executable or install its exact tag. `dyad version` prints the
-installed version and build identity.
+To update from an archive, verify its checksum and replace `dyad` with the
+extracted executable. To roll back, install an earlier exact tag or rebuild an
+earlier source checkout with `scripts/install_local.sh`. `dyad version` prints
+the installed version and build identity.
 
 To uninstall new Dyad, remove only the `dyad` executable from its install
-directory. Restore `dyad.classic-backup` separately if you want to use the
-Classic executable again. Neither operation removes `.dyad/` documents or
-Classic XDG data.
+directory. Neither operation removes `.dyad/` documents or Classic XDG data.
 
 ## Classic migration
 

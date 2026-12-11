@@ -19,11 +19,10 @@ and verify it against `checksums.txt`. `go install` writes a binary named
 go install github.com/albetnov/dyad/cmd/dyad@v1.0.0-preview.1
 ```
 
-For a source checkout, run `scripts/install_local.sh`. It refuses to replace an
-existing `dyad` binary unless `--replace-existing` is given; replacement keeps
-the previous executable at `~/.local/bin/dyad.classic-backup` for rollback.
+For a source checkout, run `scripts/install_local.sh` to build the current
+checkout and install it to `~/.local/bin/dyad`, replacing any existing binary.
 Alternatively, `go install ./cmd/dyad` from the checkout installs into `GOBIN`
-or `GOPATH/bin` and does not make a backup.
+or `GOPATH/bin`.
 
 Confirm the installed build:
 
@@ -142,8 +141,7 @@ ledger migration remains the explicit `dyad migrate classic` command.
 
 ## Uninstall
 
-Remove the `dyad` executable from its installation directory. Keep
-`dyad.classic-backup` if you may need to restore the Classic executable. This
+Remove the `dyad` executable from its installation directory. This
 does not remove `.dyad/` documents, local index/coordinator data, or Classic
 XDG data.
 
