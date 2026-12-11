@@ -1,24 +1,24 @@
 [1;7m [m[1;7mDyad[m[1;7m / [m[1;7mdyad[m[1;7m                                 [m[7;2mSOURCE CURRENT · COORDINATION READY[m
-[1m╔═[m [1;4;4mS[m[1;4;4mh[m[1;4;4mi[m[1;4;4mp[m[4m [m[1;4;4mt[m[1;4;4mh[m[1;4;4me[m[4m [m[1;4;4mp[m[1;4;4mr[m[1;4;4me[m[1;4;4mv[m[1;4;4mi[m[1;4;4me[m[1;4;4mw[m [1m════════════════════════════════════════════════════════════╗[m
-[1m║[m STATUS  UNASSIGNED                                                           [1m║[m
-[1m║[m PATH    tasks/preview.md                                                     [1m║[m
-[1m║[m ID      0190a219-7c00-7000-8000-000000000101                                 [1m║[m
-[1m║[m READY TO CLAIM                                                               [1m║[m
+[1m╔═[m [1;4;4mS[m[1;4;4mh[m[1;4;4mi[m[1;4;4mp[m[4m [m[1;4;4mt[m[1;4;4mh[m[1;4;4me[m[4m [m[1;4;4mp[m[1;4;4mr[m[1;4;4me[m[1;4;4mv[m[1;4;4mi[m[1;4;4me[m[1;4;4mw[m [1m═══════════════════════════════════════════════════════════╗[m
+[1m║[m [1;7m READY [m                                                                      [1m║[m
 [1m║[m                                                                              [1m║[m
-[1m║[m ACCEPTANCE CRITERIA                                                          [1m║[m
-[1m║[m [x] Single-agent workflow                                                    [1m║[m
+[1m║[m CLAIM     unclaimed                                                          [1m║[m
 [1m║[m                                                                              [1m║[m
-[1m║[m DESCRIPTION · Ship the preview                                               [1m║[m
+[1m║[m [2m──────────────────────────────────────────────────────────────────────────[m   [1m║[m
+[1m║[m                                                                              [1m║[m
+[1m║[m [2mDESCRIPTION[m                                                                  [1m║[m
 [1m║[m [1m# [m[1mShip the[m[1m preview[m                                                           [1m║[m
 [1m║[m                                                                              [1m║[m
 [1m║[m Support [1mownership[m and dependencies.                                          [1m║[m
 [1m║[m                                                                              [1m║[m
+[1m║[m [2mPATH SCOPES[m                                                                  [1m║[m
+[1m║[m   · internal/tui/**                                                          [1m║[m
 [1m║[m                                                                              [1m║[m
-[1m║[m                                                                              [1m║[m
-[1m║[m                                                                              [1m║[m
+[1m║[m [2mACCEPTANCE CRITERIA[m                                                          [1m║[m
+[1m║[m   [x] Single-agent workflow                                                  [1m║[m
 [1m║[m                                                                              [1m║[m
 [1m║[m                                                                              [1m║[m
 [1m║[m                                                                              [1m║[m
 [1m║[m                                                                              [1m║[m
 [1m╚══════════════════════════════════════════════════════════════════════════════╝[m
-[2mj/k scroll  a actions  c claim  h renew  u release  x complete  esc back  tab d…[m
+[2mj/k scroll  a actions  c claim  h renew  u release  x complete  esc back        [m

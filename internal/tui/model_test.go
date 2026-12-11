@@ -78,6 +78,45 @@ func TestWorkspaceGlanceOpensTaskAndSearchResult(t *testing.T) {
 	}
 }
 
+func TestSearchQueryAcceptsJAndK(t *testing.T) {
+	backend := fixtureBackend()
+	backend.results = append(backend.results, index.Hit{ID: fixtureChildTaskID, Kind: "task", Path: "tasks/child.md", Title: "Child task"})
+	model := New(t.Context(), backend, Options{})
+	model.width, model.height = 80, 24
+	model, _ = update(t, model, loadedMsg{data: backend.data})
+	model, _ = update(t, model, key('/'))
+	for _, r := range "jacket kayak" {
+		model, _ = update(t, model, key(r))
+	}
+	if model.searchQuery != "jacket kayak" {
+		t.Fatalf("search query = %q, want j/k typed as text", model.searchQuery)
+	}
+
+	// j/k must stay text even after results exist; only the arrow
+	// keys move the result selection.
+	model, cmd := update(t, model, key(tea.KeyEnter))
+	if cmd == nil {
+		t.Fatal("search did not return a tea.Cmd")
+	}
+	model, _ = update(t, model, cmd())
+	if backend.query != "jacket kayak" {
+		t.Fatalf("backend search query = %q, want %q", backend.query, "jacket kayak")
+	}
+	model, _ = update(t, model, key('j'))
+	model, _ = update(t, model, key('k'))
+	if model.searchQuery != "jacket kayakjk" || model.selected != 0 {
+		t.Fatalf("after results, j/k: query=%q selected=%d, want typed text with no move", model.searchQuery, model.selected)
+	}
+	model, _ = update(t, model, tea.KeyPressMsg{Code: tea.KeyDown})
+	if model.selected != 1 {
+		t.Fatalf("after down: selected=%d, want 1", model.selected)
+	}
+	model, _ = update(t, model, tea.KeyPressMsg{Code: tea.KeyUp})
+	if model.selected != 0 {
+		t.Fatalf("after up: selected=%d, want 0", model.selected)
+	}
+}
+
 func TestGlanceSelectionStaysWithinVisibleReadyTasks(t *testing.T) {
 	backend := fixtureBackend()
 	unready := document.Document{
@@ -558,6 +597,9 @@ const (
 	fixtureQuestionID    = "0190a219-7c00-7000-8000-000000000108"
 	fixtureQuestion2ID   = "0190a219-7c00-7000-8000-000000000109"
 	fixtureQuestion3ID   = "0190a219-7c00-7000-8000-00000000010a"
+	fixtureReleaseID     = "0190a219-7c00-7000-8000-00000000010b"
+	fixtureRelease2ID    = "0190a219-7c00-7000-8000-00000000010c"
+	fixtureRelease3ID    = "0190a219-7c00-7000-8000-00000000010d"
 )
 
 func TestGlanceSurfacesOpenQuestions(t *testing.T) {
@@ -874,6 +916,84 @@ func TestGlanceDashboardFloorAndRailTrim(t *testing.T) {
 	}
 }
 
+func TestDocketTilesAndFold(t *testing.T) {
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.Local)
+	lease := coordination.Lease{TaskID: fixtureTaskID, AcquiredAt: now.Add(-2 * time.Hour), Heartbeat: now.Add(-42 * time.Minute)}
+	task := Task{
+		Document: document.Document{Path: "tasks/preview.md", Kind: document.KindTask, ID: fixtureTaskID,
+			Fields: map[string]any{"title": "Ship the preview", "status": "in_progress",
+				"completion_ratio": 0.6, "release_id": "rel-2", "updated_at": now.Add(-6 * time.Minute).Format(time.RFC3339),
+				"path_scopes":         []any{"internal/tui/**"},
+				"acceptance_criteria": []any{map[string]any{"text": "A", "satisfied": true}, map[string]any{"text": "B", "satisfied": false}}}},
+		Status: "in_progress", Lease: &lease,
+	}
+	model := New(t.Context(), fixtureBackend(), Options{})
+	model.now = func() time.Time { return now }
+	model.width, model.height = 80, 24
+	model.taskID = fixtureTaskID
+	scale := 15 * time.Minute
+
+	expanded := model.tileBlockLines(task, 64, 5, scale)
+	if len(expanded) != 5 {
+		t.Fatalf("expanded tile lines = %d, want 5:\n%q", len(expanded), expanded)
+	}
+	plain := xansi.Strip(strings.Join(expanded, "\n"))
+	for _, want := range []string{"0190a219", "SELF-REPORTED", "claimed", "━━", "PARTIAL 60%", "ACCEPT 1/2", "REL-rel-2", "1 SCOPES", "MOVED 6m"} {
+		if !strings.Contains(plain, want) {
+			t.Fatalf("expanded tile missing %q:\n%s", want, plain)
+		}
+	}
+	compact := model.tileBlockLines(task, 28, 2, scale)
+	if len(compact) != 2 || strings.Contains(xansi.Strip(strings.Join(compact, "\n")), "╭") {
+		t.Fatalf("compact tile should be 2 unframed rows:\n%q", compact)
+	}
+	model.height = 12
+	floor := model.tileBlockLines(task, 28, 4, scale)
+	if len(floor) != 4 || strings.Contains(xansi.Strip(strings.Join(floor, "\n")), "PARTIAL") {
+		t.Fatalf("floor tile should drop the folio row:\n%q", floor)
+	}
+
+	// Fold is instant: collapsing hides children immediately with no
+	// animation state, and expanding brings them straight back.
+	backend := fixtureBackend()
+	backend.data.Snapshot.Documents = append(backend.data.Snapshot.Documents,
+		document.Document{Path: "tasks/child.md", Kind: document.KindTask, ID: fixtureChildTaskID,
+			Fields: map[string]any{"title": "Child", "status": "unassigned", "parent_id": fixtureTaskID}},
+	)
+	foldModel := New(t.Context(), backend, Options{})
+	foldModel.width, foldModel.height = 80, 24
+	foldModel, _ = update(t, foldModel, loadedMsg{data: backend.data})
+	foldModel.page = pageDocket
+	if _, ok := foldModel.selectedTask(); !ok {
+		t.Fatal("no selected parent task")
+	}
+	// Parent needs children: fixture task is a root; child appended above.
+	flatten := func(blocks [][]string) string {
+		var lines []string
+		for _, block := range blocks {
+			lines = append(lines, block...)
+		}
+		return xansi.Strip(strings.Join(lines, "\n"))
+	}
+	_, blocks, _ := foldModel.tileBlocks(28)
+	if !strings.Contains(flatten(blocks), "Child") {
+		t.Fatal("child tile should render before folding")
+	}
+	foldModel, _ = update(t, foldModel, key(' '))
+	if got := foldModel.tileTargets()[fixtureChildTaskID]; got != 0 {
+		t.Fatalf("collapsed child target = %v, want 0", got)
+	}
+	_, blocks, _ = foldModel.tileBlocks(28)
+	if strings.Contains(flatten(blocks), "Child") {
+		t.Fatalf("collapsed child should not render:\n%q", blocks)
+	}
+	foldModel, _ = update(t, foldModel, key(' '))
+	_, blocks, _ = foldModel.tileBlocks(28)
+	if !strings.Contains(flatten(blocks), "Child") {
+		t.Fatal("expanded child should render again")
+	}
+}
+
 func TestGlanceAttentionFocus(t *testing.T) {
 	backend := fixtureBackend()
 	backend.data.Snapshot.Documents = append(backend.data.Snapshot.Documents,
@@ -939,5 +1059,427 @@ func TestGlanceAttentionFocus(t *testing.T) {
 	empty, _ = update(t, empty, tab)
 	if empty.focusAttention {
 		t.Fatal("tab focused ATTENTION with no attention items")
+	}
+}
+
+func TestDocketTerminalTaskPresentation(t *testing.T) {
+	backend := fixtureBackend()
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.Local)
+	for i := range backend.data.Snapshot.Documents {
+		if backend.data.Snapshot.Documents[i].Kind == document.KindTask {
+			backend.data.Snapshot.Documents[i].Fields["status"] = "done"
+			backend.data.Snapshot.Documents[i].Fields["updated_at"] = now.Add(-time.Hour).Format(time.RFC3339)
+		}
+	}
+	backend.data.Readiness.Tasks[0].Ready = false
+	backend.data.Readiness.Tasks[0].Status = "done"
+	backend.data.Readiness.Tasks[0].Reasons = []string{"task status is not unassigned", "task has an active ownership lease"}
+	backend.data.Leases = append(backend.data.Leases, coordination.Lease{
+		TaskID: fixtureTaskID, AcquiredAt: now.Add(-2 * time.Hour), Heartbeat: now.Add(-30 * time.Minute),
+	})
+
+	model := New(t.Context(), backend, Options{})
+	model.data = backend.data
+	model.loading = false
+	model.now = func() time.Time { return now }
+	model.width, model.height = 80, 24
+	model.selectInitial()
+
+	lines := model.taskSummaryLines(48)
+	plain := xansi.Strip(strings.Join(lines, "\n"))
+	if strings.Contains(plain, "NOT READY") || strings.Contains(plain, "not unassigned") {
+		t.Fatalf("done task inspector should not headline readiness reasons:\n%s", plain)
+	}
+	first := xansi.Strip(lines[0])
+	if !strings.Contains(first, "DONE") || strings.Contains(first, "CLAIMED") {
+		t.Fatalf("done stamp row = %q, want plain DONE without CLAIMED", first)
+	}
+	if !strings.Contains(plain, "CLAIM") || !strings.Contains(plain, "completed") || strings.Contains(plain, "[SELF-REPORTED]") {
+		t.Fatalf("done CLAIM should read completed without a live-claim mark:\n%s", plain)
+	}
+	task, ok := model.selectedTask()
+	if !ok {
+		t.Fatal("no selected task")
+	}
+	if got := xansi.Strip(model.tileClaimantLine(task, 48)); !strings.Contains(got, "completed") || strings.Contains(got, "claimed ·") {
+		t.Fatalf("tile claimant line = %q, want completed", got)
+	}
+}
+
+func TestOpenQuestionView(t *testing.T) {
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.Local)
+	critical := document.Document{Path: "questions/critical.md", Kind: document.KindQuestion, ID: fixtureQuestionID,
+		Fields: map[string]any{"question": "Ship without warning?", "priority": "critical", "status": "open",
+			"task_id": fixtureTaskID, "created_at": now.Add(-2 * time.Hour).Format(time.RFC3339),
+			"path_scopes": []any{"internal/**"}},
+		Body: []byte("Context body here.")}
+	high := document.Document{Path: "questions/plain.md", Kind: document.KindQuestion, ID: fixtureQuestion2ID,
+		Fields: map[string]any{"question": "Which cache engine?", "priority": "high", "status": "open",
+			"created_at": now.Add(-26 * time.Hour).Format(time.RFC3339)}}
+	resolved := document.Document{Path: "questions/old.md", Kind: document.KindQuestion, ID: fixtureQuestion3ID,
+		Fields: map[string]any{"question": "Old resolved question?", "priority": "critical", "status": "resolved",
+			"resolution_decision_id": fixtureDecisionID}}
+	backend := fixtureBackend()
+	backend.data.Snapshot.Documents = append(backend.data.Snapshot.Documents, high, resolved, critical)
+
+	model := New(t.Context(), backend, Options{})
+	model.width, model.height = 80, 24
+	model.now = func() time.Time { return now }
+	model, _ = update(t, model, loadedMsg{data: backend.data})
+	if view := xansi.Strip(model.render()); !strings.Contains(view, "Q questions") {
+		t.Fatalf("glance footer should advertise Q when questions are open:\n%s", view)
+	}
+
+	// Q opens the queue at the critical question; split preview shows it.
+	model, _ = update(t, model, key('Q'))
+	if model.page != pageQuestions {
+		t.Fatalf("Q opened page %v, want questions", model.page)
+	}
+	view := xansi.Strip(model.render())
+	for _, want := range []string{"QUESTIONS", "CRITICAL", "Ship without warning?", "CONTEXT", "Context body here.", "TASK"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("questions split missing %q:\n%s", want, view)
+		}
+	}
+	if strings.Contains(view, "Old resolved question?") {
+		t.Fatalf("resolved question listed in the open queue:\n%s", view)
+	}
+	assertPreviewGolden(t, "questions_80x24", model.render())
+
+	// j moves to the high question; Enter opens its detail; Enter
+	// there explains the missing anchor instead of jumping.
+	model, _ = update(t, model, key('j'))
+	if doc, _ := model.selectedQuestion(); doc.ID != fixtureQuestion2ID {
+		t.Fatalf("after j selected question = %s, want high %s", doc.ID, fixtureQuestion2ID)
+	}
+	model, _ = update(t, model, key(tea.KeyEnter))
+	if model.page != pageQuestion {
+		t.Fatalf("enter opened page %v, want question detail", model.page)
+	}
+	model, _ = update(t, model, key(tea.KeyEnter))
+	if model.page != pageQuestion || !strings.Contains(model.message, "no anchored task") {
+		t.Fatalf("unanchored detail enter: page=%v message=%q", model.page, model.message)
+	}
+
+	// Esc returns to the list; back up to the critical question and
+	// jump to its anchored task from the detail.
+	model, _ = update(t, model, tea.KeyPressMsg{Code: tea.KeyEsc})
+	if model.page != pageQuestions {
+		t.Fatalf("esc from detail opened %v, want questions list", model.page)
+	}
+	model, _ = update(t, model, key('k'))
+	model, _ = update(t, model, key(tea.KeyEnter))
+	model, _ = update(t, model, key(tea.KeyEnter))
+	if model.page != pageTask || model.taskID != fixtureTaskID {
+		t.Fatalf("anchor jump opened page=%v task=%s, want task %s", model.page, model.taskID, fixtureTaskID)
+	}
+
+	// Esc from the list returns to the origin page (here: docket).
+	model, _ = update(t, model, key('2'))
+	model, _ = update(t, model, key('Q'))
+	model, _ = update(t, model, tea.KeyPressMsg{Code: tea.KeyEsc})
+	if model.page != pageDocket {
+		t.Fatalf("esc from questions list opened %v, want return to docket", model.page)
+	}
+
+	// A help round-trip must not clobber the questions origin:
+	// Q (origin docket) -> ? -> esc (list) -> esc (docket again).
+	model, _ = update(t, model, key('Q'))
+	model, _ = update(t, model, key('?'))
+	if view := xansi.Strip(model.render()); !strings.Contains(view, "Q  Open questions") {
+		t.Fatalf("help should document Q:\n%s", view)
+	}
+	model, _ = update(t, model, tea.KeyPressMsg{Code: tea.KeyEsc})
+	if model.page != pageQuestions {
+		t.Fatalf("esc from help opened %v, want questions list", model.page)
+	}
+	model, _ = update(t, model, tea.KeyPressMsg{Code: tea.KeyEsc})
+	if model.page != pageDocket {
+		t.Fatalf("esc after help round-trip opened %v, want origin docket", model.page)
+	}
+
+	// A question anchored to a missing task explains itself and stays.
+	missingBackend := fixtureBackend()
+	missingBackend.data.Snapshot.Documents = append(missingBackend.data.Snapshot.Documents,
+		document.Document{Path: "questions/missing.md", Kind: document.KindQuestion, ID: fixtureQuestion2ID,
+			Fields: map[string]any{"question": "Anchored nowhere?", "priority": "medium", "status": "open",
+				"task_id": "missing-task-id"}})
+	missing := New(t.Context(), missingBackend, Options{})
+	missing.width, missing.height = 80, 24
+	missing, _ = update(t, missing, loadedMsg{data: missingBackend.data})
+	missing, _ = update(t, missing, key('Q'))
+	missing, _ = update(t, missing, key(tea.KeyEnter))
+	missing, _ = update(t, missing, key(tea.KeyEnter))
+	if missing.page != pageQuestion || !strings.Contains(missing.message, "not found") {
+		t.Fatalf("missing anchor: page=%v message=%q, want detail + not found", missing.page, missing.message)
+	}
+
+	// Narrow golden: single list at 60x12 with the critical row first.
+	narrow := New(t.Context(), backend, Options{})
+	narrow.data = backend.data
+	narrow.loading = false
+	narrow.now = func() time.Time { return now }
+	narrow.width, narrow.height = 60, 12
+	narrow.page = pageQuestions
+	assertPreviewGolden(t, "questions_60x12", narrow.render())
+
+	// Filter toggle: a shows resolved entries after the open ones,
+	// titled ALL, with resolved detail stamps.
+	toggle := New(t.Context(), backend, Options{})
+	toggle.width, toggle.height = 80, 24
+	toggle.now = func() time.Time { return now }
+	toggle, _ = update(t, toggle, loadedMsg{data: backend.data})
+	toggle, _ = update(t, toggle, key('Q'))
+	if view := xansi.Strip(toggle.render()); strings.Contains(view, "Old resolved question?") {
+		t.Fatalf("resolved question listed before toggle:\n%s", view)
+	}
+	toggle, _ = update(t, toggle, key('a'))
+	if !toggle.questionsAll {
+		t.Fatal("a did not enable the all filter")
+	}
+	view = xansi.Strip(toggle.render())
+	for _, want := range []string{"QUESTIONS · ALL", "Old re", "a open-only"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("all-filter view missing %q:\n%s", want, view)
+		}
+	}
+	toggle, _ = update(t, toggle, key('j'))
+	toggle, _ = update(t, toggle, key('j'))
+	if doc, _ := toggle.selectedQuestion(); doc.ID != fixtureQuestion3ID {
+		t.Fatalf("after jj selected = %s, want resolved %s", doc.ID, fixtureQuestion3ID)
+	}
+	toggle, _ = update(t, toggle, key(tea.KeyEnter))
+	if view := xansi.Strip(toggle.render()); !strings.Contains(view, "RESOLVED") || !strings.Contains(view, "RESOLVED") {
+		t.Fatalf("resolved detail missing RESOLVED stamp:\n%s", view)
+	}
+	toggle, _ = update(t, toggle, key('a'))
+	if !toggle.questionsAll || toggle.page != pageQuestion {
+		t.Fatalf("a on detail should be a no-op: all=%v page=%v", toggle.questionsAll, toggle.page)
+	}
+
+	// Empty queue renders its teaching empty state.
+	emptyModel := New(t.Context(), fixtureBackend(), Options{})
+	emptyModel.width, emptyModel.height = 80, 24
+	emptyModel, _ = update(t, emptyModel, loadedMsg{data: fixtureBackend().data})
+	emptyModel, _ = update(t, emptyModel, key('Q'))
+	if view := xansi.Strip(emptyModel.render()); !strings.Contains(view, "No open questions.") {
+		t.Fatalf("empty questions view missing empty state:\n%s", view)
+	}
+}
+
+func TestReleasesRegisterBrowsesPlannedBeforeCut(t *testing.T) {
+	backend := fixtureBackend()
+	planned := document.Document{
+		Path: "releases/first-preview.md", Kind: document.KindRelease, ID: fixtureReleaseID,
+		Fields: map[string]any{
+			"name": "First preview", "version_tag": "0.2.0", "status": "planned",
+			"task_ids": []any{fixtureTaskID}, "question_ids": []any{fixtureQuestionID},
+			"created_at": "2026-12-05T00:00:00Z",
+		},
+	}
+	plannedFree := document.Document{
+		Path: "releases/empty-milestone.md", Kind: document.KindRelease, ID: fixtureRelease2ID,
+		Fields: map[string]any{
+			"name": "Empty milestone", "version_tag": "0.3.0", "status": "planned",
+			"task_ids": []any{}, "question_ids": []any{},
+			"created_at": "2026-12-06T00:00:00Z",
+		},
+	}
+	cut := document.Document{
+		Path: "releases/initial-import.md", Kind: document.KindRelease, ID: fixtureRelease3ID,
+		Fields: map[string]any{
+			"name": "Initial import", "version_tag": "0.1.0", "status": "cut",
+			"task_ids": []any{fixtureTaskID}, "question_ids": []any{},
+			"cut_at": "2026-12-01T00:00:00Z", "git_commit": "0123456789abcdef0123",
+			"git_tag": "v0.1.0", "git_remote_url": "https://example.invalid/dyad.git",
+			"created_at": "2026-12-01T00:00:00Z",
+		},
+	}
+	critical := document.Document{
+		Path: "questions/ship-without-warning.md", Kind: document.KindQuestion, ID: fixtureQuestionID,
+		Fields: map[string]any{
+			"question": "Ship without warning?", "priority": "critical", "status": "open",
+			"release_id": fixtureReleaseID, "created_at": "2026-12-06T00:00:00Z",
+		},
+	}
+	// Deliberately unordered input: the register sorts planned
+	// before cut, newest first within each group.
+	backend.data.Snapshot.Documents = append(backend.data.Snapshot.Documents, cut, planned, critical, plannedFree)
+
+	model := New(t.Context(), backend, Options{})
+	model.width, model.height = 80, 24
+	model.now = func() time.Time { return time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC) }
+	model, _ = update(t, model, loadedMsg{data: backend.data})
+
+	releases := model.releases()
+	if len(releases) != 3 || releases[0].ID != fixtureRelease2ID || releases[1].ID != fixtureReleaseID || releases[2].ID != fixtureRelease3ID {
+		t.Fatalf("release order = %+v, want planned newest-first then cut", releases)
+	}
+	for doc, want := range map[string]string{
+		fixtureReleaseID: "BLOCKED", fixtureRelease2ID: "PLANNED", fixtureRelease3ID: "CUT",
+	} {
+		found := false
+		for _, candidate := range releases {
+			if candidate.ID == doc {
+				label, _ := model.releaseStamp(candidate)
+				if label != want {
+					t.Fatalf("release %s stamp = %s, want %s", doc, label, want)
+				}
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("release %s missing from register", doc)
+		}
+	}
+
+	// Glance advertises 3 only when releases exist; 3 opens the
+	// register and Esc returns to the origin.
+	if view := xansi.Strip(model.render()); !strings.Contains(view, "3 releases") {
+		t.Fatalf("glance footer does not advertise releases:\n%s", view)
+	}
+	model, _ = update(t, model, key('3'))
+	if model.page != pageReleases {
+		t.Fatalf("3 opened page %v, want releases list", model.page)
+	}
+	view := xansi.Strip(model.render())
+	for _, want := range []string{"RELEASES", "Empty milestone", "First preview", "BLOCKED"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("wide releases view missing %q:\n%s", want, view)
+		}
+	}
+	assertPreviewGolden(t, "releases_80x24", model.render())
+
+	// j moves to the blocked planned release; Enter opens its case
+	// file with the work set, blockers, and open question.
+	model, _ = update(t, model, key('j'))
+	if doc, _ := model.selectedRelease(); doc.ID != fixtureReleaseID {
+		t.Fatalf("after j selected release = %s, want planned %s", doc.ID, fixtureReleaseID)
+	}
+	model, _ = update(t, model, key(tea.KeyEnter))
+	if model.page != pageRelease {
+		t.Fatalf("enter opened page %v, want release detail", model.page)
+	}
+	view = xansi.Strip(model.render())
+	for _, want := range []string{"BLOCKED", "VERSION", "0.2.0", "TASKS", "Ship the preview", "BLOCKERS", "OPEN QUESTIONS", "Ship without warning?"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("blocked release detail missing %q:\n%s", want, view)
+		}
+	}
+
+	// Esc returns to the list, then to the origin page.
+	model, _ = update(t, model, tea.KeyPressMsg{Code: tea.KeyEsc})
+	if model.page != pageReleases {
+		t.Fatalf("esc from detail opened %v, want releases list", model.page)
+	}
+	model, _ = update(t, model, tea.KeyPressMsg{Code: tea.KeyEsc})
+	if model.page != pageGlance {
+		t.Fatalf("esc from list opened %v, want origin glance", model.page)
+	}
+
+	// The origin is remembered from the docket too, and a help
+	// round-trip does not clobber it.
+	model, _ = update(t, model, key('2'))
+	model, _ = update(t, model, key('3'))
+	model, _ = update(t, model, key('?'))
+	if view := xansi.Strip(model.render()); !strings.Contains(view, "3  Release records (read-only)") {
+		t.Fatalf("help should document 3:\n%s", view)
+	}
+	model, _ = update(t, model, tea.KeyPressMsg{Code: tea.KeyEsc})
+	model, _ = update(t, model, tea.KeyPressMsg{Code: tea.KeyEsc})
+	if model.page != pageDocket {
+		t.Fatalf("esc after help round-trip opened %v, want origin docket", model.page)
+	}
+
+	// The cut release's detail carries its passive cut record.
+	model, _ = update(t, model, key('3'))
+	model, _ = update(t, model, key('j'))
+	model, _ = update(t, model, key('j'))
+	model, _ = update(t, model, key(tea.KeyEnter))
+	view = xansi.Strip(model.render())
+	for _, want := range []string{"CUT", "2026-12-01", "COMMIT", "01234567", "TAG", "v0.1.0", "REMOTE"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("cut release detail missing %q:\n%s", want, view)
+		}
+	}
+	if strings.Contains(view, "BLOCKERS") {
+		t.Fatalf("cut release detail lists blockers:\n%s", view)
+	}
+
+	// Narrow golden: single register list at 60x12.
+	narrow := New(t.Context(), backend, Options{})
+	narrow.data = backend.data
+	narrow.loading = false
+	narrow.now = func() time.Time { return time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC) }
+	narrow.width, narrow.height = 60, 12
+	narrow.page = pageReleases
+	assertPreviewGolden(t, "releases_60x12", narrow.render())
+
+	// Empty register renders its empty state.
+	emptyModel := New(t.Context(), fixtureBackend(), Options{})
+	emptyModel.width, emptyModel.height = 80, 24
+	emptyModel, _ = update(t, emptyModel, loadedMsg{data: fixtureBackend().data})
+	emptyModel, _ = update(t, emptyModel, key('3'))
+	if view := xansi.Strip(emptyModel.render()); !strings.Contains(view, "No release documents found") {
+		t.Fatalf("empty releases view missing empty state:\n%s", view)
+	}
+}
+
+func TestTaskDetailShowsArtifactRefs(t *testing.T) {
+	backend := fixtureBackend()
+	for i := range backend.data.Snapshot.Documents {
+		if backend.data.Snapshot.Documents[i].Kind == document.KindTask {
+			backend.data.Snapshot.Documents[i].Fields["artifact_refs"] = []any{
+				map[string]any{
+					"path": ".dyad/artifacts/timeout-flow.png", "visibility": "durable",
+					"caption": "Timeout flow", "media_type": "image/png",
+				},
+				map[string]any{
+					"path": ".dyad/local/run.log", "visibility": "local",
+				},
+			}
+		}
+	}
+
+	model := New(t.Context(), backend, Options{})
+	model.width, model.height = 80, 24
+	model, _ = update(t, model, loadedMsg{data: backend.data})
+
+	// The docket tile folio counts the refs (at a width where the
+	// folio row fits); the case file lists each path with its
+	// visibility word and caption.
+	model, _ = update(t, model, key('2'))
+	model.width = 160
+	if view := xansi.Strip(model.render()); !strings.Contains(view, "2 ARTIFACTS") {
+		t.Fatalf("docket folio missing artifact count:\n%s", view)
+	}
+	model.width = 80
+	model, _ = update(t, model, key(tea.KeyEnter))
+	if model.page != pageTask {
+		t.Fatalf("enter opened page %v, want task detail", model.page)
+	}
+	view := xansi.Strip(model.render())
+	for _, want := range []string{"ARTIFACTS", ".dyad/artifacts/timeout-flow.png", "DURABLE", "Timeout flow", ".dyad/local/run.log", "LOCAL"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("task detail missing artifact %q:\n%s", want, view)
+		}
+	}
+
+	// A task without refs shows no artifacts section, and the
+	// parser tolerates missing or malformed frontmatter.
+	plain := New(t.Context(), fixtureBackend(), Options{})
+	plain.width, plain.height = 80, 24
+	plain.data = fixtureBackend().data
+	plain.loading = false
+	plain.page = pageTask
+	plain.selectInitial()
+	if view := xansi.Strip(plain.render()); strings.Contains(view, "ARTIFACTS") {
+		t.Fatalf("task without refs lists an artifacts section:\n%s", view)
+	}
+	if refs := artifactRefs(map[string]any{"artifact_refs": "not-a-list"}); refs != nil {
+		t.Fatalf("malformed artifact_refs parsed as %+v, want nil", refs)
+	}
+	if refs := artifactRefs(map[string]any{}); refs != nil {
+		t.Fatalf("missing artifact_refs parsed as %+v, want nil", refs)
 	}
 }

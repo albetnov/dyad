@@ -1,0 +1,24 @@
+[1;7m [m[1;7mDyad[m[1;7m / [m[1;7mdyad[m[1;7m                                 [m[7;2mSOURCE CURRENT · COORDINATION READY[m
+[1m╔═[m [1;4;4mQ[m[1;4;4mU[m[1;4;4mE[m[1;4;4mS[m[1;4;4mT[m[1;4;4mI[m[1;4;4mO[m[1;4;4mN[m[1;4;4mS[m [1m══════════════════╗[m [2m╭─[m [1m0190a219 · CRITICAL[m [2m───────────────────────╮[m
+[1m║[m [1;7m CRITICAL  0190a219  Ship w…[m [1m║[m [2m│[m [1;7m CRITICAL [m [1;7m OPEN [m                           [2m│[m
+[1m║[m [1;7m HIGH [m [2m0190a219[m  Which cach… [1m║[m [2m│[m                                             [2m│[m
+[1m║[m                              [1m║[m [2m│[m [2mQUESTION[m                                    [2m│[m
+[1m║[m                              [1m║[m [2m│[m Ship without warning?                       [2m│[m
+[1m║[m                              [1m║[m [2m│[m                                             [2m│[m
+[1m║[m                              [1m║[m [2m│[m TASK      0190a219  Ship the preview        [2m│[m
+[1m║[m                              [1m║[m [2m│[m CREATED   2h ago                            [2m│[m
+[1m║[m                              [1m║[m [2m│[m                                             [2m│[m
+[1m║[m                              [1m║[m [2m│[m [2mCONTEXT[m                                     [2m│[m
+[1m║[m                              [1m║[m [2m│[m Context body here.                          [2m│[m
+[1m║[m                              [1m║[m [2m│[m                                             [2m│[m
+[1m║[m                              [1m║[m [2m│[m [2mSCOPES[m                                      [2m│[m
+[1m║[m                              [1m║[m [2m│[m   · internal/**                             [2m│[m
+[1m║[m                              [1m║[m [2m│[m                                             [2m│[m
+[1m║[m                              [1m║[m [2m│[m                                             [2m│[m
+[1m║[m                              [1m║[m [2m│[m                                             [2m│[m
+[1m║[m                              [1m║[m [2m│[m                                             [2m│[m
+[1m║[m                              [1m║[m [2m│[m                                             [2m│[m
+[1m║[m                              [1m║[m [2m│[m                                             [2m│[m
+[1m║[m                              [1m║[m [2m│[m                                             [2m│[m
+[1m╚══════════════════════════════╝[m [2m╰─────────────────────────────────────────────╯[m
+[2mj/k move  enter open  a all  esc back  1 glance  2 docket  / search  q quit     [m

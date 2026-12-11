@@ -20,6 +20,10 @@ const (
 	pageTask
 	pageDecisions
 	pageDecision
+	pageQuestions
+	pageQuestion
+	pageReleases
+	pageRelease
 	pageDiagnostics
 	pageSearch
 	pageActions
@@ -43,36 +47,41 @@ type Options struct {
 }
 
 type Model struct {
-	ctx            context.Context
-	backend        Backend
-	options        Options
-	styles         styles
-	light          bool
-	width          int
-	height         int
-	page           page
-	returnPage     page
-	loading        bool
-	busy           bool
-	loadError      string
-	message        string
-	data           Data
-	taskID         string
-	decisionID     string
-	selected       int
-	searchQuery    string
-	searching      bool
-	searchError    string
-	searchResult   index.SearchResult
-	collapsed      map[string]bool
-	actions        []operation
-	confirm        *confirmation
-	scroll         int
-	now            func() time.Time
-	dashboard      *glanceDashboard
-	dashboardW     int
-	focusAttention bool
-	attentionIndex int
+	ctx             context.Context
+	backend         Backend
+	options         Options
+	styles          styles
+	light           bool
+	width           int
+	height          int
+	page            page
+	returnPage      page
+	loading         bool
+	busy            bool
+	loadError       string
+	message         string
+	data            Data
+	taskID          string
+	decisionID      string
+	questionID      string
+	questionsReturn page
+	questionsAll    bool
+	releaseID       string
+	releasesReturn  page
+	selected        int
+	searchQuery     string
+	searching       bool
+	searchError     string
+	searchResult    index.SearchResult
+	collapsed       map[string]bool
+	actions         []operation
+	confirm         *confirmation
+	scroll          int
+	now             func() time.Time
+	dashboard       *glanceDashboard
+	dashboardW      int
+	focusAttention  bool
+	attentionIndex  int
 }
 
 type loadedMsg struct {
@@ -369,6 +378,60 @@ func questionPriorityRank(doc document.Document) int {
 	}
 }
 
+// visibleQuestions returns the questions the list shows: open only,
+// or every question (open first, then resolved) when the filter
+// toggle is on. Ordering within each group matches openQuestions.
+func (m Model) visibleQuestions() []document.Document {
+	if !m.questionsAll {
+		return m.openQuestions()
+	}
+	items := m.questions()
+	sort.SliceStable(items, func(i, j int) bool {
+		a, b := items[i], items[j]
+		aOpen := fieldString(a.Fields, "status", "") == "open"
+		bOpen := fieldString(b.Fields, "status", "") == "open"
+		if aOpen != bOpen {
+			return aOpen
+		}
+		if questionPriorityRank(a) != questionPriorityRank(b) {
+			return questionPriorityRank(a) < questionPriorityRank(b)
+		}
+		aCreated, _ := a.Fields["created_at"].(string)
+		bCreated, _ := b.Fields["created_at"].(string)
+		if aCreated != bCreated {
+			return aCreated > bCreated
+		}
+		return a.ID < b.ID
+	})
+	return items
+}
+
+func (m Model) selectedQuestion() (document.Document, bool) {
+	items := m.visibleQuestions()
+	for _, item := range items {
+		if item.ID == m.questionID {
+			return item, true
+		}
+	}
+	if len(items) == 0 {
+		return document.Document{}, false
+	}
+	return items[max(0, min(m.selected, len(items)-1))], true
+}
+
+func (m Model) questionIndex() int {
+	doc, ok := m.selectedQuestion()
+	if !ok {
+		return 0
+	}
+	for i, item := range m.visibleQuestions() {
+		if item.ID == doc.ID {
+			return i
+		}
+	}
+	return 0
+}
+
 func (m Model) questionCounts() (open, critical int) {
 	for _, doc := range m.openQuestions() {
 		open++
@@ -438,6 +501,97 @@ func (m Model) selectedDecision() (document.Document, bool) {
 		return document.Document{}, false
 	}
 	return items[max(0, min(m.selected, len(items)-1))], true
+}
+
+// releases returns every release document, planned milestones before
+// cut ones, newest first within each group.
+func (m Model) releases() []document.Document {
+	items := make([]document.Document, 0)
+	for _, doc := range m.data.Snapshot.Documents {
+		if doc.Kind == document.KindRelease {
+			items = append(items, doc)
+		}
+	}
+	sort.SliceStable(items, func(i, j int) bool {
+		a, b := items[i], items[j]
+		if releaseRank(a) != releaseRank(b) {
+			return releaseRank(a) < releaseRank(b)
+		}
+		aCreated, _ := a.Fields["created_at"].(string)
+		bCreated, _ := b.Fields["created_at"].(string)
+		if aCreated != bCreated {
+			return aCreated > bCreated
+		}
+		return a.ID < b.ID
+	})
+	return items
+}
+
+func releaseRank(doc document.Document) int {
+	if fieldString(doc.Fields, "status", "planned") == "cut" {
+		return 1
+	}
+	return 0
+}
+
+func (m Model) selectedRelease() (document.Document, bool) {
+	items := m.releases()
+	for _, item := range items {
+		if item.ID == m.releaseID {
+			return item, true
+		}
+	}
+	if len(items) == 0 {
+		return document.Document{}, false
+	}
+	return items[max(0, min(m.selected, len(items)-1))], true
+}
+
+func (m Model) releaseIndex() int {
+	doc, ok := m.selectedRelease()
+	if !ok {
+		return 0
+	}
+	for i, item := range m.releases() {
+		if item.ID == doc.ID {
+			return i
+		}
+	}
+	return 0
+}
+
+// releaseBlockers lists what keeps a planned release from being
+// cleanly cut: work-set tasks that have not reached a terminal
+// status, and open critical questions linked to the release.
+func (m Model) releaseBlockers(doc document.Document) (tasks []Task, questions []document.Document) {
+	byID := make(map[string]Task)
+	for _, task := range m.allTasks() {
+		byID[task.Document.ID] = task
+	}
+	for _, taskID := range stringValues(doc.Fields["task_ids"]) {
+		if task, ok := byID[taskID]; ok && task.Status != "done" && task.Status != "cancelled" {
+			tasks = append(tasks, task)
+		}
+	}
+	linked := make(map[string]bool)
+	for _, questionID := range stringValues(doc.Fields["question_ids"]) {
+		linked[questionID] = true
+	}
+	for _, question := range m.questions() {
+		if linked[question.ID] && fieldString(question.Fields, "status", "") == "open" && fieldString(question.Fields, "priority", "") == "critical" {
+			questions = append(questions, question)
+		}
+	}
+	return tasks, questions
+}
+
+// releaseBlocked reports whether a planned release has blockers.
+func (m Model) releaseBlocked(doc document.Document) bool {
+	if fieldString(doc.Fields, "status", "planned") != "planned" {
+		return false
+	}
+	tasks, questions := m.releaseBlockers(doc)
+	return len(tasks) > 0 || len(questions) > 0
 }
 
 func (m *Model) selectInitial() {

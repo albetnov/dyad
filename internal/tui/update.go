@@ -153,7 +153,15 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.scroll = 0
 		return m, nil
 	}
-	if key == "tab" && m.width < 88 {
+	if key == "3" {
+		if m.page != pageReleases && m.page != pageRelease {
+			m.releasesReturn = m.page
+		}
+		m.page = pageReleases
+		m.scroll = 0
+		return m, nil
+	}
+	if key == "tab" && m.width < 80 {
 		switch m.page {
 		case pageDocket:
 			if _, ok := m.selectedTask(); ok {
@@ -173,6 +181,32 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if key == "d" {
 		m.page = pageDecisions
 		m.selected = 0
+		m.scroll = 0
+		return m, nil
+	}
+	if key == "Q" {
+		if m.page == pageQuestion {
+			m.page = pageQuestions
+			m.scroll = 0
+			return m, nil
+		}
+		if m.page == pageQuestions {
+			m.selected = 0
+			m.questionID = ""
+			m.scroll = 0
+			return m, nil
+		}
+		m.questionsReturn = m.page
+		m.page = pageQuestions
+		m.selected = 0
+		m.questionID = ""
+		m.scroll = 0
+		return m, nil
+	}
+	if key == "a" && m.page == pageQuestions {
+		m.questionsAll = !m.questionsAll
+		m.selected = 0
+		m.questionID = ""
 		m.scroll = 0
 		return m, nil
 	}
@@ -210,6 +244,18 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		case pageDecision:
 			m.page = pageDecisions
 			m.scroll = 0
+		case pageQuestion:
+			m.page = pageQuestions
+			m.scroll = 0
+		case pageQuestions:
+			m.page = m.questionsReturn
+			m.scroll = 0
+		case pageRelease:
+			m.page = pageReleases
+			m.scroll = 0
+		case pageReleases:
+			m.page = m.releasesReturn
+			m.scroll = 0
 		}
 		return m, nil
 	}
@@ -239,6 +285,20 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			if decision, ok := m.selectedDecision(); ok {
 				m.decisionID = decision.ID
 				m.page = pageDecision
+				m.scroll = 0
+			}
+		case pageQuestions:
+			if doc, ok := m.selectedQuestion(); ok {
+				m.questionID = doc.ID
+				m.page = pageQuestion
+				m.scroll = 0
+			}
+		case pageQuestion:
+			m.openQuestionAnchor()
+		case pageReleases:
+			if doc, ok := m.selectedRelease(); ok {
+				m.releaseID = doc.ID
+				m.page = pageRelease
 				m.scroll = 0
 			}
 		case pageDiagnostics:
@@ -308,10 +368,10 @@ func (m Model) searchKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.searchQuery = m.searchQuery[:len(m.searchQuery)-size]
 		}
 		return m, nil
-	case "up", "k":
+	case "up":
 		m.selected = max(0, m.selected-1)
 		return m, nil
-	case "down", "j":
+	case "down":
 		m.selected = min(max(0, len(m.searchResult.Results)-1), m.selected+1)
 		return m, nil
 	}
@@ -319,6 +379,30 @@ func (m Model) searchKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.searchQuery += msg.Text
 	}
 	return m, nil
+}
+
+// openQuestionAnchor jumps from the question detail to the task the
+// question anchors to, or explains in the footer when there is none.
+func (m *Model) openQuestionAnchor() {
+	doc, ok := m.selectedQuestion()
+	if !ok {
+		return
+	}
+	taskID, _ := doc.Fields["task_id"].(string)
+	if taskID == "" {
+		m.message = "Question " + shortID(doc.ID) + " has no anchored task"
+		return
+	}
+	for _, task := range m.allTasks() {
+		if task.Document.ID == taskID {
+			m.taskID = taskID
+			m.page = pageTask
+			m.scroll = 0
+			m.focusAttention = false
+			return
+		}
+	}
+	m.message = "Anchored task " + shortID(taskID) + " not found"
 }
 
 // openAttentionItem opens the focused ATTENTION row: a blocked task's
@@ -406,11 +490,29 @@ func (m *Model) move(delta int) {
 		index = max(0, min(len(items)-1, index+delta))
 		m.selected = index
 		m.decisionID = items[index].ID
+	case pageQuestions:
+		items := m.visibleQuestions()
+		if len(items) == 0 {
+			return
+		}
+		index := m.questionIndex()
+		index = max(0, min(len(items)-1, index+delta))
+		m.selected = index
+		m.questionID = items[index].ID
+	case pageReleases:
+		items := m.releases()
+		if len(items) == 0 {
+			return
+		}
+		index := m.releaseIndex()
+		index = max(0, min(len(items)-1, index+delta))
+		m.selected = index
+		m.releaseID = items[index].ID
 	case pageDiagnostics:
 		items := m.diagnostics()
 		m.selected = max(0, min(max(0, len(items)-1), m.selected+delta))
 		m.scroll = max(0, m.scroll+delta)
-	case pageTask, pageDecision:
+	case pageTask, pageDecision, pageQuestion, pageRelease:
 		m.scroll = max(0, m.scroll+delta)
 	case pageSearch:
 		m.selected = max(0, min(max(0, len(m.searchResult.Results)-1), m.selected+delta))
@@ -464,6 +566,10 @@ func (m *Model) openSearchHit(hit index.Hit) {
 	case "decision":
 		m.decisionID = hit.ID
 		m.page = pageDecision
+		m.scroll = 0
+	case "release":
+		m.releaseID = hit.ID
+		m.page = pageRelease
 		m.scroll = 0
 	default:
 		m.message = "Search result is readable from its path: " + hit.Path

@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"math"
 	"path/filepath"
 	"strings"
 	"time"
@@ -87,12 +88,18 @@ func (m Model) footer() string {
 			if len(m.glanceDashboard().attentionItems) > 0 {
 				hints = "1 glance  2 docket  enter open  tab attention  / search  d decisions  ! diagnostics  ? keys  q quit"
 			}
+			if open, _ := m.questionCounts(); open > 0 {
+				hints = strings.Replace(hints, "enter open", "enter open  Q questions", 1)
+			}
 			if m.focusAttention {
 				hints = "tab ready  j/k move  enter open  1 glance  2 docket  ? keys  q quit"
 			}
+			if len(m.releases()) > 0 {
+				hints = strings.Replace(hints, "2 docket", "2 docket  3 releases", 1)
+			}
 		case pageTask:
 			hints = "j/k scroll  a actions  c claim  h renew  u release  x complete  esc back"
-			if m.width < 88 {
+			if m.width < 80 {
 				hints += "  tab docket"
 			}
 			if task, ok := m.selectedTask(); ok && task.RevisionChanged {
@@ -100,15 +107,28 @@ func (m Model) footer() string {
 			}
 		case pageDocket:
 			hints = "j/k move  space fold  enter inspect  c claim  1 glance  / search  ? keys  q quit"
-			if m.width < 88 {
+			if m.width < 80 {
 				hints = "j/k move  space fold  tab detail  enter inspect  1 glance  / search  ? keys  q quit"
 			}
 		case pageDecisions, pageDecision:
 			hints = "j/k move  enter inspect  2 docket  1 glance  / search  esc back  q quit"
+		case pageQuestions:
+			hints = "j/k move  enter open  esc back  1 glance  2 docket  / search  q quit"
+			if m.questionsAll {
+				hints = "j/k move  enter open  a open-only  esc back  1 glance  2 docket  q quit"
+			} else {
+				hints = strings.Replace(hints, "enter open", "enter open  a all", 1)
+			}
+		case pageQuestion:
+			hints = "j/k scroll  enter task  esc back  1 glance  2 docket  q quit"
+		case pageReleases:
+			hints = "j/k move  enter open  esc back  1 glance  2 docket  q quit"
+		case pageRelease:
+			hints = "j/k scroll  esc back  1 glance  2 docket  3 releases  q quit"
 		case pageDiagnostics:
 			hints = "j/k move  r refresh  2 docket  1 glance  ? keys  q quit"
 		case pageSearch:
-			hints = "type query  enter search/open  ↑/↓ move  esc back  q quit"
+			hints = "type query  enter search/open  ↑/↓ move  esc back"
 		case pageActions:
 			hints = "j/k move  enter choose  esc back"
 		case pageHelp:
@@ -147,6 +167,14 @@ func (m Model) body(height int) []string {
 		return m.decisionsBody(height, false)
 	case pageDecision:
 		return m.detailBody(height, false)
+	case pageQuestions:
+		return m.questionsBody(height, false)
+	case pageQuestion:
+		return m.questionsBody(height, true)
+	case pageReleases:
+		return m.releasesBody(height, false)
+	case pageRelease:
+		return m.releasesBody(height, true)
 	case pageDiagnostics:
 		return m.diagnosticsBody(height)
 	case pageSearch:
@@ -830,8 +858,8 @@ func (m Model) readyLines(width, capacity int) []string {
 }
 
 func (m Model) docketBody(height int) []string {
-	if m.width >= 88 {
-		leftWidth := m.width * 42 / 100
+	if m.width >= 80 {
+		leftWidth := min(50, max(30, m.width*40/100))
 		rightWidth := m.width - leftWidth - 1
 		left := m.card("TASKS", leftWidth, height, true, m.taskListWindow(leftWidth-4, height-2))
 		right := m.card(m.selectedTaskTitle(), rightWidth, height, false, m.taskSummaryLines(rightWidth-4))
@@ -840,46 +868,518 @@ func (m Model) docketBody(height int) []string {
 	return m.card("TASKS", m.width, height, true, m.taskListWindow(m.width-4, height-2))
 }
 
-func (m Model) taskListWindow(width, capacity int) []string {
-	lines := m.taskListLines(width)
-	tasks := m.tasks()
-	selected := 0
-	for i, task := range tasks {
+// tileTargets returns each task's settled tile height in rows: 0 when
+// hidden under a collapsed ancestor, 2 for compact tiles, and the
+// expanded height (5, or 4 at the floor where the folio row yields)
+// for the selected task.
+func (m Model) tileTargets() map[string]float64 {
+	targets := make(map[string]float64)
+	expanded := 5.0
+	if m.height <= 12 {
+		expanded = 4
+	}
+	hiddenDepth := -1
+	for _, task := range m.allTasks() {
+		if hiddenDepth >= 0 && task.Depth > hiddenDepth {
+			targets[task.Document.ID] = 0
+			continue
+		}
+		hiddenDepth = -1
 		if task.Document.ID == m.taskID {
-			selected = i + 1
-			break
+			targets[task.Document.ID] = expanded
+		} else {
+			targets[task.Document.ID] = 2
+		}
+		if task.Collapsed && task.HasChildren {
+			hiddenDepth = task.Depth
 		}
 	}
-	return windowAround(lines, selected, max(1, capacity))
+	return targets
 }
 
-func (m Model) taskListLines(width int) []string {
-	tasks := m.tasks()
-	if len(tasks) == 0 {
+func formatAge(d time.Duration) string {
+	switch {
+	case d < 0:
+		return "now"
+	case d < time.Minute:
+		return fmt.Sprintf("%ds", int(d.Seconds()))
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", int(d.Minutes()))
+	case d < 48*time.Hour:
+		return fmt.Sprintf("%dh", int(d.Hours()))
+	default:
+		return fmt.Sprintf("%dd", int(d.Hours()/24))
+	}
+}
+
+func docTime(task Task, field string) (time.Time, bool) {
+	raw, _ := task.Document.Fields[field].(string)
+	parsed, err := time.Parse(time.RFC3339, raw)
+	return parsed, err == nil
+}
+
+// lastMovedAt returns the latest known movement time for a task: its
+// document update, or its lease heartbeat when later.
+func (m Model) lastMovedAt(task Task) (time.Time, bool) {
+	moved, ok := docTime(task, "updated_at")
+	if task.Lease != nil && (task.Lease.Heartbeat.After(moved) || !ok) {
+		return task.Lease.Heartbeat, !task.Lease.Heartbeat.IsZero()
+	}
+	return moved, ok
+}
+
+func (m Model) idleOf(task Task) (time.Duration, bool) {
+	if task.Lease == nil || task.Status == "done" || task.Status == "cancelled" {
+		return 0, false
+	}
+	moved, ok := m.lastMovedAt(task)
+	if !ok {
+		return 0, false
+	}
+	d := m.nowTime().Sub(moved)
+	if d < 0 {
+		d = 0
+	}
+	return d, true
+}
+
+func (m Model) nowTime() time.Time {
+	if m.now == nil {
+		return time.Now()
+	}
+	return m.now()
+}
+
+// idleScaleMax is the idle meter's full-scale duration: the largest
+// open claim's idle time, floored at fifteen minutes.
+func (m Model) idleScaleMax() time.Duration {
+	scale := 15 * time.Minute
+	for _, task := range m.allTasks() {
+		if idle, ok := m.idleOf(task); ok && idle > scale {
+			scale = idle
+		}
+	}
+	return scale
+}
+
+// claimantShort is the tile-row form of the claimant: the expanded
+// tile's edge already carries SELF-REPORTED, so rows stay short
+// enough to leave room for the meter and folio tokens.
+func claimantShort(task Task) string {
+	switch task.Status {
+	case "done":
+		return "completed"
+	case "cancelled":
+		return "cancelled"
+	}
+	if task.Lease == nil {
+		return "unclaimed"
+	}
+	if task.ClaimStale {
+		return "stale"
+	}
+	return "claimed"
+}
+
+type folioToken struct {
+	text    string
+	partial bool
+}
+
+func acceptanceProgress(task Task) (done, total int, ok bool) {
+	criteria, _ := task.Document.Fields["acceptance_criteria"].([]any)
+	if len(criteria) == 0 {
+		return 0, 0, false
+	}
+	for _, raw := range criteria {
+		entry, _ := raw.(map[string]any)
+		total++
+		if satisfied, _ := entry["satisfied"].(bool); satisfied {
+			done++
+		}
+	}
+	return done, total, true
+}
+
+// folioTokens lists the real folio facts a task carries, in display
+// order; absent fields are omitted, never zeroed.
+func folioTokens(task Task) []folioToken {
+	tokens := make([]folioToken, 0, 4)
+	if ratio, ok := task.Document.Fields["completion_ratio"].(float64); ok && ratio > 0 && ratio < 1 {
+		tokens = append(tokens, folioToken{fmt.Sprintf("PARTIAL %d%%", int(ratio*100+0.5)), true})
+	}
+	if done, total, ok := acceptanceProgress(task); ok {
+		tokens = append(tokens, folioToken{fmt.Sprintf("ACCEPT %d/%d", done, total), false})
+	}
+	if releaseID, _ := task.Document.Fields["release_id"].(string); releaseID != "" {
+		tokens = append(tokens, folioToken{"REL-" + shortID(releaseID), false})
+	}
+	if scopes := stringValues(task.Document.Fields["path_scopes"]); len(scopes) > 0 {
+		tokens = append(tokens, folioToken{fmt.Sprintf("%d SCOPES", len(scopes)), false})
+	}
+	if refs := artifactRefs(task.Document.Fields); len(refs) > 0 {
+		tokens = append(tokens, folioToken{fmt.Sprintf("%d ARTIFACTS", len(refs)), false})
+	}
+	return tokens
+}
+
+// artifactRef is one artifact_refs entry from a document: a
+// workspace-relative path with its visibility and provenance words.
+type artifactRef struct {
+	Path       string
+	Visibility string
+	Caption    string
+	MediaType  string
+}
+
+// artifactRefs parses a document's artifact_refs frontmatter. Entries
+// without a path are skipped; a missing visibility reads as durable,
+// matching the protocol's authoring default.
+func artifactRefs(fields map[string]any) []artifactRef {
+	raw, ok := fields["artifact_refs"].([]any)
+	if !ok {
+		return nil
+	}
+	refs := make([]artifactRef, 0, len(raw))
+	for _, item := range raw {
+		entry, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		ref := artifactRef{
+			Path:       fieldString(entry, "path", ""),
+			Visibility: fieldString(entry, "visibility", "durable"),
+			Caption:    fieldString(entry, "caption", ""),
+			MediaType:  fieldString(entry, "media_type", ""),
+		}
+		if ref.Path != "" {
+			refs = append(refs, ref)
+		}
+	}
+	return refs
+}
+
+func (m Model) stateMark(task Task) (string, lipgloss.Style) {
+	switch task.Status {
+	case "blocked":
+		return "!", m.styles.held
+	case "awaiting_review":
+		return "?", m.styles.held
+	case "in_progress":
+		return "·", m.styles.motion
+	default:
+		return " ", m.styles.muted
+	}
+}
+
+// tileTitlePrefix returns the plain and styled gutter before a
+// tile's title: the disclosure glyph and state mark when present,
+// collapsing to a single space when both are blank so leaf rows do
+// not open with a hole of empty cells.
+func (m Model) tileTitlePrefix(task Task) (plain, styled string) {
+	parts := make([]string, 0, 2)
+	styledParts := make([]string, 0, 2)
+	if task.HasChildren {
+		disc := "▾"
+		if task.Collapsed {
+			disc = "▸"
+		}
+		parts = append(parts, disc)
+		styledParts = append(styledParts, disc)
+	}
+	if mark, markStyle := m.stateMark(task); mark != " " {
+		parts = append(parts, mark)
+		styledParts = append(styledParts, markStyle.Render(mark))
+	}
+	if len(parts) == 0 {
+		return " ", " "
+	}
+	return strings.Join(parts, "") + " ", strings.Join(styledParts, "") + " "
+}
+
+// tileTitleContent renders a tile's title row at width: disclosure,
+// state mark, title, and the right-aligned stamp.
+func (m Model) tileTitleContent(task Task, width, state int) string {
+	prefixPlain, prefix := m.tileTitlePrefix(task)
+	title := fieldString(task.Document.Fields, "title", shortID(task.Document.ID))
+	label, stamp := m.rowStamp(task)
+	stampText := " " + label + " "
+	avail := max(0, width-lipgloss.Width(stampText)-lipgloss.Width(prefixPlain))
+	titlePart := xansi.Truncate(title, avail, "…")
+	var value string
+	switch state {
+	case 2:
+		// Fill only the title field: filling the leading
+		// disclosure/mark cells renders them as a grey block.
+		value = prefix + m.styles.selected.Render(pad(titlePart, avail))
+	case 1:
+		value = prefix + lipgloss.NewStyle().Underline(true).Render(pad(titlePart, avail))
+	default:
+		value = pad(prefix+titlePart, max(0, width-lipgloss.Width(stampText)))
+	}
+	return value + stamp.Render(stampText)
+}
+
+// tileClaimantLine is the compact tile's second row: claimant plus
+// folio tokens that fit, dropped whole from the right.
+func (m Model) tileClaimantLine(task Task, width int) string {
+	claimant := claimantShort(task)
+	rendered := m.styles.done.Render(claimant)
+	used := lipgloss.Width(claimant)
+	for _, token := range folioTokens(task) {
+		if used+3+len(token.text) > width {
+			break
+		}
+		style := m.styles.done
+		if token.partial {
+			style = m.styles.accent
+		}
+		rendered += m.styles.done.Render(" · ") + style.Render(token.text)
+		used += 3 + len(token.text)
+	}
+	return rendered
+}
+
+// tileFolioLine is the expanded tile's folio row: tokens left, the
+// last-moved age right-aligned; tokens drop from the right (moved
+// keeps its cells) until the row fits.
+func (m Model) tileFolioLine(task Task, width int) string {
+	tokens := folioTokens(task)
+	moved := ""
+	if movedAt, ok := docTime(task, "updated_at"); ok {
+		moved = "MOVED " + formatAge(m.nowTime().Sub(movedAt))
+	}
+	plainWidth := func(ts []folioToken) int {
+		w := 0
+		for i, token := range ts {
+			if i > 0 {
+				w += 3
+			}
+			w += len(token.text)
+		}
+		return w
+	}
+	for len(tokens) > 0 && plainWidth(tokens)+len(moved)+boolInt(moved != "") > width {
+		tokens = tokens[:len(tokens)-1]
+	}
+	if len(moved) > width {
+		moved = ""
+	}
+	var left strings.Builder
+	for i, token := range tokens {
+		if i > 0 {
+			left.WriteString(m.styles.done.Render(" · "))
+		}
+		style := m.styles.done
+		if token.partial {
+			style = m.styles.accent
+		}
+		left.WriteString(style.Render(token.text))
+	}
+	if moved == "" {
+		return left.String()
+	}
+	gap := width - plainWidth(tokens) - len(moved)
+	if gap < 1 {
+		gap = 1
+	}
+	return left.String() + strings.Repeat(" ", gap) + m.styles.done.Render(moved)
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// tileClaimantRow is the expanded tile's claimant row: claimant text
+// (truncated first) beside the idle meter and its exact delay.
+func (m Model) tileClaimantRow(task Task, width int, scaleMax time.Duration) string {
+	idle, hasIdle := m.idleOf(task)
+	if !hasIdle {
+		return m.styles.done.Render(xansi.Truncate(claimantShort(task), width, "…"))
+	}
+	meterW := 4
+	switch {
+	case width >= 44:
+		meterW = 10
+	case width >= 36:
+		meterW = 8
+	case width >= 28:
+		meterW = 6
+	}
+	filled := int(math.Round(float64(idle) / float64(scaleMax) * float64(meterW)))
+	filled = max(2, min(meterW, filled))
+	meterStyle := m.styles.motion
+	if task.Status == "blocked" || task.Status == "awaiting_review" {
+		meterStyle = m.styles.held
+	}
+	delay := formatAge(idle)
+	meter := meterStyle.Render(strings.Repeat("━", filled)) + m.styles.border.Render(strings.Repeat("░", meterW-filled))
+	right := meter + " " + m.styles.done.Render(delay)
+	rightW := meterW + 1 + len(delay)
+	leftAvail := max(0, width-rightW-1)
+	left := m.styles.done.Render(xansi.Truncate(claimantShort(task), leftAvail, "…"))
+	gap := max(1, width-lipgloss.Width(left)-rightW)
+	return left + strings.Repeat(" ", gap) + right
+}
+
+// tileBlockLines renders one task's tile at the given row height:
+// compact rows below the frame threshold, the framed rich tile at or
+// above it (rows clip from the bottom of the inner block, the bottom
+// edge always closes the tile).
+func (m Model) tileBlockLines(task Task, width, height int, scaleMax time.Duration) []string {
+	if height <= 0 {
+		return nil
+	}
+	indent := min(task.Depth*2, 8)
+	if width-indent < 16 {
+		indent = max(0, width-16)
+	}
+	inner := max(1, width-indent)
+	state := 0
+	if task.Document.ID == m.taskID {
+		state = 2
+	}
+	padLeft := strings.Repeat(" ", indent)
+	if height < 3 {
+		rows := []string{padLeft + m.tileTitleContent(task, inner, state)}
+		if height >= 2 {
+			prefixPlain, _ := m.tileTitlePrefix(task)
+			rows = append(rows, padLeft+strings.Repeat(" ", lipgloss.Width(prefixPlain))+m.tileClaimantLine(task, max(1, inner-lipgloss.Width(prefixPlain))))
+		}
+		return rows
+	}
+	frameW := inner
+	innerW := max(1, frameW-4)
+	border := m.styles.focusBorder
+	edgeText := " " + shortID(task.Document.ID) + " "
+	rightText := ""
+	if task.Lease != nil {
+		rightText = " SELF-REPORTED "
+	}
+	fill := max(0, frameW-2-len(edgeText)-len(rightText)-1)
+	edge := padLeft + border.Render("╭─") + m.styles.done.Render(edgeText) +
+		border.Render(strings.Repeat("─", fill)) + m.styles.done.Render(rightText) + border.Render("╮")
+	side := func(content string) string {
+		return padLeft + border.Render("│") + " " + pad(content, innerW) + " " + border.Render("│")
+	}
+	rows := []string{
+		edge,
+		side(m.tileTitleContent(task, innerW, state)),
+		side(m.tileClaimantRow(task, innerW, scaleMax)),
+	}
+	if m.height > 12 {
+		rows = append(rows, side(m.tileFolioLine(task, innerW)))
+	}
+	bottom := padLeft + border.Render("╰"+strings.Repeat("─", frameW-2)+"╯")
+	if height < len(rows)+1 {
+		rows = append(rows[:max(0, height-1)], bottom)
+		return rows
+	}
+	return append(rows, bottom)
+}
+
+// tileBlocks builds the header counts line and one block per rendered
+// task (animated heights applied), plus the selected block index.
+func (m Model) tileBlocks(width int) (string, [][]string, int) {
+	var header string
+	if m.data.Readiness == nil {
+		header = "COORDINATION UNAVAILABLE · read-only task list"
+	} else {
+		header = fmt.Sprintf("%d ready · %d total", countReady(m.data.Readiness.Tasks), len(m.allTasks()))
+		if scale := m.idleScaleMax(); scale > 15*time.Minute {
+			header += " · idle ≤" + formatAge(scale)
+		}
+	}
+	targets := m.tileTargets()
+	scaleMax := m.idleScaleMax()
+	blocks := make([][]string, 0)
+	selected := -1
+	for _, task := range m.allTasks() {
+		height := int(math.Round(targets[task.Document.ID]))
+		if height <= 0 {
+			continue
+		}
+		if task.Document.ID == m.taskID {
+			selected = len(blocks)
+		}
+		blocks = append(blocks, m.tileBlockLines(task, width, height, scaleMax))
+	}
+	return header, blocks, selected
+}
+
+func (m Model) taskListWindow(width, capacity int) []string {
+	if len(m.allTasks()) == 0 {
 		return []string{"No task documents found.", "Run `dyad validate` or create task Markdown in .dyad/tasks/."}
 	}
-	lines := make([]string, 0, len(tasks)+1)
-	if m.data.Readiness == nil {
-		lines = append(lines, "COORDINATION UNAVAILABLE · read-only task list")
-	} else {
-		lines = append(lines, fmt.Sprintf("%d ready · %d total", countReady(m.data.Readiness.Tasks), len(m.allTasks())))
+	header, blocks, selected := m.tileBlocks(width)
+	if capacity < 2 {
+		return []string{header}
 	}
-	for _, task := range tasks {
-		state := 0
-		if task.Document.ID == m.taskID {
-			state = 2
+	budget := capacity - 1
+	total := 0
+	for _, block := range blocks {
+		total += len(block)
+	}
+	sep := 0
+	if total+max(0, len(blocks)-1) <= budget {
+		sep = 1
+	}
+	start, end, used := 0, 0, 0
+	if selected >= 0 {
+		start, end = selected, selected+1
+		used = len(blocks[selected])
+		for end < len(blocks) && used+sep+len(blocks[end]) <= budget {
+			used += sep + len(blocks[end])
+			end++
 		}
-		lines = append(lines, m.taskRow(task, state, width))
+		for start > 0 && used+sep+len(blocks[start-1]) <= budget {
+			used += sep + len(blocks[start-1])
+			start--
+		}
+	} else {
+		for end < len(blocks) && used+sep+len(blocks[end]) <= budget {
+			if end > 0 {
+				used += sep
+			}
+			used += len(blocks[end])
+			end++
+		}
+	}
+	lines := []string{header}
+	for i := start; i < end; i++ {
+		if i > start && sep == 1 {
+			lines = append(lines, "")
+		}
+		lines = append(lines, blocks[i]...)
+	}
+	// Peek: when the next tile's edge and title fit below the window,
+	// show them instead of leaving the rows empty.
+	if end < len(blocks) {
+		room := budget - used
+		peek := min(2, len(blocks[end]))
+		if sep == 1 && room >= peek+1 {
+			lines = append(lines, "")
+			lines = append(lines, blocks[end][:peek]...)
+		} else if sep == 0 && room >= peek {
+			lines = append(lines, blocks[end][:peek]...)
+		}
 	}
 	return lines
 }
 
-// taskRow renders one task line. State 0 is plain, 1 is the selected
-// row in an unfocused list (underlined), and 2 is the selected row in
-// the focused list (filled with the selection ground).
-func (m Model) taskRow(task Task, state int, width int) string {
-	title, _ := task.Document.Fields["title"].(string)
+// rowStamp resolves the stamp word and style for a task row: stale
+// claim and revision-changed outrank the status stamp, ready and
+// claimed refine it.
+func (m Model) rowStamp(task Task) (string, lipgloss.Style) {
 	label, stamp := m.taskStamp(task)
+	if task.Status == "done" || task.Status == "cancelled" {
+		// Terminal states carry no live claim or readiness to report,
+		// even when a lease record still exists.
+		return label, stamp
+	}
 	if task.ClaimStale {
 		label = "STALE CLAIM"
 		stamp = m.styles.stampHeld
@@ -893,6 +1393,15 @@ func (m Model) taskRow(task Task, state int, width int) string {
 	if task.Lease != nil && !task.ClaimStale {
 		label += " · CLAIMED"
 	}
+	return label, stamp
+}
+
+// taskRow renders one task line. State 0 is plain, 1 is the selected
+// row in an unfocused list (underlined), and 2 is the selected row in
+// the focused list (filled with the selection ground).
+func (m Model) taskRow(task Task, state int, width int) string {
+	title, _ := task.Document.Fields["title"].(string)
+	label, stamp := m.rowStamp(task)
 	prefix := task.TreePrefix
 	if task.HasChildren {
 		if task.Collapsed {
@@ -933,61 +1442,159 @@ func (m Model) taskStamp(task Task) (string, lipgloss.Style) {
 	}
 }
 
+// taskSummaryLines renders the selected task's case file: stamp row,
+// claim/window facts, a hairline, then the record's sections in
+// reading order. Empty sections disappear.
 func (m Model) taskSummaryLines(width int) []string {
 	task, ok := m.selectedTask()
 	if !ok {
 		return []string{"Select a task to inspect its current document."}
 	}
-	title, _ := task.Document.Fields["title"].(string)
-	lines := []string{"STATUS  " + strings.ToUpper(strings.ReplaceAll(task.Status, "_", " ")), "PATH    " + task.Document.Path, "ID      " + task.Document.ID}
-	if task.Ready {
-		lines = append(lines, "READY TO CLAIM")
-	}
-	if task.Lease != nil {
-		claimState := "active"
-		if task.ClaimStale {
-			claimState = "stale / unverified"
+	label, stamp := m.rowStamp(task)
+	stampRow := stamp.Render(" " + label + " ")
+	for _, token := range folioTokens(task) {
+		if token.partial {
+			stampRow += " " + m.styles.accent.Render(token.text)
 		}
-		lines = append(lines, "CLAIM   "+claimState+" · self-reported")
 	}
+	lines := []string{stampRow}
 	if task.RevisionChanged {
-		lines = append(lines, "SOURCE  changed · inspect and accept before task actions")
+		lines = append(lines, m.styles.held.Render("SOURCE changed · inspect and accept before task actions"))
 	}
-	if len(task.Reasons) > 0 {
-		lines = append(lines, "", "NOT READY")
+	// Readiness reasons explain why an unassigned task cannot be
+	// claimed yet. Every other status carries boilerplate reasons
+	// (e.g. "task status is not unassigned" on done tasks) that must
+	// not headline the case file.
+	if task.Status == "unassigned" && !task.Ready && len(task.Reasons) > 0 {
+		lines = append(lines, "", m.styles.held.Render("NOT READY"))
 		for _, reason := range task.Reasons {
-			lines = append(lines, "· "+reason)
+			lines = append(lines, "  · "+reason)
 		}
 	}
-	if dependencies := stringValues(task.Document.Fields["depends_on"]); len(dependencies) > 0 {
-		lines = append(lines, "", "DEPENDS ON")
-		for _, dependency := range dependencies {
-			lines = append(lines, shortID(dependency))
-		}
+
+	terminal := task.Status == "done" || task.Status == "cancelled"
+	lines = append(lines, "")
+	lines = append(lines, labelLine("CLAIM", claimantShort(task)))
+	if task.Lease != nil && !terminal {
+		lines = append(lines, "          "+m.styles.done.Render("[SELF-REPORTED]"))
 	}
-	if refs := stringValues(task.Document.Fields["decision_refs"]); len(refs) > 0 {
-		lines = append(lines, "", "DECISIONS")
-		for _, ref := range refs {
-			lines = append(lines, shortID(ref))
-		}
+	windowParts := make([]string, 0, 2)
+	if task.Lease != nil && !terminal && !task.Lease.AcquiredAt.IsZero() {
+		windowParts = append(windowParts, "claimed "+formatAge(m.nowTime().Sub(task.Lease.AcquiredAt))+" ago")
 	}
-	criteria, _ := task.Document.Fields["acceptance_criteria"].([]any)
-	if len(criteria) > 0 {
-		lines = append(lines, "", "ACCEPTANCE CRITERIA")
+	if movedAt, ok := docTime(task, "updated_at"); ok {
+		windowParts = append(windowParts, "moved "+formatAge(m.nowTime().Sub(movedAt))+" ago")
+	}
+	if len(windowParts) > 0 {
+		lines = append(lines, labelLine("WINDOW", strings.Join(windowParts, " · ")))
+	}
+	if parentID, _ := task.Document.Fields["parent_id"].(string); parentID != "" {
+		parent := shortID(parentID)
+		for _, candidate := range m.allTasks() {
+			if candidate.Document.ID == parentID {
+				parent += "  " + fieldString(candidate.Document.Fields, "title", "")
+				break
+			}
+		}
+		lines = append(lines, labelLine("PARENT", parent))
+	}
+	if releaseID, _ := task.Document.Fields["release_id"].(string); releaseID != "" {
+		lines = append(lines, labelLine("RELEASE", releaseID))
+	}
+
+	lines = append(lines, "", m.styles.border.Render(strings.Repeat("─", max(1, width))))
+
+	section := func(heading string, items []string) {
+		if len(items) == 0 {
+			return
+		}
+		lines = append(lines, "")
+		lines = append(lines, m.styles.muted.Render(heading))
+		lines = append(lines, items...)
+	}
+	section("DESCRIPTION", renderMarkdown(string(task.Document.Body), width, m.options.Color, m.light))
+
+	scopeItems := make([]string, 0)
+	for _, scope := range stringValues(task.Document.Fields["path_scopes"]) {
+		scopeItems = append(scopeItems, "  · "+scope)
+	}
+	section("PATH SCOPES", scopeItems)
+
+	artifactItems := make([]string, 0)
+	for _, ref := range artifactRefs(task.Document.Fields) {
+		word := strings.ToUpper(ref.Visibility)
+		if ref.Visibility == "local" {
+			word = m.styles.held.Render(word)
+		} else {
+			word = m.styles.muted.Render(word)
+		}
+		// Visibility leads the row so the word survives truncation
+		// in the narrow docket inspector; the path follows it.
+		item := "  · " + word + "  " + ref.Path
+		detail := ref.Caption
+		if ref.MediaType != "" {
+			if detail != "" {
+				detail += " · "
+			}
+			detail += ref.MediaType
+		}
+		if detail != "" {
+			item += "  · " + detail
+		}
+		artifactItems = append(artifactItems, item)
+	}
+	section("ARTIFACTS", artifactItems)
+
+	_, _, hasCriteria := acceptanceProgress(task)
+	if hasCriteria {
+		criteria, _ := task.Document.Fields["acceptance_criteria"].([]any)
+		items := make([]string, 0, len(criteria))
 		for _, raw := range criteria {
 			entry, _ := raw.(map[string]any)
 			text, _ := entry["text"].(string)
-			satisfied, _ := entry["satisfied"].(bool)
 			mark := "[ ]"
-			if satisfied {
+			if satisfied, _ := entry["satisfied"].(bool); satisfied {
 				mark = "[x]"
 			}
-			lines = append(lines, mark+" "+text)
+			items = append(items, "  "+mark+" "+text)
+		}
+		section("ACCEPTANCE CRITERIA", items)
+	}
+
+	depItems := make([]string, 0)
+	for _, dependency := range stringValues(task.Document.Fields["depends_on"]) {
+		depItems = append(depItems, "  · "+shortID(dependency))
+	}
+	section("DEPENDS ON", depItems)
+
+	decisionTitles := make(map[string]string)
+	for _, doc := range m.decisions() {
+		decisionTitles[doc.ID] = fieldString(doc.Fields, "title", "")
+	}
+	decisionItems := make([]string, 0)
+	for _, ref := range stringValues(task.Document.Fields["decision_refs"]) {
+		item := "  · " + shortID(ref)
+		if title := decisionTitles[ref]; title != "" {
+			item += "  " + title
+		}
+		decisionItems = append(decisionItems, item)
+	}
+	section("DECISIONS", decisionItems)
+
+	questionItems := make([]string, 0)
+	for _, doc := range m.openQuestions() {
+		if taskID, _ := doc.Fields["task_id"].(string); taskID == task.Document.ID {
+			questionItems = append(questionItems, "  · "+m.questionLine(doc))
 		}
 	}
-	lines = append(lines, "", "DESCRIPTION · "+title)
-	lines = append(lines, renderMarkdown(string(task.Document.Body), width, m.options.Color, m.light)...)
+	section("OPEN QUESTIONS", questionItems)
 	return lines
+}
+
+// labelLine formats a case-file fact row: an 8-cell label column plus
+// two spaces, so values compare down the card.
+func labelLine(label, value string) string {
+	return fmt.Sprintf("%-8s  %s", label, value)
 }
 
 func (m Model) detailBody(height int, isTask bool) []string {
@@ -1055,6 +1662,273 @@ func decisionLines(doc document.Document, width int, color, light bool) []string
 		lines = append(lines, renderMarkdown(string(doc.Body), width, color, light)...)
 	}
 	return lines
+}
+
+// questionStamp resolves a question's priority stamp word and style.
+func (m Model) questionStamp(doc document.Document) (string, lipgloss.Style) {
+	switch priority, _ := doc.Fields["priority"].(string); priority {
+	case "critical":
+		return "CRITICAL", m.styles.stampHeld
+	case "high":
+		return "HIGH", m.styles.stampAccent
+	case "low":
+		return "LOW", m.styles.stampMuted
+	default:
+		return "MEDIUM", m.styles.stampMuted
+	}
+}
+
+func (m Model) questionRow(doc document.Document, selected bool, width int) string {
+	label, stamp := m.questionStamp(doc)
+	stampText := " " + label + " "
+	text := fieldString(doc.Fields, "question", doc.ID)
+	plain := stampText + " " + shortID(doc.ID) + "  " + text
+	if selected {
+		return m.styles.selected.Render(pad(xansi.Truncate(plain, width, "…"), width))
+	}
+	avail := max(0, width-lipgloss.Width(stampText)-1-8-2)
+	renderedText := xansi.Truncate(text, avail, "…")
+	if fieldString(doc.Fields, "status", "") == "resolved" {
+		renderedText = m.styles.done.Render(renderedText)
+	}
+	return stamp.Render(stampText) + " " + m.styles.done.Render(shortID(doc.ID)) + "  " + renderedText
+}
+
+func (m Model) questionTitle(doc document.Document) string {
+	priority := strings.ToUpper(fieldString(doc.Fields, "priority", "medium"))
+	return shortID(doc.ID) + " · " + priority
+}
+
+// questionDetailLines renders one open question's case file: stamp
+// row, the question text, anchor facts, then context and scopes.
+func (m Model) questionDetailLines(doc document.Document, width int) []string {
+	label, stamp := m.questionStamp(doc)
+	status := strings.ToUpper(fieldString(doc.Fields, "status", "open"))
+	lines := []string{stamp.Render(" "+label+" ") + " " + m.styles.stampMuted.Render(" "+status+" ")}
+	lines = append(lines, "", m.styles.muted.Render("QUESTION"))
+	lines = append(lines, renderMarkdown(fieldString(doc.Fields, "question", doc.ID), width, m.options.Color, m.light)...)
+
+	if taskID, _ := doc.Fields["task_id"].(string); taskID != "" {
+		value := shortID(taskID)
+		for _, task := range m.allTasks() {
+			if task.Document.ID == taskID {
+				value += "  " + fieldString(task.Document.Fields, "title", "")
+				break
+			}
+		}
+		lines = append(lines, "", labelLine("TASK", value))
+	}
+	if releaseID, _ := doc.Fields["release_id"].(string); releaseID != "" {
+		lines = append(lines, labelLine("RELEASE", releaseID))
+	}
+	if resolutionID, _ := doc.Fields["resolution_decision_id"].(string); resolutionID != "" {
+		lines = append(lines, labelLine("RESOLVED", shortID(resolutionID)))
+	}
+	if created, err := time.Parse(time.RFC3339, fieldString(doc.Fields, "created_at", "")); err == nil {
+		lines = append(lines, labelLine("CREATED", formatAge(m.nowTime().Sub(created))+" ago"))
+	}
+	if body := strings.TrimSpace(string(doc.Body)); body != "" {
+		lines = append(lines, "", m.styles.muted.Render("CONTEXT"))
+		lines = append(lines, renderMarkdown(string(doc.Body), width, m.options.Color, m.light)...)
+	}
+	scopeItems := make([]string, 0)
+	for _, scope := range stringValues(doc.Fields["path_scopes"]) {
+		scopeItems = append(scopeItems, "  · "+scope)
+	}
+	if len(scopeItems) > 0 {
+		lines = append(lines, "", m.styles.muted.Render("SCOPES"))
+		lines = append(lines, scopeItems...)
+	}
+	return lines
+}
+
+func (m Model) questionsBody(height int, detail bool) []string {
+	items := m.visibleQuestions()
+	title := "QUESTIONS"
+	if m.questionsAll {
+		title = "QUESTIONS · ALL"
+	}
+	if len(items) == 0 {
+		lines := []string{"No open questions."}
+		if !m.questionsAll && len(m.questions()) > 0 {
+			lines = append(lines, m.styles.muted.Render("press a to show resolved questions"))
+		}
+		return m.card(title, m.width, height, true, lines)
+	}
+	if detail {
+		doc, _ := m.selectedQuestion()
+		lines := window(m.questionDetailLines(doc, m.width-4), m.scroll, max(1, height-2))
+		return m.card(m.questionTitle(doc), m.width, height, true, lines)
+	}
+	if m.width >= 80 {
+		leftWidth := min(50, max(30, m.width*40/100))
+		rightWidth := m.width - leftWidth - 1
+		rows := make([]string, 0, len(items))
+		for i, doc := range items {
+			rows = append(rows, m.questionRow(doc, i == m.questionIndex(), leftWidth-4))
+		}
+		left := m.card(title, leftWidth, height, true, rows)
+		selected, _ := m.selectedQuestion()
+		right := m.card(m.questionTitle(selected), rightWidth, height, false, m.questionDetailLines(selected, rightWidth-4))
+		return joinColumns(left, right, leftWidth)
+	}
+	rows := make([]string, 0, len(items))
+	for i, doc := range items {
+		rows = append(rows, m.questionRow(doc, i == m.questionIndex(), m.width-4))
+	}
+	return m.card(title, m.width, height, true, rows)
+}
+
+// releaseStamp resolves a release's status stamp word and style: a
+// planned release with blockers reads BLOCKED, a cut one CUT.
+func (m Model) releaseStamp(doc document.Document) (string, lipgloss.Style) {
+	if fieldString(doc.Fields, "status", "planned") == "cut" {
+		return "CUT", m.styles.stampDone
+	}
+	if m.releaseBlocked(doc) {
+		return "BLOCKED", m.styles.stampHeld
+	}
+	return "PLANNED", m.styles.stampMuted
+}
+
+func (m Model) releaseRow(doc document.Document, selected bool, width int) string {
+	label, stamp := m.releaseStamp(doc)
+	stampText := " " + label + " "
+	name := fieldString(doc.Fields, "name", "Untitled release")
+	if version := fieldString(doc.Fields, "version_tag", ""); version != "" {
+		name += "  " + version
+	}
+	// The row leads with the stamp and the name; the ID lives in
+	// the case file, so the name survives the narrow list column.
+	plain := stampText + " " + name
+	if selected {
+		return m.styles.selected.Render(pad(xansi.Truncate(plain, width, "…"), width))
+	}
+	avail := max(0, width-lipgloss.Width(stampText)-1)
+	return stamp.Render(stampText) + " " + xansi.Truncate(name, avail, "…")
+}
+
+func releaseTitle(doc document.Document) string {
+	return fieldString(doc.Fields, "name", shortID(doc.ID))
+}
+
+// releaseDetailLines renders one release's case file: stamp row, the
+// register facts, its work set with live task statuses, blockers,
+// open linked questions, and any body notes. Read-only: every value
+// is passive historical record, never an action.
+func (m Model) releaseDetailLines(doc document.Document, width int) []string {
+	label, stamp := m.releaseStamp(doc)
+	stampRow := stamp.Render(" " + label + " ")
+	if forced, _ := doc.Fields["forced"].(bool); forced {
+		stampRow += " " + m.styles.stampAccent.Render(" FORCED ")
+	}
+	lines := []string{stampRow}
+	lines = append(lines, labelLine("ID", doc.ID), labelLine("PATH", doc.Path))
+	if version := fieldString(doc.Fields, "version_tag", ""); version != "" {
+		lines = append(lines, labelLine("VERSION", version))
+	}
+	if created, err := time.Parse(time.RFC3339, fieldString(doc.Fields, "created_at", "")); err == nil {
+		lines = append(lines, labelLine("CREATED", formatAge(m.nowTime().Sub(created))+" ago"))
+	}
+	if cutAt := fieldString(doc.Fields, "cut_at", ""); cutAt != "" {
+		cut := cutAt
+		if parsed, err := time.Parse(time.RFC3339, cutAt); err == nil {
+			cut = parsed.Format("2006-01-02")
+		}
+		lines = append(lines, labelLine("CUT", cut))
+	}
+	if commit := fieldString(doc.Fields, "git_commit", ""); commit != "" {
+		lines = append(lines, labelLine("COMMIT", shortID(commit)))
+	}
+	if tag := fieldString(doc.Fields, "git_tag", ""); tag != "" {
+		lines = append(lines, labelLine("TAG", tag))
+	}
+	if remote := fieldString(doc.Fields, "git_remote_url", ""); remote != "" {
+		lines = append(lines, labelLine("REMOTE", remote))
+	}
+
+	section := func(heading string, items []string) {
+		if len(items) == 0 {
+			return
+		}
+		lines = append(lines, "", m.styles.muted.Render(heading))
+		lines = append(lines, items...)
+	}
+
+	byID := make(map[string]Task)
+	for _, task := range m.allTasks() {
+		byID[task.Document.ID] = task
+	}
+	taskItems := make([]string, 0)
+	for _, taskID := range stringValues(doc.Fields["task_ids"]) {
+		if task, ok := byID[taskID]; ok {
+			status := strings.ToUpper(strings.ReplaceAll(task.Status, "_", " "))
+			taskItems = append(taskItems, "  · "+shortID(taskID)+"  "+fieldString(task.Document.Fields, "title", "")+"  ["+status+"]")
+		} else {
+			taskItems = append(taskItems, "  · "+shortID(taskID)+"  (not found)")
+		}
+	}
+	section("TASKS", taskItems)
+
+	if m.releaseBlocked(doc) {
+		blockerTasks, blockerQuestions := m.releaseBlockers(doc)
+		blockerItems := make([]string, 0, len(blockerTasks)+len(blockerQuestions))
+		for _, task := range blockerTasks {
+			status := strings.ToUpper(strings.ReplaceAll(task.Status, "_", " "))
+			blockerItems = append(blockerItems, "  · "+shortID(task.Document.ID)+"  "+fieldString(task.Document.Fields, "title", "")+"  ["+status+"]")
+		}
+		for _, question := range blockerQuestions {
+			blockerItems = append(blockerItems, "  · "+m.questionLine(question))
+		}
+		section("BLOCKERS", blockerItems)
+	}
+
+	linked := make(map[string]bool)
+	for _, questionID := range stringValues(doc.Fields["question_ids"]) {
+		linked[questionID] = true
+	}
+	questionItems := make([]string, 0)
+	for _, question := range m.questions() {
+		if linked[question.ID] && fieldString(question.Fields, "status", "") == "open" {
+			questionItems = append(questionItems, "  · "+m.questionLine(question))
+		}
+	}
+	section("OPEN QUESTIONS", questionItems)
+
+	if body := strings.TrimSpace(string(doc.Body)); body != "" {
+		lines = append(lines, "", m.styles.muted.Render("BODY"))
+		lines = append(lines, renderMarkdown(body, width, m.options.Color, m.light)...)
+	}
+	return lines
+}
+
+func (m Model) releasesBody(height int, detail bool) []string {
+	items := m.releases()
+	if len(items) == 0 {
+		return m.card("RELEASES", m.width, height, true, []string{"No release documents found in this workspace."})
+	}
+	if detail {
+		doc, _ := m.selectedRelease()
+		lines := window(m.releaseDetailLines(doc, m.width-4), m.scroll, max(1, height-2))
+		return m.card(releaseTitle(doc), m.width, height, true, lines)
+	}
+	if m.width >= 80 {
+		leftWidth := min(50, max(30, m.width*40/100))
+		rightWidth := m.width - leftWidth - 1
+		rows := make([]string, 0, len(items))
+		for i, doc := range items {
+			rows = append(rows, m.releaseRow(doc, i == m.releaseIndex(), leftWidth-4))
+		}
+		left := m.card("RELEASES", leftWidth, height, true, rows)
+		selected, _ := m.selectedRelease()
+		right := m.card(releaseTitle(selected), rightWidth, height, false, m.releaseDetailLines(selected, rightWidth-4))
+		return joinColumns(left, right, leftWidth)
+	}
+	rows := make([]string, 0, len(items))
+	for i, doc := range items {
+		rows = append(rows, m.releaseRow(doc, i == m.releaseIndex(), m.width-4))
+	}
+	return m.card("RELEASES", m.width, height, true, rows)
 }
 
 func (m Model) diagnosticsBody(height int) []string {
@@ -1127,7 +2001,7 @@ func (m Model) actionsBody(height int) []string {
 }
 
 func (m Model) helpBody(height int) []string {
-	lines := []string{"1  Glance cover", "2  Task docket", "d  Decision records", "!  Validation and coordination diagnostics", "/  Search current workspace", "r  Rescan current workspace and refresh index state", "j/k or arrows  Move through lists and documents", "Space  Fold or unfold the selected task branch", "Tab  Switch between narrow docket list and detail", "Enter  Inspect the selected record", "a  Open guarded task actions", "c  Claim a ready task", "h renew · e accept reviewed edit · u release", "x complete · v review · b block · o reopen", "i  Initialize missing workspace · c initialize coordinator", "R  Recover coordinator after checking prior workers", "?  This help · q quit", "", "Claims and caller identity are self-reported, not authentication."}
+	lines := []string{"1  Glance cover", "2  Task docket", "3  Release records (read-only)", "d  Decision records", "Q  Open questions", "!  Validation and coordination diagnostics", "/  Search current workspace", "r  Rescan current workspace and refresh index state", "j/k or arrows  Move through lists and documents", "Space  Fold or unfold the selected task branch", "Tab  Switch between narrow docket list and detail; on Glance, between ready tasks and attention", "Enter  Inspect the selected record", "a  Open guarded task actions", "c  Claim a ready task", "h renew · e accept reviewed edit · u release", "x complete · v review · b block · o reopen", "i  Initialize missing workspace · c initialize coordinator", "R  Recover coordinator after checking prior workers", "?  This help · q quit", "", "Claims and caller identity are self-reported, not authentication."}
 	lines = window(lines, m.scroll, max(1, height-2))
 	return m.card("KEYS", m.width, height, true, lines)
 }
@@ -1157,7 +2031,7 @@ func (m Model) card(title string, width, height int, focused bool, content []str
 		border, titleStyle = m.styles.focusBorder, m.styles.focusTitle
 	}
 	name := " " + titleStyle.Render(xansi.Truncate(title, max(1, width-4), "…")) + " "
-	fill := max(0, width-2-lipgloss.Width(name))
+	fill := max(0, width-3-lipgloss.Width(name))
 	lines := []string{border.Render(boxLeft+horizontal) + name + border.Render(strings.Repeat(horizontal, fill)+boxRight)}
 	bodyWidth := max(1, width-4)
 	bodyLeft, bodyRight := "│", "│"
