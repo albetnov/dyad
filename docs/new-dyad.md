@@ -355,6 +355,25 @@ When upgrading from `dyad-planning` and `dyad-migration`, setup preserves and
 reports modified or unowned files, and handles setup-owned unchanged content
 through a reviewed upgrade plan.
 
+Open questions are tracked as first-class documents under
+`.dyad/questions/`. The CLI (`dyad question raise|list|show|resolve|
+check-release`) and the MCP tools (`raise_open_question`,
+`list_open_questions`, `get_open_question`, `resolve_open_question`,
+`check_release_questions`) file, surface, and resolve them without
+hand-authored frontmatter: identities and timestamps are generated,
+anchors (task, release, path scopes) and priorities are validated, exact
+duplicates of open questions are rejected naming the existing question, and
+near-duplicates are reported. Resolving records a linked decision document
+(proposed unless a human explicitly accepts it) and stamps the question's
+resolution reference. Questions anchored to a task or release surface
+automatically through context resolution, and a release check fails on
+anchored open critical questions unless an override is recorded on the
+release document. Agent instructions require filing consequential ambiguity
+quietly during any workflow and describing every filed question in full in
+the session report — verbatim text, priority, anchor, what it blocks, and
+options or a recommendation — never only that questions were recorded, and
+inviting in-session resolution before the session ends.
+
 Structural checks and model-dependent behavioral evaluations are distinct.
 Passing structural checks or generating valid Markdown does not by itself
 demonstrate command quality, successful dogfooding, or release readiness.

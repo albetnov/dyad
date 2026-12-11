@@ -199,6 +199,26 @@ unmodified setup-owned content can be safely replaced or removed according to
 the reviewed upgrade plan. Classic ledger migration remains the separate
 `dyad migrate classic` CLI workflow and is never implicit in skill commands.
 
+Open-question tracking is a deterministic workspace operation, not a
+skill-only convention. The workspace service owns raising, listing,
+showing, and resolving questions as validated `.dyad/questions` documents
+(generated UUIDv7 identities and timestamps, anchor and priority
+validation, exact-duplicate rejection with the existing record, and
+near-duplicate reporting). Resolution writes a linked decision document
+through the same no-clobber creation and digest-guarded replacement
+primitives as task lifecycle writes, then stamps the question's
+`resolution_decision_id`, `resolved_at`, and `updated_at` only after the
+fully updated document validates; a decision is `proposed` unless explicit
+human acceptance is asserted. The CLI and MCP adapters share these
+operations, MCP/setup instructions carry the requirement to raise
+consequential ambiguity during any workflow and to describe every filed
+question in full in session reports, and task/release-anchored questions
+surface through context resolution. Because new Dyad has no release-cut
+operation yet, the release gate is exposed as `dyad question
+check-release`: it fails on open critical questions anchored to the release
+directly or through its tasks, and `--force` records the override by
+setting the release document's `forced` field under a guarded write.
+
 The skill's structural and behavioral evaluation evidence is tracked
 separately from this architecture contract; a valid generated reference or
 successful command invocation alone does not establish behavioral quality
