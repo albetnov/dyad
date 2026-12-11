@@ -68,7 +68,8 @@ consequences: >-
   manifest, resolved like any Git conflict and revalidated before merge.
   This decision does not resolve the open large-file question for binary
   artifacts: oversized binaries stay quarantined until that policy is
-  decided separately.
+  decided separately. (Resolved later by DEC-133: fixed 1 MiB tracked limit,
+  local-only quarantine above it, no Git LFS.)
 decided_at: "2026-12-11T07:40:41Z"
 superseded_at: null
 supersedes_id: null
@@ -154,7 +155,8 @@ Reading and validation:
   across hot files and packs are errors, as are manifest or record digest
   mismatches.
 - Packs are plain text and never use Git LFS. The open question on
-  large-file limits and storage for binary artifacts is unaffected.
+  large-file limits and storage for binary artifacts is unaffected by this
+  decision (later resolved by DEC-133).
 
 The concrete pack grammar, manifest schema, sealing/unpacking semantics,
 and config keys are defined in `docs/protocol/v2.md`, accepted alongside
@@ -205,5 +207,6 @@ Costs and risks:
 ## References
 
 - Protocol: `docs/protocol/v2.md`
-- Still open (binary artifacts only, not resolved here):
-  `.dyad/questions/large-file-limit-and-external-storage.md`
+- Binary artifacts (not resolved here; see DEC-133):
+  `.dyad/questions/large-file-limit-and-external-storage.md` (resolved) and
+  `.dyad/decisions/what-large-file-limit-applies-to-the-first-preview-and.md`
