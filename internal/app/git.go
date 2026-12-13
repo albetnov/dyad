@@ -82,6 +82,37 @@ func filepathToSlash(path string) string {
 	return strings.ReplaceAll(path, "\\", "/")
 }
 
+// Ignored reports which of paths are ignored in the repository rooted at
+// root, using a single git check-ignore invocation for the whole batch.
+// Paths are returned as the exact strings passed in. This matters at
+// workspace scale: one subprocess per document dominates validate time.
+func (GitCLI) Ignored(ctx context.Context, root string, paths []string) (map[string]bool, error) {
+	ignored := make(map[string]bool)
+	if len(paths) == 0 {
+		return ignored, nil
+	}
+	args := []string{"-C", root, "check-ignore", "--no-index", "-z", "--stdin"}
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Stdin = strings.NewReader(strings.Join(paths, "\x00") + "\x00")
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	if err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
+			return ignored, nil // No paths ignored.
+		}
+		return nil, fmt.Errorf("git check-ignore failed: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	for _, path := range strings.Split(stdout.String(), "\x00") {
+		if path != "" {
+			ignored[path] = true
+		}
+	}
+	return ignored, nil
+}
+
 // IsIgnored reports whether path is ignored in the repository rooted at root.
 func (GitCLI) IsIgnored(ctx context.Context, root, path string) (bool, error) {
 	cmd := exec.CommandContext(ctx, "git", "-C", root, "check-ignore", "--no-index", "-q", "--", path)

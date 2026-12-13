@@ -1,6 +1,10 @@
 package app
 
 import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
 	"testing"
 )
@@ -19,5 +23,37 @@ func TestParseStatusPorcelainZ(t *testing.T) {
 	}
 	if got := ParseStatusPorcelainZ(nil); len(got) != 0 {
 		t.Fatalf("empty output parsed to %v", got)
+	}
+}
+
+func TestIgnoredBatchWithRealGit(t *testing.T) {
+	root := t.TempDir()
+	run := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	run("init", "-q")
+	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("*.log\nignored dir/\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := GitCLI{}.Ignored(context.Background(), root, []string{"a.log", "b.txt", "ignored dir/x.md", "c.md"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{"a.log": true, "ignored dir/x.md": true}
+	for path, ignored := range want {
+		if got[path] != ignored {
+			t.Fatalf("Ignored[%q] = %v, want %v (all: %v)", path, got[path], ignored, got)
+		}
+	}
+	if got["b.txt"] || got["c.md"] {
+		t.Fatalf("non-ignored paths reported ignored: %v", got)
+	}
+	empty, err := GitCLI{}.Ignored(context.Background(), root, nil)
+	if err != nil || len(empty) != 0 {
+		t.Fatalf("empty batch = (%v, %v)", empty, err)
 	}
 }
