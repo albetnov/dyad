@@ -39,7 +39,7 @@ func TestCommandHelpDocumentsDryRunAndExplicitApply(t *testing.T) {
 	if err := command.Execute(); err != nil {
 		t.Fatalf("Execute help error = %v", err)
 	}
-	for _, expected := range []string{"--apply", "--archive-table", "--database", "--json", "--project", "--all", "current project"} {
+	for _, expected := range []string{"--apply", "--archive-table", "--database", "--json", "--project", "--all", "--force-agent-cutover", "current project"} {
 		if !strings.Contains(output.String(), expected) {
 			t.Fatalf("help output missing %q:\n%s", expected, output.String())
 		}
@@ -65,7 +65,7 @@ func TestCutoverPreviewAndApply(t *testing.T) {
 	git := cutoverGit{root: root}
 	svc := setup.NewService(git, workspace.NewService(git))
 	cmd := &cobra.Command{}
-	plans, err := planCutovers(cmd, svc, []string{root}, []string{"codex"}, false, false)
+	plans, err := planCutovers(cmd, svc, []string{root}, []string{"codex"}, false, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,6 +82,47 @@ func TestCutoverPreviewAndApply(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(root, name)); err != nil {
 			t.Fatalf("missing %s: %v", name, err)
 		}
+	}
+}
+
+func TestMigrationApplyPromptNamesForceReplacement(t *testing.T) {
+	title, description, affirmative, negative := migrationApplyPrompt(true)
+	for _, expected := range []string{"Replace modified Classic agent files", "will be discarded", "outside the markers is kept"} {
+		if !strings.Contains(title+" "+description, expected) {
+			t.Fatalf("forced prompt missing %q: %q %q", expected, title, description)
+		}
+	}
+	if affirmative != "Replace and apply" || negative != "Cancel" {
+		t.Fatalf("forced prompt buttons = %q/%q", affirmative, negative)
+	}
+	title, description, affirmative, negative = migrationApplyPrompt(false)
+	if title != "Apply this migration and agent cutover?" || description != "" || affirmative != "Apply migration" || negative != "Cancel" {
+		t.Fatalf("default prompt = %q %q %q/%q", title, description, affirmative, negative)
+	}
+}
+
+func TestCutoverPreviewForceReplacesModifiedMarkedInstructions(t *testing.T) {
+	root := t.TempDir()
+	git := cutoverGit{root: root}
+	svc := setup.NewService(git, workspace.NewService(git))
+	modified := "<!-- dyad:begin -->\n## Dyad\n\ncustomized task ledger\n<!-- dyad:end -->\n"
+	if err := os.WriteFile(filepath.Join(root, "AGENTS.md"), []byte("project guidance\n\n"+modified+"other guidance\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := &cobra.Command{}
+	if _, err := planCutovers(cmd, svc, []string{root}, []string{"codex"}, false, false, false); err == nil {
+		t.Fatal("modified marked instructions were accepted without force")
+	}
+	plans, err := planCutovers(cmd, svc, []string{root}, []string{"codex"}, false, false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plans) != 1 || !plans[0].Setup.ForceReplaced {
+		t.Fatalf("forced preview = %+v", plans)
+	}
+	got, _ := os.ReadFile(filepath.Join(root, "AGENTS.md"))
+	if string(got) != "project guidance\n\n"+modified+"other guidance\n" {
+		t.Fatal("forced preview modified AGENTS.md")
 	}
 }
 
@@ -102,7 +143,7 @@ func TestCutoverApplyRejectsSkillConflictsBeforeAnyWrites(t *testing.T) {
 	if err := cmd.Flags().Set("apply", "true"); err != nil {
 		t.Fatal(err)
 	}
-	_, err := planCutovers(cmd, svc, []string{root}, []string{"codex"}, false, false)
+	_, err := planCutovers(cmd, svc, []string{root}, []string{"codex"}, false, false, false)
 	if err == nil || !strings.Contains(err.Error(), "agent skill cutover has conflicts") {
 		t.Fatalf("apply accepted a modified Classic skill: %v", err)
 	}

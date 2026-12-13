@@ -33,14 +33,14 @@ type cutoverResult struct {
 	configureMCP bool
 }
 
-func planCutovers(cmd *cobra.Command, service *setup.Service, roots, agents []string, userSkills, userMCP bool) ([]cutoverResult, error) {
+func planCutovers(cmd *cobra.Command, service *setup.Service, roots, agents []string, userSkills, userMCP, forceReplace bool) ([]cutoverResult, error) {
 	var results []cutoverResult
 	for index, root := range roots {
 		for _, scope := range []string{"project", "user"} {
 			if scope == "user" && (index != 0 || (!userSkills && !userMCP)) {
 				continue
 			}
-			options := setup.Options{Scope: scope, Migrating: true, Instructions: scope == "project", Skills: scope == "project" || userSkills}
+			options := setup.Options{Scope: scope, Migrating: true, ForceReplace: forceReplace, Instructions: scope == "project", Skills: scope == "project" || userSkills}
 			preview, err := service.Run(cmd.Context(), root, true, options)
 			if err != nil {
 				return nil, fmt.Errorf("preview %s agent instructions and skills: %w", scope, err)
@@ -130,7 +130,7 @@ func NewCommand(out io.Writer, services ...*setup.Service) *cobra.Command {
 	root := &cobra.Command{Use: "migrate", Short: "Export preserved Classic data into new-Dyad workspaces", Args: cobra.NoArgs}
 	var databasePath, attachmentsPath, configPath, destination string
 	var projectArgs, archiveArgs []string
-	var apply, asJSON, all, userSkills, userMCP bool
+	var apply, asJSON, all, userSkills, userMCP, forceAgentCutover bool
 	var agents []string
 	var onboarding *setup.Service
 	if len(services) > 0 {
@@ -196,7 +196,7 @@ func NewCommand(out io.Writer, services ...*setup.Service) *cobra.Command {
 			}
 			var cutovers []cutoverResult
 			if buildErr == nil && plan.Report.Ready {
-				cutovers, buildErr = planCutovers(cmd, onboarding, plan.DestinationRoots(), agents, userSkills, userMCP)
+				cutovers, buildErr = planCutovers(cmd, onboarding, plan.DestinationRoots(), agents, userSkills, userMCP, forceAgentCutover)
 			}
 			if buildErr == nil && apply && plan.Report.Ready && !asJSON && migrationTerminal(cmd.InOrStdin()) && migrationTerminal(cmd.ErrOrStderr()) {
 				if err := writeClassicMigrationReport(cmd.ErrOrStderr(), plan.Report, nil); err != nil {
@@ -208,7 +208,19 @@ func NewCommand(out io.Writer, services ...*setup.Service) *cobra.Command {
 					return err
 				}
 				confirmed := false
-				if err := huh.NewForm(huh.NewGroup(huh.NewConfirm().Title("Apply this migration and agent cutover?").Value(&confirmed))).WithInput(cmd.InOrStdin()).WithOutput(cmd.ErrOrStderr()).RunWithContext(cmd.Context()); err != nil {
+				forceReplaced := false
+				for _, item := range cutovers {
+					if item.Setup.ForceReplaced {
+						forceReplaced = true
+						break
+					}
+				}
+				title, description, affirmative, negative := migrationApplyPrompt(forceReplaced)
+				confirmField := huh.NewConfirm().Title(title).Affirmative(affirmative).Negative(negative).Value(&confirmed)
+				if description != "" {
+					confirmField = confirmField.Description(description)
+				}
+				if err := huh.NewForm(huh.NewGroup(confirmField)).WithInput(cmd.InOrStdin()).WithOutput(cmd.ErrOrStderr()).WithAccessible(os.Getenv("ACCESSIBLE") != "").RunWithContext(cmd.Context()); err != nil {
 					_ = source.Close()
 					return err
 				}
@@ -272,6 +284,7 @@ func NewCommand(out io.Writer, services ...*setup.Service) *cobra.Command {
 	classic.Flags().BoolVar(&userSkills, "user-skills", false, "also replace recognized shared user Dyad skills")
 	classic.Flags().BoolVar(&userMCP, "user-mcp", false, "also switch recognized shared user MCP registrations")
 	classic.Flags().StringSliceVar(&agents, "agent", nil, "MCP client to switch (repeatable; default: registered Classic and detected project clients)")
+	classic.Flags().BoolVar(&forceAgentCutover, "force-agent-cutover", false, "replace modified content inside the marked Dyad section of AGENTS.md and remove modified Classic skills; text outside the markers is kept")
 	root.AddCommand(classic)
 	return root
 }
@@ -298,6 +311,18 @@ func writeCutoverReport(out io.Writer, results []cutoverResult) error {
 		}
 	}
 	return nil
+}
+
+// migrationApplyPrompt returns the confirmation copy for applying a Classic
+// migration. When the planned cutover force-replaces modified Classic agent
+// content, the dialog names what will be discarded instead of generic assent.
+func migrationApplyPrompt(forceReplaced bool) (title, description, affirmative, negative string) {
+	if forceReplaced {
+		return "Replace modified Classic agent files and apply this migration?",
+			"Edits inside the marked Dyad section of AGENTS.md and modified Classic skills will be discarded. Text outside the markers is kept. Back up anything you need before applying.",
+			"Replace and apply", "Cancel"
+	}
+	return "Apply this migration and agent cutover?", "", "Apply migration", "Cancel"
 }
 
 func migrationTerminal(stream any) bool {
