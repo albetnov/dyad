@@ -78,6 +78,10 @@ func runMCPCommand(ctx context.Context, dir, name string, args []string, env map
 	return cmd.CombinedOutput()
 }
 
+// ErrModifiedContent reports agent content that differs from recognized
+// managed content and would otherwise be preserved.
+var ErrModifiedContent = errors.New("modified agent content")
+
 // Options chooses onboarding components and whether to update them.
 type Options struct {
 	Instructions bool
@@ -87,6 +91,10 @@ type Options struct {
 	ExpectedPlan string
 	// Migrating plans agent files for a workspace that migration will create.
 	Migrating bool
+	// ForceReplace, during migration only, replaces modified content inside
+	// the marked Dyad instruction section and removes modified Classic
+	// skills. Content outside the markers and unmarked files are preserved.
+	ForceReplace bool
 }
 
 // Action describes a planned or applied project file operation.
@@ -103,6 +111,9 @@ type Result struct {
 	PlanDigest string   `json:"plan_digest"`
 	Actions    []Action `json:"actions"`
 	Conflicts  []string `json:"conflicts,omitempty"`
+	// ForceReplaced reports that the plan discards modified Classic agent
+	// content under Options.ForceReplace.
+	ForceReplaced bool `json:"force_replaced,omitempty"`
 }
 
 type manifest struct {
@@ -131,6 +142,7 @@ type plannedFile struct {
 	content             []byte
 	instruction         bool
 	skill               bool
+	forced              bool
 	conflict            string
 	receiptPath         string
 	receiptHash         string
@@ -336,6 +348,9 @@ func (s *Service) Run(ctx context.Context, start string, dryRun bool, options Op
 			}
 		}
 		result.Actions = append(result.Actions, Action{Path: path, Action: file.action})
+		if file.forced {
+			result.ForceReplaced = true
+		}
 		if file.conflict != "" {
 			result.Conflicts = append(result.Conflicts, file.conflict)
 		}
@@ -594,7 +609,7 @@ func (s *Service) plan(ctx context.Context, root *os.Root, repo, target, instruc
 			}
 			if start < 0 {
 				if options.Migrating && (bytes.Contains(data, []byte("start_task")) || bytes.Contains(data, []byte("central XDG ledger")) || bytes.Contains(data, []byte("get_task_execution_bundle"))) {
-					return nil, fmt.Errorf("%s contains unmarked Classic instructions; review and update them before migration", key)
+					return nil, fmt.Errorf("%s contains unmarked Classic instructions; move them inside the Dyad markers or remove them before migration (--force-agent-cutover does not replace unmarked files)", key)
 				}
 				if options.Update {
 					file.action = "not-installed"
@@ -607,7 +622,11 @@ func (s *Service) plan(ctx context.Context, root *os.Root, repo, target, instruc
 				continue
 			}
 			owned = data[start:end]
-			if !bytes.Equal(owned, file.content) && ((options.Update && state.Files[key] == digest(owned)) || (options.Migrating && classicManagedDigest(key, digest(owned)))) {
+			forceReplace := options.Migrating && options.ForceReplace
+			if !bytes.Equal(owned, file.content) && ((options.Update && state.Files[key] == digest(owned)) || (options.Migrating && classicManagedDigest(key, digest(owned))) || forceReplace) {
+				if forceReplace && !classicManagedDigest(key, digest(owned)) {
+					file.forced = true
+				}
 				file.content = append(append(append([]byte{}, data[:start]...), file.content...), data[end:]...)
 			}
 		}
@@ -651,7 +670,7 @@ func (s *Service) plan(ctx context.Context, root *os.Root, repo, target, instruc
 			} else if !ownershipKnown {
 				state.Owned[key] = false
 			}
-		} else if (options.Update && state.Files[key] != "" && state.Files[key] == digest(owned)) || (hasPending && file.skill && options.Update && pending.PreviousDigest == digest(owned) && state.Files[key] == pending.Digest) || (options.Migrating && classicManagedDigest(key, digest(owned))) {
+		} else if (options.Update && state.Files[key] != "" && state.Files[key] == digest(owned)) || (hasPending && file.skill && options.Update && pending.PreviousDigest == digest(owned) && state.Files[key] == pending.Digest) || (options.Migrating && classicManagedDigest(key, digest(owned))) || (options.Migrating && options.ForceReplace && file.instruction) {
 			file.action = "update"
 			if file.instruction {
 				state.Files[key] = digest([]byte(instructions))
@@ -695,8 +714,10 @@ func (s *Service) plan(ctx context.Context, root *os.Root, repo, target, instruc
 				state.Pending[key] = pendingInstall{Marker: marker, Digest: hash, PreviousDigest: previous, PreviousMarker: previousMarker, PreviousID: previousID, Backup: backup}
 				pendingKeys = append(pendingKeys, key)
 			}
+		} else if options.Migrating && file.instruction {
+			return nil, fmt.Errorf("%w: %s has different or modified content inside the Dyad markers; move your edits outside the markers, or rerun with --force-agent-cutover to replace the marked section", ErrModifiedContent, key)
 		} else {
-			return nil, fmt.Errorf("%s has different or modified content; review it before setup", key)
+			return nil, fmt.Errorf("%w: %s has different or modified content; review it before setup", ErrModifiedContent, key)
 		}
 	}
 	files = append(files, cleanupFiles...)
@@ -911,7 +932,11 @@ func (s *Service) planRetiredSkills(root *os.Root, target, instructionPath, skil
 				continue
 			}
 		} else if !options.Migrating || !classicManagedDigest(path, digest(content)) {
-			plan.conflicts = append(plan.conflicts, plannedFile{path: path, action: "conflict", before: content, conflict: fmt.Sprintf("%s has no ownership record or recognized Classic content; preserved", path)})
+			if !options.Migrating || !options.ForceReplace {
+				plan.conflicts = append(plan.conflicts, plannedFile{path: path, action: "conflict", before: content, conflict: fmt.Sprintf("%s has no ownership record or recognized Classic content; preserved", path)})
+				continue
+			}
+			plan.files = append(plan.files, plannedFile{path: path, action: "remove", before: content, forced: true})
 			continue
 		}
 		plan.files = append(plan.files, plannedFile{path: path, action: "remove", before: content})

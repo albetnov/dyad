@@ -2144,6 +2144,70 @@ func TestMigrationReplacesRecognizedClassicFiles(t *testing.T) {
 	}
 }
 
+func TestMigrationForceReplacesOnlyMarkedClassicContent(t *testing.T) {
+	s, root := service(t)
+	old, err := os.ReadFile("testdata/classic-instructions.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old = bytes.Replace(old, []byte("local project task ledger"), []byte("customized task ledger"), 1)
+	original := append(append([]byte("project guidance\n\n"), old...), []byte("other guidance\n")...)
+	if err := os.WriteFile(filepath.Join(root, "AGENTS.md"), original, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	oldSkillPath := filepath.Join(root, ".agents", "skills", "dyad-planning", "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(oldSkillPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(oldSkillPath, []byte("user-edited Classic skill\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	options := Options{Instructions: true, Skills: true, Migrating: true, ForceReplace: true}
+	preview, err := s.Run(context.Background(), root, true, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !preview.ForceReplaced {
+		t.Fatalf("preview did not report force replacement: %+v", preview)
+	}
+	if len(preview.Conflicts) != 0 {
+		t.Fatalf("forced preview conflicts: %v", preview.Conflicts)
+	}
+	unchanged, _ := os.ReadFile(filepath.Join(root, "AGENTS.md"))
+	if !bytes.Equal(unchanged, original) {
+		t.Fatal("forced preview modified instructions")
+	}
+	if err := os.Mkdir(filepath.Join(root, ".dyad"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	options.ExpectedPlan = preview.PlanDigest
+	if _, err := s.Run(context.Background(), root, false, options); err != nil {
+		t.Fatal(err)
+	}
+	actual, _ := os.ReadFile(filepath.Join(root, "AGENTS.md"))
+	if string(actual) != "project guidance\n\n"+instructions+"other guidance\n" {
+		t.Fatalf("forced replacement changed content outside markers: %q", actual)
+	}
+	if _, err := os.Lstat(oldSkillPath); !os.IsNotExist(err) {
+		t.Fatalf("modified Classic skill was not retired: %v", err)
+	}
+}
+
+func TestMigrationForceDoesNotReplaceUnmarkedClassicContent(t *testing.T) {
+	s, root := service(t)
+	original := []byte("project guidance\nUse `start_task` to claim work.\n")
+	if err := os.WriteFile(filepath.Join(root, "AGENTS.md"), original, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Run(context.Background(), root, true, Options{Instructions: true, Migrating: true, ForceReplace: true}); err == nil {
+		t.Fatal("unmarked Classic instructions were accepted with force")
+	}
+	got, _ := os.ReadFile(filepath.Join(root, "AGENTS.md"))
+	if !bytes.Equal(got, original) {
+		t.Fatal("forced preview changed unmarked instructions")
+	}
+}
+
 func TestMigrationRejectsModifiedClassicContent(t *testing.T) {
 	s, root := service(t)
 	old, err := os.ReadFile("testdata/classic-instructions.txt")
