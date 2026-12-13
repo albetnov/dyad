@@ -235,7 +235,8 @@ func (s *Service) read(ctx context.Context, start string, cache ParseCache) (Sna
 		return Snapshot{}, err
 	}
 	report := Report{Root: root, Diagnostics: make([]document.Diagnostic, 0)}
-	ignored, err := s.git.IsIgnored(ctx, root, ".dyad/manifest.yaml")
+	checker := newIgnoreChecker(s.git, root)
+	ignored, err := checker.IsIgnored(ctx, ".dyad/manifest.yaml")
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("check workspace ignore policy: %w", err)
 	}
@@ -286,12 +287,13 @@ func (s *Service) read(ctx context.Context, start string, cache ParseCache) (Sna
 	report.Diagnostics = append(report.Diagnostics, scanDiagnostics...)
 	report.Documents = len(docs)
 	report.SealedDocuments = len(sealedDocs)
-	report.Diagnostics = append(report.Diagnostics, s.validateDocumentTracking(ctx, root, docs, packPaths)...)
+	report.Diagnostics = append(report.Diagnostics, s.validateDocumentTracking(ctx, root, docs, checker, packPaths)...)
 	allDocs := make([]document.Document, 0, len(docs)+len(sealedDocs))
 	allDocs = append(allDocs, docs...)
 	allDocs = append(allDocs, sealedDocs...)
 	report.Diagnostics = append(report.Diagnostics, validateRelations(allDocs)...)
-	report.Diagnostics = append(report.Diagnostics, s.validateArtifacts(ctx, root, docs)...)
+	checker.Prefetch(ctx, artifactRefPaths(docs))
+	report.Diagnostics = append(report.Diagnostics, s.validateArtifacts(ctx, root, docs, checker)...)
 	for index := range files {
 		for _, diagnostic := range report.Diagnostics {
 			if diagnostic.Path != files[index].Path {
@@ -313,7 +315,7 @@ func (s *Service) read(ctx context.Context, start string, cache ParseCache) (Sna
 			validDocs = append(validDocs, doc)
 		}
 	}
-	artifacts, indexDiagnostics := s.indexableArtifacts(ctx, root, validDocs)
+	artifacts, indexDiagnostics := s.indexableArtifacts(ctx, root, validDocs, checker)
 	return Snapshot{Report: finish(report), Documents: docs, SealedDocuments: sealedDocs, Sealed: sealedRecords, Files: files, Artifacts: artifacts, IndexDiagnostics: indexDiagnostics}, nil
 }
 

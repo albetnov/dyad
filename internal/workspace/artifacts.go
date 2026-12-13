@@ -37,8 +37,50 @@ type ArtifactFile struct {
 	Text       string
 }
 
-func (s *Service) validateArtifacts(ctx context.Context, root string, docs []document.Document) []document.Diagnostic {
+// artifactRefPaths collects cleaned artifact reference paths from docs for
+// ignore-check prefetching; over-approximation is fine because verdicts are
+// re-derived per reference from the cache.
+func artifactRefPaths(docs []document.Document) []string {
+	var paths []string
+	for _, doc := range docs {
+		refs, ok := doc.Fields["artifact_refs"].([]any)
+		if !ok {
+			continue
+		}
+		for _, rawRef := range refs {
+			ref, ok := rawRef.(map[string]any)
+			if !ok {
+				continue
+			}
+			if name, _ := ref["path"].(string); name != "" {
+				paths = append(paths, path.Clean(name))
+			}
+		}
+	}
+	return paths
+}
+
+func (s *Service) validateArtifacts(ctx context.Context, root string, docs []document.Document, checker *ignoreChecker) []document.Diagnostic {
 	var diagnostics []document.Diagnostic
+	regularCache := map[string]error{}
+	hashCache := map[string]error{}
+	regular := func(absolute string) error {
+		if err, seen := regularCache[absolute]; seen {
+			return err
+		}
+		err := regularWorkspaceFile(root, absolute)
+		regularCache[absolute] = err
+		return err
+	}
+	verifyHash := func(absolute, expected string) error {
+		key := absolute + "\x00" + expected
+		if err, seen := hashCache[key]; seen {
+			return err
+		}
+		err := verifyArtifactHash(absolute, expected)
+		hashCache[key] = err
+		return err
+	}
 	for _, doc := range docs {
 		refs, ok := doc.Fields["artifact_refs"].([]any)
 		if !ok {
@@ -64,7 +106,7 @@ func (s *Service) validateArtifacts(ctx context.Context, root string, docs []doc
 				continue
 			}
 			absolute := filepath.Join(root, filepath.FromSlash(clean))
-			if err := regularWorkspaceFile(root, absolute); err != nil {
+			if err := regular(absolute); err != nil {
 				code := "artifact_missing"
 				message := fmt.Sprintf("artifact %q is missing or is not a regular file", name)
 				if !os.IsNotExist(err) {
@@ -75,20 +117,20 @@ func (s *Service) validateArtifacts(ctx context.Context, root string, docs []doc
 				continue
 			}
 			if local {
-				ignored, err := s.git.IsIgnored(ctx, root, clean)
+				ignored, err := checker.IsIgnored(ctx, clean)
 				if err != nil {
 					diagnostics = append(diagnostics, artifactDiag(doc, "filesystem_unavailable", fmt.Sprintf("could not verify local artifact privacy for %q: %v", name, err), "Restore Git access and retry validation."))
 				} else if !ignored {
 					diagnostics = append(diagnostics, artifactDiag(doc, "artifact_private_not_ignored", fmt.Sprintf("local artifact %q is not ignored by Git", name), "Restore the .dyad/local ignore rule or move the file to a durable project path."))
 				}
 				if expected, ok := ref["sha256"].(string); ok {
-					if err := verifyArtifactHash(absolute, expected); err != nil {
+					if err := verifyHash(absolute, expected); err != nil {
 						diagnostics = append(diagnostics, artifactDiag(doc, "artifact_hash_mismatch", fmt.Sprintf("artifact %q does not match its sha256", name), "Update the hash to the content's SHA-256 or restore the expected file."))
 					}
 				}
 				continue
 			}
-			ignored, err := s.git.IsIgnored(ctx, root, clean)
+			ignored, err := checker.IsIgnored(ctx, clean)
 			if err != nil {
 				diagnostics = append(diagnostics, artifactDiag(doc, "filesystem_unavailable", fmt.Sprintf("could not verify Git visibility for artifact %q: %v", name, err), "Restore Git access and retry validation."))
 			} else if ignored {
@@ -98,7 +140,7 @@ func (s *Service) validateArtifacts(ctx context.Context, root string, docs []doc
 				diagnostics = append(diagnostics, artifactWarningDiag(doc, "artifact_too_large", fmt.Sprintf("durable artifact %q is %d bytes, larger than the %d MiB tracked-artifact limit", name, info.Size(), MaxDurableArtifactBytes>>20), "Shrink, compress, or split the artifact under the limit, or move it under .dyad/local/ and mark the reference visibility: local."))
 			}
 			if expected, ok := ref["sha256"].(string); ok {
-				if err := verifyArtifactHash(absolute, expected); err != nil {
+				if err := verifyHash(absolute, expected); err != nil {
 					diagnostics = append(diagnostics, artifactDiag(doc, "artifact_hash_mismatch", fmt.Sprintf("artifact %q does not match its sha256", name), "Update the hash to the content's SHA-256 or restore the expected file."))
 				}
 			}
@@ -107,7 +149,7 @@ func (s *Service) validateArtifacts(ctx context.Context, root string, docs []doc
 	return diagnostics
 }
 
-func (s *Service) indexableArtifacts(ctx context.Context, root string, docs []document.Document) ([]ArtifactFile, []document.Diagnostic) {
+func (s *Service) indexableArtifacts(ctx context.Context, root string, docs []document.Document, checker *ignoreChecker) ([]ArtifactFile, []document.Diagnostic) {
 	artifacts := make(map[string]ArtifactFile)
 	var diagnostics []document.Diagnostic
 	for _, doc := range docs {
@@ -132,7 +174,7 @@ func (s *Service) indexableArtifacts(ctx context.Context, root string, docs []do
 			if _, exists := artifacts[clean]; exists {
 				continue
 			}
-			ignored, err := s.git.IsIgnored(ctx, root, clean)
+			ignored, err := checker.IsIgnored(ctx, clean)
 			if err != nil || ignored {
 				continue
 			}
