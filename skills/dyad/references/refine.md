@@ -30,7 +30,8 @@ CLI help for applicable lifecycle, ownership, and validation capabilities.
    recovery requirements with direct file edits. If the installed CLI cannot
    safely perform a required operation, leave that mutation unapplied and
    explain the limitation.
-6. Validate all affected managed documents with the existing Dyad validator.
+6. Ensure all affected managed documents are validated: via hooks when
+   wired, otherwise run the existing Dyad validator yourself.
 
 ## Permitted changes and authority
 

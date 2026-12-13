@@ -58,7 +58,8 @@ product values as accepted intent.
 ## Output, validation, and completion
 
 Report what was initialized or refined, the sources used, and any remaining
-questions. When managed documents changed, use the existing Dyad validator and
+questions. When managed documents changed, validation hooks (when wired) have
+run automatically; otherwise use the existing Dyad validator yourself and
 report its actual result. Finish when the workspace is valid (if validation is
 available), established project identity is represented without unsupported
 claims, context routes to the relevant project knowledge, and the minimal

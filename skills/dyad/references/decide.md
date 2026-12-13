@@ -46,8 +46,9 @@ consequences, affected documents, and unresolved questions. Describe each
 unresolved question in full (verbatim text, priority, anchor, what it blocks)
 and invite the human to decide in the session; if they do, record the
 accepted decision, resolve the question with reciprocal links, and confirm
-the resolution back in the same report. Validate managed document changes
-with the existing Dyad validator and report the actual result.
+the resolution back in the same report. Ensure managed document changes are
+validated — via hooks when wired, otherwise run the existing Dyad validator
+yourself — and report the actual result.
 
 ## Completion and failure behavior
 

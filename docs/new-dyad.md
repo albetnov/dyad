@@ -513,6 +513,8 @@ Consider the following validation categories:
 - Workflow prerequisite verification.
 - Invalid or stale context references.
 
+Agents should not have to remember to validate. When validation hooks are installed (explicit `dyad setup` opt-in, default off), the harness delivers findings while edits are still in context: an advisory per-document parse check after each managed-document edit, then the same full validation at turn end when managed documents changed, blocking the turn at most once per distinct diagnostic set. Shell-mediated edits are detected at turn end via `git status`, since file-edit hooks cannot see them. When hooks are not wired — unsupported harness, hooks declined, or no binary — instructions and the skill fall back to running `dyad validate` explicitly. Hook session state is ephemeral dedup bookkeeping in the user state directory, never a validation verdict cache, and hooks never replace the CI gate below, which remains authoritative because hooks never run in CI.
+
 Validation must be suitable for both human and agent consumption.
 
 Provide:

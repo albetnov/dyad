@@ -70,10 +70,13 @@ lifecycle rules here.
 - Keep Dyad Classic separate. Do not initialize over, rewrite, or migrate a
   Classic workspace unless the human explicitly requests migration and the
   applicable migration guidance authorizes it.
-- After managed documents change, run the existing Dyad validation capability
-  when available. State clearly when the binary, a needed capability, or
-  validation is unavailable; never claim an operation or validation succeeded
-  when it did not.
+- When Dyad validation hooks are wired, they validate managed-document edits
+  automatically (per-edit feedback plus a full check at turn end). When hooks
+  are not wired — unsupported harness, hooks declined, or no binary — run the
+  existing Dyad validation capability yourself after managed documents change
+  and before guarded completion. State clearly when the binary, a needed
+  capability, or validation is unavailable; never claim an operation or
+  validation succeeded when it did not.
 - Lease handling for agents in the owning worktree: `dyad task` lifecycle
   commands resolve the stored lease automatically, so `--lease` is optional
   there (still record the lease token from `claim` as a fallback). The

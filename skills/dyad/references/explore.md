@@ -45,8 +45,9 @@ do not store raw transcripts or secrets.
 
 Present the question, evidence, findings, assumptions, alternatives, risks,
 open questions, and recommendation as applicable. Link persisted findings
-from relevant project knowledge. If managed documents changed, run the
-existing validator and report its result. Finish when the question has an
+from relevant project knowledge. If managed documents changed, validation
+hooks (when wired) have run automatically; otherwise run the existing
+validator yourself and report its result. Finish when the question has an
 evidence-backed answer or the remaining uncertainty and next decision are
 clear, and durable findings are discoverable when persistence was warranted.
 Unresolved questions you name in your report must also be discoverable from

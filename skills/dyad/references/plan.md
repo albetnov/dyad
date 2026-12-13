@@ -68,7 +68,9 @@ representing the plan as consistent.
 ## Expected output and validation
 
 Create only the canonical task, decision, question, and supporting documents
-needed for the requirements. Then run the existing Dyad validator. Summarize
+needed for the requirements. Then ensure validation has run — automatically
+via hooks when wired, otherwise run the existing Dyad validator yourself.
+Summarize
 the intended outcome, created or updated documents, dependencies, unresolved
 questions, assumptions, and validation result. Describe each unresolved
 question in full in that summary — verbatim text, priority, anchor, what it
