@@ -45,6 +45,43 @@ func gitPath(ctx context.Context, path, argument string) (string, error) {
 	return strings.TrimSpace(string(output)), nil
 }
 
+// DyadChangedPaths returns repository-relative slash paths under .dyad/
+// whose working-tree state differs from HEAD (including untracked files),
+// as reported by git status. It is used by agent hooks to notice
+// shell-mediated edits that file-edit tools never reported.
+func (GitCLI) DyadChangedPaths(ctx context.Context, root string) ([]string, error) {
+	output, err := exec.CommandContext(ctx, "git", "-C", root, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--", ".dyad").Output()
+	if err != nil {
+		return nil, fmt.Errorf("git status failed: %w", err)
+	}
+	return ParseStatusPorcelainZ(output), nil
+}
+
+// ParseStatusPorcelainZ parses NUL-terminated `git status --porcelain=v1 -z`
+// output into the affected paths. Rename/copy records carry a second
+// NUL-terminated field (the source path); both paths are returned.
+func ParseStatusPorcelainZ(output []byte) []string {
+	var paths []string
+	fields := strings.Split(string(output), "\x00")
+	for i := 0; i < len(fields); i++ {
+		record := fields[i]
+		if len(record) < 4 {
+			continue
+		}
+		status := record[:2]
+		paths = append(paths, filepathToSlash(record[3:]))
+		if strings.ContainsAny(status, "RC") && i+1 < len(fields) {
+			i++
+			paths = append(paths, filepathToSlash(fields[i]))
+		}
+	}
+	return paths
+}
+
+func filepathToSlash(path string) string {
+	return strings.ReplaceAll(path, "\\", "/")
+}
+
 // IsIgnored reports whether path is ignored in the repository rooted at root.
 func (GitCLI) IsIgnored(ctx context.Context, root, path string) (bool, error) {
 	cmd := exec.CommandContext(ctx, "git", "-C", root, "check-ignore", "--no-index", "-q", "--", path)
