@@ -5,6 +5,7 @@ import (
 	"io"
 
 	"github.com/albetnov/dyad/internal/document"
+	"github.com/albetnov/dyad/internal/setup"
 	"github.com/albetnov/dyad/internal/workspace"
 	"github.com/spf13/cobra"
 )
@@ -23,9 +24,10 @@ type doctorReport struct {
 	Valid       bool                  `json:"valid"`
 	Diagnostics []document.Diagnostic `json:"diagnostics"`
 	Archive     doctorArchiveInfo     `json:"archive"`
+	Hooks       []setup.HookStatus    `json:"hooks,omitempty"`
 }
 
-func newDoctorCommand(service *workspace.Service, out io.Writer) *cobra.Command {
+func newDoctorCommand(service *workspace.Service, setupService *setup.Service, out io.Writer) *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
 		Use:   "doctor [PATH]",
@@ -66,12 +68,14 @@ func newDoctorCommand(service *workspace.Service, out io.Writer) *cobra.Command 
 					Remediation: "Preview with `dyad task archive --release <tag>` (sealing always confirms explicitly), or disable with [archive] suggest = false in .dyad/config.toml.",
 				})
 			}
+			hookStatuses, _ := setupService.HookStatus(cmd.Context(), start, "project", resolvedDyadBinary())
 			full := doctorReport{
 				Root:        report.Root,
 				WorkspaceID: report.WorkspaceID,
 				Valid:       report.Valid,
 				Diagnostics: diagnostics,
 				Archive:     info,
+				Hooks:       hookStatuses,
 			}
 			if asJSON {
 				if err := writeJSON(out, full); err != nil {
@@ -85,6 +89,14 @@ func newDoctorCommand(service *workspace.Service, out io.Writer) *cobra.Command 
 				// archive hint (and any appended diagnostics) only.
 				for _, diag := range diagnostics[len(report.Diagnostics):] {
 					if err := writeDiagnostic(out, diag); err != nil {
+						return err
+					}
+				}
+				for _, hookStatus := range hookStatuses {
+					if hookStatus.State == "missing" {
+						continue
+					}
+					if _, err := fmt.Fprintf(out, "hook wiring (%s): %s (%s)\n", hookStatus.Client, hookStatus.State, hookStatus.Path); err != nil {
 						return err
 					}
 				}

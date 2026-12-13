@@ -57,6 +57,7 @@ func NewRootCommand(out, errOut io.Writer, extensions ...*cobra.Command) *cobra.
 		}
 	}
 	git := gitCLI{}
+	setupService := setup.NewService(git, service)
 	root := &cobra.Command{
 		Use:           "dyad",
 		Short:         "Git-backed workspace tools for Dyad",
@@ -69,10 +70,11 @@ func NewRootCommand(out, errOut io.Writer, extensions ...*cobra.Command) *cobra.
 	root.AddCommand(
 		newVersionCommand(out),
 		newInitCommand(service, out),
-		newSetupCommand(setup.NewService(git, service), out),
-		newTeardownCommand(setup.NewService(git, service), out),
+		newSetupCommand(setupService, out),
+		newTeardownCommand(setupService, out),
 		newValidateCommand(service, out),
-		newDoctorCommand(service, out),
+		newHookCommand(service, git, os.Stdin, out),
+		newDoctorCommand(service, setupService, out),
 		newContextCommand(service, out),
 		newSearchCommand(git, out),
 		newIndexCommand(git, out),
