@@ -112,6 +112,14 @@ func (s *Service) Teardown(ctx context.Context, start string, dryRun bool, optio
 		plan.actions = append(plan.actions, actions...)
 		plan.conflicts = append(plan.conflicts, conflicts...)
 		plan.notes = append(plan.notes, notes...)
+		files, actions, conflicts, notes, err = s.planHooksTeardown(root, MCPScope(scope))
+		if err != nil {
+			return TeardownResult{}, err
+		}
+		plan.files = append(plan.files, files...)
+		plan.actions = append(plan.actions, actions...)
+		plan.conflicts = append(plan.conflicts, conflicts...)
+		plan.notes = append(plan.notes, notes...)
 	}
 	workspaceConflict, workspaceExists, err := validateTeardownWorkspace(root)
 	if err != nil {
