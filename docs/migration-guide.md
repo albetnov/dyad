@@ -60,6 +60,11 @@ the source digest changed after the dry run. Existing migrated workspace files
 are never overwritten. Project agent instructions, skills and selected MCP clients are
 previewed and switched alongside the records. Recognized unmodified Classic
 content is replaced; customized or unrecognized content requires review.
+If the marked Dyad section of `AGENTS.md` or a Classic skill was customized,
+`--force-agent-cutover` explicitly replaces the marked section (text outside
+the `<!-- dyad:begin -->`/`<!-- dyad:end -->` markers is kept) and removes the
+modified Classic skills; unmarked Classic instructions are still refused, and
+the interactive apply confirmation names the edits that will be discarded.
 In a terminal, choose separately whether to switch shared user skills and shared
 user MCP registrations, then review and confirm the combined plan. For
 noninteractive use, `--user-skills` and `--user-mcp` opt into those respective
