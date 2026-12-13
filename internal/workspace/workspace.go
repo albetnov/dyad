@@ -207,18 +207,32 @@ func (s *Service) ReadWithCache(ctx context.Context, start string, cache ParseCa
 	return s.read(ctx, start, cache)
 }
 
-func (s *Service) read(ctx context.Context, start string, cache ParseCache) (Snapshot, error) {
+// resolveRoot discovers the canonical repository root containing start.
+func (s *Service) resolveRoot(ctx context.Context, start string) (string, error) {
 	root, err := s.git.TopLevel(ctx, start)
 	if err != nil {
-		return Snapshot{}, fmt.Errorf("discover Git repository: %w", err)
+		return "", fmt.Errorf("discover Git repository: %w", err)
 	}
 	root, err = filepath.Abs(root)
 	if err != nil {
-		return Snapshot{}, fmt.Errorf("resolve repository root: %w", err)
+		return "", fmt.Errorf("resolve repository root: %w", err)
 	}
 	root, err = filepath.EvalSymlinks(root)
 	if err != nil {
-		return Snapshot{}, fmt.Errorf("resolve repository root symlinks: %w", err)
+		return "", fmt.Errorf("resolve repository root symlinks: %w", err)
+	}
+	return root, nil
+}
+
+// DiscoverRoot returns the canonical repository root containing start.
+func (s *Service) DiscoverRoot(ctx context.Context, start string) (string, error) {
+	return s.resolveRoot(ctx, start)
+}
+
+func (s *Service) read(ctx context.Context, start string, cache ParseCache) (Snapshot, error) {
+	root, err := s.resolveRoot(ctx, start)
+	if err != nil {
+		return Snapshot{}, err
 	}
 	report := Report{Root: root, Diagnostics: make([]document.Diagnostic, 0)}
 	ignored, err := s.git.IsIgnored(ctx, root, ".dyad/manifest.yaml")
