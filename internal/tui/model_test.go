@@ -427,6 +427,104 @@ func TestGlanceReadyFocusRenderEvidence(t *testing.T) {
 	assertPreviewGolden(t, "glance_refresh_ready_focus_80x24", model.render())
 }
 
+func TestDocketReadyFilterDefaultToggleAndEmpty(t *testing.T) {
+	backend := fixtureBackend()
+	activeParent := document.Document{
+		Path: "tasks/active-parent.md", Kind: document.KindTask, ID: fixtureActiveTaskID,
+		Fields: map[string]any{"title": "Active parent task", "status": "in_progress"},
+	}
+	readyChild := document.Document{
+		Path: "tasks/ready-child.md", Kind: document.KindTask, ID: fixtureChildTaskID,
+		Fields: map[string]any{"title": "Ready child task", "status": "unassigned", "parent_id": fixtureActiveTaskID},
+	}
+	blockedSibling := document.Document{
+		Path: "tasks/blocked-sibling.md", Kind: document.KindTask, ID: fixtureBlockedTaskID,
+		Fields: map[string]any{"title": "Blocked sibling task", "status": "blocked", "parent_id": fixtureTaskID},
+	}
+	backend.data.Snapshot.Documents = append(backend.data.Snapshot.Documents, activeParent, readyChild, blockedSibling)
+	backend.data.Readiness.Tasks = append(backend.data.Readiness.Tasks,
+		coordination.TaskReadiness{ID: fixtureActiveTaskID, Path: activeParent.Path, Title: "Active parent task", Status: "in_progress"},
+		coordination.TaskReadiness{ID: fixtureChildTaskID, Path: readyChild.Path, Title: "Ready child task", Status: "unassigned", Ready: true},
+		coordination.TaskReadiness{ID: fixtureBlockedTaskID, Path: blockedSibling.Path, Title: "Blocked sibling task", Status: "blocked"},
+	)
+
+	model := New(t.Context(), backend, Options{})
+	model.width, model.height = 80, 24
+	model, _ = update(t, model, loadedMsg{data: backend.data})
+	model, _ = update(t, model, key('2'))
+	if model.page != pageDocket {
+		t.Fatalf("page = %v, want docket", model.page)
+	}
+	if model.tasksAll {
+		t.Fatal("docket filter should default to ready-only")
+	}
+	visibleIDs := map[string]bool{}
+	for _, task := range model.visibleTasks() {
+		visibleIDs[task.Document.ID] = true
+	}
+	for _, want := range []string{fixtureTaskID, fixtureChildTaskID, fixtureActiveTaskID} {
+		if !visibleIDs[want] {
+			t.Fatalf("ready filter omitted %s (want ready task or ancestor); visible=%v", want, visibleIDs)
+		}
+	}
+	if visibleIDs[fixtureBlockedTaskID] {
+		t.Fatal("ready filter included blocked sibling")
+	}
+	view := xansi.Strip(model.render())
+	for _, want := range []string{"TASKS · READY", "Ship the preview", "Ready child task", "Active pare", "a all"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("ready-default view missing %q:\n%s", want, view)
+		}
+	}
+	if strings.Contains(view, "Blocked sibling task") {
+		t.Fatalf("ready-default view leaked blocked sibling:\n%s", view)
+	}
+
+	model, _ = update(t, model, key('a'))
+	if !model.tasksAll {
+		t.Fatal("a did not enable the all filter")
+	}
+	allIDs := map[string]bool{}
+	for _, task := range model.visibleTasks() {
+		allIDs[task.Document.ID] = true
+	}
+	if !allIDs[fixtureBlockedTaskID] {
+		t.Fatalf("all filter omitted blocked sibling; visible=%v", allIDs)
+	}
+	view = xansi.Strip(model.render())
+	for _, want := range []string{"TASKS · ALL", "a ready"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("all-filter view missing %q:\n%s", want, view)
+		}
+	}
+	model, _ = update(t, model, key('a'))
+	if model.tasksAll {
+		t.Fatal("second a did not return to ready-only")
+	}
+
+	emptyBackend := fixtureBackend()
+	emptyBackend.data.Readiness.Tasks[0].Ready = false
+	empty := New(t.Context(), emptyBackend, Options{})
+	empty.width, empty.height = 80, 24
+	empty, _ = update(t, empty, loadedMsg{data: emptyBackend.data})
+	empty, _ = update(t, empty, key('2'))
+	if len(empty.visibleTasks()) != 0 {
+		t.Fatalf("empty-ready visible tasks = %v, want none", empty.visibleTasks())
+	}
+	if _, ok := empty.selectedTask(); ok {
+		t.Fatal("empty-ready selectedTask resolved a hidden task")
+	}
+	view = xansi.Strip(empty.render())
+	if strings.Contains(view, "Ship the preview") {
+		t.Fatalf("empty-ready view leaked hidden task into case file:\n%s", view)
+	}
+	for _, want := range []string{"TASKS · READY", "No tasks ready to claim.", "press a to show all tasks"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("empty-ready view missing %q:\n%s", want, view)
+		}
+	}
+}
+
 func TestTaskStatusStampColorRenderEvidence(t *testing.T) {
 	backend := fixtureBackend()
 	active := document.Document{
@@ -452,6 +550,7 @@ func TestTaskStatusStampColorRenderEvidence(t *testing.T) {
 	model.loading = false
 	model.width, model.height = 80, 24
 	model.page = pageDocket
+	model.tasksAll = true
 	model.selectInitial()
 	actual := model.render()
 	for _, color := range []string{"48;5;214", "48;5;43", "48;5;203", "48;5;236"} {
@@ -1248,6 +1347,7 @@ func TestDocketTilesAndFold(t *testing.T) {
 	foldModel.width, foldModel.height = 80, 24
 	foldModel, _ = update(t, foldModel, loadedMsg{data: backend.data})
 	foldModel.page = pageDocket
+	foldModel.tasksAll = true
 	if _, ok := foldModel.selectedTask(); !ok {
 		t.Fatal("no selected parent task")
 	}

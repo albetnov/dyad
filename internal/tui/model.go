@@ -65,6 +65,7 @@ type Model struct {
 	questionID      string
 	questionsReturn page
 	questionsAll    bool
+	tasksAll        bool
 	releaseID       string
 	releasesReturn  page
 	selected        int
@@ -210,6 +211,39 @@ func (m Model) tasks() []Task {
 	return visible
 }
 
+// visibleTasks returns the tasks the Docket list shows: every
+// collapse-visible task when the All filter is on, otherwise ready tasks
+// plus their ancestor chain so the tree and folding stay intact while
+// non-ready sibling subtrees are hidden. Glance readiness uses tasks()
+// directly and is unaffected by this filter.
+func (m Model) visibleTasks() []Task {
+	visible := m.tasks()
+	if m.tasksAll {
+		return visible
+	}
+	keep := make([]bool, len(visible))
+	var stack []int
+	for i, task := range visible {
+		for len(stack) > 0 && visible[stack[len(stack)-1]].Depth >= task.Depth {
+			stack = stack[:len(stack)-1]
+		}
+		if task.Ready {
+			keep[i] = true
+			for _, ancestor := range stack {
+				keep[ancestor] = true
+			}
+		}
+		stack = append(stack, i)
+	}
+	filtered := make([]Task, 0, len(visible))
+	for i, task := range visible {
+		if keep[i] {
+			filtered = append(filtered, task)
+		}
+	}
+	return filtered
+}
+
 func (m Model) readyTasks() []Task {
 	ready := make([]Task, 0)
 	for _, task := range m.tasks() {
@@ -249,17 +283,38 @@ func (m *Model) selectReadyTask() {
 	m.selected = 0
 }
 
-func (m Model) selectedTask() (Task, bool) {
-	tasks := m.tasks()
+func taskFromList(tasks []Task, taskID string, selected int) (Task, bool) {
 	for _, task := range tasks {
-		if task.Document.ID == m.taskID {
+		if task.Document.ID == taskID {
 			return task, true
 		}
 	}
 	if len(tasks) == 0 {
 		return Task{}, false
 	}
-	return tasks[max(0, min(m.selected, len(tasks)-1))], true
+	return tasks[max(0, min(selected, len(tasks)-1))], true
+}
+
+// selectedTask resolves the current task. On the Docket only
+// filter-visible tasks resolve, so an empty Ready filter cannot leak a
+// hidden task into the case file or actions; other pages (detail opened
+// from search or Glance) fall back to the full task list.
+func (m Model) selectedTask() (Task, bool) {
+	if task, ok := taskFromList(m.visibleTasks(), m.taskID, m.selected); ok {
+		if m.page == pageDocket {
+			// Only tasks the filter shows may be selected here; the
+			// index fallback inside taskFromList already stays within
+			// the visible list.
+			return task, true
+		}
+		if task.Document.ID == m.taskID {
+			return task, true
+		}
+	}
+	if m.page == pageDocket {
+		return Task{}, false
+	}
+	return taskFromList(m.tasks(), m.taskID, m.selected)
 }
 
 func (m Model) questions() []document.Document {
@@ -527,7 +582,7 @@ func (m Model) releaseBlocked(doc document.Document) bool {
 }
 
 func (m *Model) selectInitial() {
-	tasks := m.tasks()
+	tasks := m.visibleTasks()
 	if m.taskID != "" {
 		for _, item := range tasks {
 			if item.Document.ID == m.taskID {
@@ -543,5 +598,7 @@ func (m *Model) selectInitial() {
 	}
 	if len(tasks) > 0 {
 		m.taskID = tasks[0].Document.ID
+		return
 	}
+	m.taskID = ""
 }

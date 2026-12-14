@@ -217,6 +217,14 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.scroll = 0
 		return m, nil
 	}
+	if key == "a" && m.page == pageDocket {
+		m.tasksAll = !m.tasksAll
+		m.selected = 0
+		m.taskID = ""
+		m.scroll = 0
+		m.selectInitial()
+		return m, nil
+	}
 	if key == "!" {
 		m.page = pageDiagnostics
 		m.selected = 0
@@ -512,7 +520,7 @@ func (m *Model) move(delta int) {
 		m.selected = index
 		m.scroll = max(0, m.scroll+delta)
 	case pageDocket:
-		tasks := m.tasks()
+		tasks := m.visibleTasks()
 		if len(tasks) == 0 {
 			return
 		}

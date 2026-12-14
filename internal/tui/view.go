@@ -107,9 +107,14 @@ func (m Model) footer() string {
 				hints = "j/k scroll  a actions  e accept reviewed edit  esc back"
 			}
 		case pageDocket:
-			hints = "j/k move  space fold  enter inspect  c claim  1 glance  / search  ? keys  q quit"
+			hints = "j/k move  space fold  enter inspect  c claim  1 glance  ? keys  q quit"
 			if m.width < 80 {
 				hints = "j/k move  space fold  tab detail  enter inspect  1 glance  / search  ? keys  q quit"
+			}
+			if m.tasksAll {
+				hints = strings.Replace(hints, "enter inspect", "enter inspect  a ready", 1)
+			} else {
+				hints = strings.Replace(hints, "enter inspect", "enter inspect  a all", 1)
 			}
 		case pageDecisions, pageDecision:
 			hints = "j/k move  enter inspect  2 docket  1 glance  / search  esc back  q quit"
@@ -893,11 +898,11 @@ func (m Model) docketBody(height int) []string {
 	if m.width >= 80 {
 		leftWidth := min(50, max(30, m.width*40/100))
 		rightWidth := m.width - leftWidth - 1
-		left := m.card("TASKS", leftWidth, height, true, m.taskListWindow(leftWidth-4, height-2))
+		left := m.card(m.tasksCardTitle(), leftWidth, height, true, m.taskListWindow(leftWidth-4, height-2))
 		right := m.card(m.selectedTaskTitle(), rightWidth, height, false, m.taskSummaryLines(rightWidth-4))
 		return joinColumns(left, right, leftWidth)
 	}
-	return m.card("TASKS", m.width, height, true, m.taskListWindow(m.width-4, height-2))
+	return m.card(m.tasksCardTitle(), m.width, height, true, m.taskListWindow(m.width-4, height-2))
 }
 
 // tileTargets returns each task's settled tile height in rows: 0 when
@@ -1332,7 +1337,7 @@ func (m Model) tileBlocks(width int) (string, [][]string, int) {
 	scaleMax := m.idleScaleMax()
 	blocks := make([][]string, 0)
 	selected := -1
-	for _, task := range m.allTasks() {
+	for _, task := range m.visibleTasks() {
 		height := int(math.Round(targets[task.Document.ID]))
 		if height <= 0 {
 			continue
@@ -1352,6 +1357,9 @@ func (m Model) taskListWindow(width, capacity int) []string {
 	header, blocks, selected := m.tileBlocks(width)
 	if capacity < 2 {
 		return []string{header}
+	}
+	if len(blocks) == 0 {
+		return []string{header, "No tasks ready to claim.", m.styles.muted.Render("press a to show all tasks")}
 	}
 	budget := capacity - 1
 	total := 0
@@ -2176,7 +2184,7 @@ func (m Model) actionsBody(height int) []string {
 }
 
 func (m Model) helpBody(height int) []string {
-	lines := []string{"1  Glance cover", "2  Task docket", "3  Release records (read-only)", "d  Decision records", "Q  Open questions", "!  Validation and coordination diagnostics", "/  Search workspace: type, Enter to move, Enter to open", "r  Rescan current workspace and refresh index state", "j/k or arrows  Move through lists and documents", "Space  Fold or unfold the selected task branch", "Tab  Switch between narrow docket list and detail; on Glance, between ready tasks and attention", "Enter  Inspect the selected record", "a  Open guarded task actions", "c  Claim a ready task", "h renew · e accept reviewed edit · u release", "x complete · v review · b block · o reopen", "i  Initialize missing workspace · c initialize coordinator", "R  Recover coordinator after checking prior workers", "?  This help · q quit", "", "Claims and caller identity are self-reported, not authentication."}
+	lines := []string{"1  Glance cover", "2  Task docket", "3  Release records (read-only)", "d  Decision records", "Q  Open questions", "!  Validation and coordination diagnostics", "/  Search workspace: type, Enter to move, Enter to open", "r  Rescan current workspace and refresh index state", "j/k or arrows  Move through lists and documents", "Space  Fold or unfold the selected task branch", "a  Toggle Docket ready-only / all tasks (on Questions: open-only / all)", "Tab  Switch between narrow docket list and detail; on Glance, between ready tasks and attention", "Enter  Inspect the selected record", "a  Open guarded task actions (task detail)", "c  Claim a ready task", "h renew · e accept reviewed edit · u release", "x complete · v review · b block · o reopen", "i  Initialize missing workspace · c initialize coordinator", "R  Recover coordinator after checking prior workers", "?  This help · q quit", "", "Claims and caller identity are self-reported, not authentication."}
 	lines = window(lines, m.scroll, max(1, height-2))
 	return m.card("KEYS", m.width, height, true, lines)
 }
@@ -2227,6 +2235,15 @@ func (m Model) card(title string, width, height int, focused bool, content []str
 		lines[len(lines)-1] = border.Render("╚" + strings.Repeat("═", width-2) + "╝")
 	}
 	return lines
+}
+
+// tasksCardTitle names the active Docket task filter, mirroring the
+// Questions page's LIST · ALL grammar.
+func (m Model) tasksCardTitle() string {
+	if m.tasksAll {
+		return "TASKS · ALL"
+	}
+	return "TASKS · READY"
 }
 
 func (m Model) selectedTaskTitle() string {
