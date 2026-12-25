@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -295,12 +296,22 @@ func TestBrowseFlow(t *testing.T) {
 	if err := tt.Click("Browse…"); err != nil {
 		t.Fatalf("click Browse: %v", err)
 	}
-	for i := 0; i < 100; i++ {
+	// browse() runs the picker on a real goroutine and posts the result
+	// back; virtual Advance alone does not wait for it under load (the
+	// -race/-count=2 flake). Poll on wall-clock deadline, advancing virtual
+	// frames so posted callbacks drain.
+	deadline := time.Now().Add(30 * time.Second)
+	for {
 		paths := rec.called()
 		if len(paths) >= 2 {
 			break
 		}
+		if time.Now().After(deadline) {
+			t.Fatalf("factory paths = %v, want second call /tmp/other-ws (timed out)", paths)
+		}
 		tt.Advance(50 * time.Millisecond)
+		runtime.Gosched()
+		time.Sleep(2 * time.Millisecond)
 	}
 	paths := rec.called()
 	if len(paths) < 2 || paths[1] != "/tmp/other-ws" {
@@ -320,11 +331,16 @@ func TestBrowseCancelLeavesWorkspace(t *testing.T) {
 	if err := tt.Click("Browse…"); err != nil {
 		t.Fatalf("click Browse: %v", err)
 	}
-	for i := 0; i < 20; i++ {
+	// Give the picker goroutine wall-clock time to run and post back, so the
+	// absence assertion below is meaningful (not merely "not yet run").
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
 		tt.Advance(50 * time.Millisecond)
-	}
-	if paths := rec.called(); len(paths) != 1 {
-		t.Errorf("factory paths = %v, want only the initial load", paths)
+		runtime.Gosched()
+		if paths := rec.called(); len(paths) != 1 {
+			t.Fatalf("factory paths = %v, want only the initial load", paths)
+		}
+		time.Sleep(2 * time.Millisecond)
 	}
 }
 
