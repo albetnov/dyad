@@ -241,9 +241,8 @@ func TestWorkflowPrompts(t *testing.T) {
 
 func TestResourcesAndSubscribe(t *testing.T) {
 	root := initWorkspace(t)
-	previousRoot := resourceRoot
-	resourceRoot = func() string { return root }
-	t.Cleanup(func() { resourceRoot = previousRoot })
+	restore := setResourceRoot(func() string { return root })
+	t.Cleanup(restore)
 
 	updated := make(chan string, 8)
 	// Legacy protocol: resources/subscribe is a plain request/response and
@@ -355,5 +354,65 @@ func TestResourcesAndSubscribe(t *testing.T) {
 notified:
 	if err := session.Unsubscribe(ctx, &sdk.UnsubscribeParams{URI: taskURI}); err != nil {
 		t.Fatalf("unsubscribe: %v", err)
+	}
+}
+
+// Regression test for the load-bearing audit gap: subscribing to
+// dyad://questions/open must fire on a body-only append to a question file.
+// The watcher used to digest the served CLI projection (parsed fields only),
+// so body bytes never moved the digest and no notification ever fired.
+func TestQuestionsResourceNotifiesOnBodyAppend(t *testing.T) {
+	root := initWorkspace(t)
+	restore := setResourceRoot(func() string { return root })
+	t.Cleanup(restore)
+
+	updated := make(chan string, 8)
+	session, ctx := connectServerVersion(t, &sdk.ClientOptions{
+		ResourceUpdatedHandler: func(_ context.Context, req *sdk.ResourceUpdatedNotificationRequest) {
+			select {
+			case updated <- req.Params.URI:
+			default:
+			}
+		},
+	}, &sdk.ClientSessionOptions{ProtocolVersion: "2025-06-18"})
+	// Legacy protocol sessions still serve the typed tools used for setup.
+	requireToolOK(t, callTool(t, session, ctx, "workspace", input{Operation: "init", Arguments: []string{root}}))
+	requireToolOK(t, callTool(t, session, ctx, "raise_open_question", raiseQuestionInput{
+		Path: root, Question: "Watcher probe question?", Context: "Body append must notify.",
+	}))
+
+	if err := session.Subscribe(ctx, &sdk.SubscribeParams{URI: resourceQuestions}); err != nil {
+		t.Fatalf("subscribe questions: %v", err)
+	}
+	// Let the watcher seed the baseline digest before editing.
+	time.Sleep(700 * time.Millisecond)
+
+	questionPath := filepath.Join(root, ".dyad", "questions", "watcher-probe-question.md")
+	f, err := os.OpenFile(questionPath, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString("\nAppended body-only probe line.\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	waitCtx, cancelWait := context.WithTimeout(ctx, 30*time.Second)
+	defer cancelWait()
+	for {
+		select {
+		case uri := <-updated:
+			if uri == resourceQuestions {
+				goto notified
+			}
+		case <-waitCtx.Done():
+			t.Fatalf("timed out waiting for questions body-append notification: %v", waitCtx.Err())
+		}
+	}
+notified:
+	if err := session.Unsubscribe(ctx, &sdk.UnsubscribeParams{URI: resourceQuestions}); err != nil {
+		t.Fatalf("unsubscribe questions: %v", err)
 	}
 }

@@ -21,7 +21,7 @@ func NewServer() *sdk.Server {
 		SubscribeHandler:   subscribeHandler(store),
 		UnsubscribeHandler: unsubscribeHandler(store),
 	})
-	store.server = server
+	store.bindServer(server)
 	registerTypedTools(server)
 	registerGatewayTools(server)
 	registerPrompts(server)

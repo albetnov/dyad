@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -27,6 +28,8 @@ const (
 
 // resourceRoot resolves the workspace root for resource reads and watching.
 // It defaults to the server working directory, matching the typed tools.
+// Access goes through rootMu because tests swap it while a watcher from a
+// previous test may still be polling (tests never stop the real server).
 var resourceRoot = func() string {
 	root, err := os.Getwd()
 	if err != nil {
@@ -35,10 +38,34 @@ var resourceRoot = func() string {
 	return root
 }
 
+var rootMu sync.RWMutex
+
+func currentRoot() string {
+	rootMu.RLock()
+	defer rootMu.RUnlock()
+	return resourceRoot()
+}
+
+func setResourceRoot(fn func() string) func() {
+	rootMu.Lock()
+	previous := resourceRoot
+	resourceRoot = fn
+	rootMu.Unlock()
+	return func() {
+		rootMu.Lock()
+		resourceRoot = previous
+		rootMu.Unlock()
+	}
+}
+
 // resourceStore tracks subscriptions and last-known digests, and drives the
 // filesystem watcher that emits notifications/resources/updated.
 type resourceStore struct {
-	server *sdk.Server
+	// server is bound once by bindServer at NewServer construction, before
+	// any session connects; afterwards it is only read. mu guards it anyway
+	// so pollOnce never races the binding.
+	serverMu sync.RWMutex
+	server   *sdk.Server
 
 	mu           sync.Mutex
 	subscribed   map[string]struct{}
@@ -46,6 +73,18 @@ type resourceStore struct {
 	watcherStop  chan struct{}
 	watcherDone  chan struct{}
 	watchStarted bool
+}
+
+func (s *resourceStore) bindServer(server *sdk.Server) {
+	s.serverMu.Lock()
+	s.server = server
+	s.serverMu.Unlock()
+}
+
+func (s *resourceStore) serverRef() *sdk.Server {
+	s.serverMu.RLock()
+	defer s.serverMu.RUnlock()
+	return s.server
 }
 
 func newResourceStore(server *sdk.Server) *resourceStore {
@@ -117,7 +156,7 @@ func registerResources(server *sdk.Server, store *resourceStore) {
 }
 
 func readResource(ctx context.Context, uri string) (*sdk.ReadResourceResult, error) {
-	root := resourceRoot()
+	root := currentRoot()
 	switch {
 	case uri == resourceWorkspace:
 		report, err := runCLIJSON[map[string]any](ctx, []string{"validate", "--json", "--", root})
@@ -271,51 +310,150 @@ func (s *resourceStore) watchLoop(stop <-chan struct{}) {
 }
 
 func (s *resourceStore) pollOnce() {
-	root := resourceRoot()
+	root := currentRoot()
 	changed := s.changedURIs(root)
 	if len(changed) == 0 {
 		return
 	}
+	server := s.serverRef()
+	if server == nil {
+		return
+	}
 	ctx := context.Background()
 	for _, uri := range changed {
-		_ = s.server.ResourceUpdated(ctx, &sdk.ResourceUpdatedNotificationParams{URI: uri})
+		_ = server.ResourceUpdated(ctx, &sdk.ResourceUpdatedNotificationParams{URI: uri})
 	}
 }
 
+// changedURIs digests each subscribed URI's source files from raw bytes —
+// never from the served CLI projection, whose parsed fields hide body-only
+// edits (the load-bearing gap: an appended question body left
+// dyad://questions/open byte-identical). Digests are computed outside the
+// lock; a failed read leaves the baseline untouched so a transient error can
+// neither absorb a real change nor fabricate one.
 func (s *resourceStore) changedURIs(root string) []string {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if len(s.subscribed) == 0 {
+	subscribed := make([]string, 0, len(s.subscribed))
+	for uri := range s.subscribed {
+		subscribed = append(subscribed, uri)
+	}
+	s.mu.Unlock()
+	if len(subscribed) == 0 {
 		return nil
 	}
+	type observation struct {
+		uri    string
+		digest string
+		ok     bool
+	}
+	observed := make([]observation, 0, len(subscribed))
+	for _, uri := range subscribed {
+		digest, err := sourceDigest(root, uri)
+		observed = append(observed, observation{uri: uri, digest: digest, ok: err == nil})
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	var changed []string
-	for uri := range s.subscribed {
-		digest := resourceDigest(root, uri)
-		if previous, ok := s.digests[uri]; ok && previous != digest {
-			changed = append(changed, uri)
+	for _, o := range observed {
+		if !o.ok {
+			continue // never let an error advance (or fabricate) the baseline
 		}
-		s.digests[uri] = digest
+		if previous, ok := s.digests[o.uri]; ok && previous != o.digest {
+			changed = append(changed, o.uri)
+		}
+		s.digests[o.uri] = o.digest
 	}
 	return changed
 }
 
-func resourceDigest(root, uri string) string {
-	body, err := readResourceBytes(root, uri)
+// sourceDigest hashes the raw source files backing a resource URI: sorted
+// root-relative paths, each with its own SHA-256, so any byte change in the
+// source set — frontmatter, body, new or removed file — moves the digest.
+func sourceDigest(root, uri string) (string, error) {
+	files, err := sourceFiles(root, uri)
 	if err != nil {
-		return ""
+		return "", err
 	}
-	sum := sha256.Sum256(body)
-	return fmt.Sprintf("%x", sum)
+	h := sha256.New()
+	for _, rel := range files {
+		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+		if err != nil {
+			return "", err
+		}
+		sum := sha256.Sum256(data)
+		fmt.Fprintf(h, "%s:%x\n", rel, sum)
+	}
+	return fmt.Sprintf("%x", h.Sum(nil)), nil
 }
 
-func readResourceBytes(root, uri string) ([]byte, error) {
-	ctx := context.Background()
-	result, err := readResource(ctx, uri)
+func sourceFiles(root, uri string) ([]string, error) {
+	switch {
+	case uri == resourceQuestions:
+		return markdownFilesRel(root, ".dyad/questions")
+	case uri == resourceReady:
+		return markdownFilesRel(root, ".dyad/tasks")
+	case uri == resourceWorkspace:
+		var files []string
+		dyadDir := filepath.Join(root, ".dyad")
+		err := filepath.WalkDir(dyadDir, func(path string, entry os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if entry.IsDir() {
+				return nil
+			}
+			name := entry.Name()
+			if strings.HasSuffix(name, ".md") || name == "manifest.yaml" {
+				rel, err := filepath.Rel(root, path)
+				if err != nil {
+					return err
+				}
+				files = append(files, filepath.ToSlash(rel))
+			}
+			return nil
+		})
+		if err != nil {
+			if os.IsNotExist(err) {
+				return nil, nil
+			}
+			return nil, err
+		}
+		sort.Strings(files)
+		return files, nil
+	case strings.HasPrefix(uri, resourceTaskPrefix):
+		id := strings.TrimPrefix(uri, resourceTaskPrefix)
+		path, err := taskPathByID(root, id)
+		if err != nil {
+			return nil, err
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return nil, err
+		}
+		return []string{filepath.ToSlash(rel)}, nil
+	default:
+		return nil, sdk.ResourceNotFoundError(uri)
+	}
+}
+
+// markdownFilesRel lists .md files under root/<relDir> as sorted
+// root-relative slash paths.
+func markdownFilesRel(root, relDir string) ([]string, error) {
+	dir := filepath.Join(root, filepath.FromSlash(relDir))
+	entries, err := os.ReadDir(dir)
 	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
 		return nil, err
 	}
-	if len(result.Contents) == 0 {
-		return nil, fmt.Errorf("empty resource %s", uri)
+	var files []string
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") {
+			continue
+		}
+		files = append(files, relDir+"/"+entry.Name())
 	}
-	return []byte(result.Contents[0].Text), nil
+	sort.Strings(files)
+	return files, nil
 }
