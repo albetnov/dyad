@@ -122,10 +122,11 @@ and recovery.
 
 ## Agent skill
 
-Project setup installs the `dyad` Agent Skill, which provides five semantic
-commands: `init`, `explore`, `plan`, `decide`, and `refine`. Use `plan` to
-convert selected existing Markdown plans into Dyad records while preserving
-the source and reporting conflicts. The skill complements the CLI; Classic
+Project setup installs the `dyad` Agent Skill, which provides six semantic
+commands: `init`, `explore`, `plan`, `decide`, `refine`, and `execute`. Use
+`plan` to convert selected existing Markdown plans into Dyad records while
+preserving the source and reporting conflicts, and `execute` to run a code
+or doc change under a claimed task. The skill complements the CLI; Classic
 ledger migration remains the explicit `dyad migrate classic` command.
 
 ## Documentation

@@ -11,6 +11,7 @@ import (
 	"github.com/albetnov/dyad/internal/cli"
 	"github.com/albetnov/dyad/internal/contextresolve"
 	"github.com/albetnov/dyad/internal/coordination"
+	"github.com/albetnov/dyad/internal/index"
 	"github.com/albetnov/dyad/internal/workspace"
 	"github.com/google/uuid"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -107,14 +108,48 @@ type completion struct {
 	Done   bool   `json:"done"`
 }
 
+type searchTasksInput struct {
+	Path            string `json:"path,omitempty" jsonschema:"repository path; defaults to the server working directory"`
+	Query           string `json:"query" jsonschema:"search query text"`
+	Limit           int    `json:"limit,omitempty" jsonschema:"maximum results (1-100); defaults to the CLI default of 20"`
+	IncludeArchived bool   `json:"include_archived,omitempty" jsonschema:"include sealed archive records in results"`
+}
+
+type heartbeatInput struct {
+	Path           string `json:"path,omitempty" jsonschema:"repository path; defaults to the server working directory"`
+	TaskID         string `json:"task_id" jsonschema:"canonical task UUID"`
+	LeaseID        string `json:"lease_id,omitempty" jsonschema:"current lease token; omit to resolve this worktree's stored lease"`
+	TTLSeconds     int    `json:"ttl_seconds,omitempty" jsonschema:"lease renewal window in seconds; defaults to the CLI default"`
+	AcceptRevision bool   `json:"accept_revision,omitempty" jsonschema:"rebind to the current task revision after reviewing an external edit, instead of failing on digest mismatch"`
+}
+
+type releaseInput struct {
+	Path           string `json:"path,omitempty" jsonschema:"repository path; defaults to the server working directory"`
+	TaskID         string `json:"task_id" jsonschema:"canonical task UUID"`
+	LeaseID        string `json:"lease_id,omitempty" jsonschema:"current lease token; omit to resolve this worktree's stored lease"`
+	AcceptRevision bool   `json:"accept_revision,omitempty" jsonschema:"rebind to the current task revision after reviewing an external edit, instead of failing on digest mismatch"`
+}
+
+type transitionInput struct {
+	Path           string `json:"path,omitempty" jsonschema:"repository path; defaults to the server working directory"`
+	TaskID         string `json:"task_id" jsonschema:"canonical task UUID"`
+	Status         string `json:"status" jsonschema:"target lifecycle status (for example in_progress, awaiting_review, blocked); done is complete_task"`
+	LeaseID        string `json:"lease_id,omitempty" jsonschema:"current lease token; omit to resolve this worktree's stored lease"`
+	AcceptRevision bool   `json:"accept_revision,omitempty" jsonschema:"rebind to the current task revision after reviewing an external edit, instead of failing on digest mismatch"`
+}
+
 func registerTypedTools(server *sdk.Server) {
-	sdk.AddTool(server, &sdk.Tool{Name: "validate_workspace", Description: "Validate the current workspace documents and relationships; invalid workspaces return diagnostics as a tool error."},
+	sdk.AddTool(server, &sdk.Tool{Name: "validate_workspace", Description: "Validate the current workspace documents and relationships; invalid workspaces return diagnostics as a tool error. The result also carries the disposable index generation and freshness so clients can detect staleness in one call."},
 		func(ctx context.Context, _ *sdk.CallToolRequest, in workspaceInput) (*sdk.CallToolResult, workspace.Report, error) {
 			args := []string{"validate", "--json"}
 			if in.Path != "" {
 				args = append(args, "--", in.Path)
 			}
-			return runTyped[workspace.Report](ctx, args)
+			result, _, report, err := runTypedWithIndex(ctx, args, in.Path)
+			if err != nil {
+				return result, report, err
+			}
+			return result, report, nil
 		})
 	sdk.AddTool(server, &sdk.Tool{Name: "resolve_context", Description: "Return a bounded reading plan for a task and/or paths; read the referenced files with filesystem tools."},
 		func(ctx context.Context, _ *sdk.CallToolRequest, in contextInput) (*sdk.CallToolResult, contextresolve.Plan, error) {
@@ -349,6 +384,115 @@ func registerTypedTools(server *sdk.Server) {
 			args = append(args, "--", in.TaskID)
 			return runTyped[completion](ctx, args)
 		})
+	sdk.AddTool(server, &sdk.Tool{Name: "search_tasks", Description: "Search current workspace documents and promoted text artifacts; returns ranked hits with the index state (generation, freshness) that produced them, so this is also the find step of the execute loop."},
+		func(ctx context.Context, _ *sdk.CallToolRequest, in searchTasksInput) (*sdk.CallToolResult, index.SearchResult, error) {
+			if strings.TrimSpace(in.Query) == "" {
+				return nil, index.SearchResult{}, fmt.Errorf("query is required")
+			}
+			if in.Limit < 0 {
+				return nil, index.SearchResult{}, fmt.Errorf("limit must not be negative")
+			}
+			args := []string{"search", "--json"}
+			args = append(args, in.Query)
+			if in.Path != "" {
+				args = append(args, "--path="+in.Path)
+			}
+			if in.Limit > 0 {
+				args = append(args, fmt.Sprintf("--limit=%d", in.Limit))
+			}
+			if in.IncludeArchived {
+				args = append(args, "--include-archived")
+			}
+			return runTyped[index.SearchResult](ctx, args)
+		})
+	sdk.AddTool(server, &sdk.Tool{Name: "list_ready_tasks", Description: "List every task with its derived readiness (ready to claim, and why not) from current workspace files and local lease state."},
+		func(ctx context.Context, _ *sdk.CallToolRequest, in workspaceInput) (*sdk.CallToolResult, coordination.Readiness, error) {
+			args := []string{"ready", "--json"}
+			if in.Path != "" {
+				args = append(args, "--path="+in.Path)
+			}
+			return runTyped[coordination.Readiness](ctx, args)
+		})
+	sdk.AddTool(server, &sdk.Tool{Name: "index_status", Description: "Refresh the current checkout's disposable index from workspace files and report its generation, validity, and freshness."},
+		func(ctx context.Context, _ *sdk.CallToolRequest, in workspaceInput) (*sdk.CallToolResult, index.State, error) {
+			args := []string{"index", "status", "--json"}
+			if in.Path != "" {
+				args = append(args, in.Path)
+			}
+			return runTyped[index.State](ctx, args)
+		})
+	sdk.AddTool(server, &sdk.Tool{Name: "heartbeat_task", Description: "Renew a claimed task's lease before its deadline and return the fresh lease. The lease resolves from this worktree when lease_id is omitted."},
+		func(ctx context.Context, _ *sdk.CallToolRequest, in heartbeatInput) (*sdk.CallToolResult, coordination.Lease, error) {
+			if err := checkID(in.TaskID, "task_id"); err != nil {
+				return nil, coordination.Lease{}, err
+			}
+			if err := checkIDs(in.LeaseID, "lease_id"); err != nil {
+				return nil, coordination.Lease{}, err
+			}
+			args := []string{"task", "heartbeat", "--json"}
+			if in.LeaseID != "" {
+				args = append(args, "--lease="+in.LeaseID)
+			}
+			if in.AcceptRevision {
+				args = append(args, "--accept-revision")
+			}
+			if in.TTLSeconds < 0 {
+				return nil, coordination.Lease{}, fmt.Errorf("ttl_seconds must not be negative")
+			}
+			if in.TTLSeconds > 0 {
+				args = append(args, fmt.Sprintf("--ttl=%ds", in.TTLSeconds))
+			}
+			if in.Path != "" {
+				args = append(args, "--path="+in.Path)
+			}
+			args = append(args, "--", in.TaskID)
+			return runTyped[coordination.Lease](ctx, args)
+		})
+	sdk.AddTool(server, &sdk.Tool{Name: "release_task", Description: "Release a claimed task's lease, returning active work to unassigned, and return the resulting digest. The lease resolves from this worktree when lease_id is omitted."},
+		func(ctx context.Context, _ *sdk.CallToolRequest, in releaseInput) (*sdk.CallToolResult, completion, error) {
+			if err := checkID(in.TaskID, "task_id"); err != nil {
+				return nil, completion{}, err
+			}
+			if err := checkIDs(in.LeaseID, "lease_id"); err != nil {
+				return nil, completion{}, err
+			}
+			args := []string{"task", "release", "--json"}
+			if in.LeaseID != "" {
+				args = append(args, "--lease="+in.LeaseID)
+			}
+			if in.AcceptRevision {
+				args = append(args, "--accept-revision")
+			}
+			if in.Path != "" {
+				args = append(args, "--path="+in.Path)
+			}
+			args = append(args, "--", in.TaskID)
+			return runTyped[completion](ctx, args)
+		})
+	sdk.AddTool(server, &sdk.Tool{Name: "transition_task", Description: "Apply a guarded lifecycle transition to a claimed task (for example blocked, awaiting_review) and return the resulting digest. Completion stays complete_task. The lease resolves from this worktree when lease_id is omitted."},
+		func(ctx context.Context, _ *sdk.CallToolRequest, in transitionInput) (*sdk.CallToolResult, completion, error) {
+			if err := checkID(in.TaskID, "task_id"); err != nil {
+				return nil, completion{}, err
+			}
+			if err := checkIDs(in.LeaseID, "lease_id"); err != nil {
+				return nil, completion{}, err
+			}
+			if strings.TrimSpace(in.Status) == "" {
+				return nil, completion{}, fmt.Errorf("status is required")
+			}
+			args := []string{"task", "transition", "--json"}
+			if in.LeaseID != "" {
+				args = append(args, "--lease="+in.LeaseID)
+			}
+			if in.AcceptRevision {
+				args = append(args, "--accept-revision")
+			}
+			if in.Path != "" {
+				args = append(args, "--path="+in.Path)
+			}
+			args = append(args, "--", in.TaskID, in.Status)
+			return runTyped[completion](ctx, args)
+		})
 }
 
 // checkIDs validates an optional ID: empty is allowed.
@@ -365,6 +509,26 @@ func checkID(value, field string) error {
 		return fmt.Errorf("%s must be a canonical UUIDv7", field)
 	}
 	return nil
+}
+
+// runTypedWithIndex runs the validate command and, on success, best-effort
+// enriches the report with the disposable index generation and freshness
+// (audit 2.3.6). A failed index read leaves the fields zero rather than
+// failing an otherwise successful validation.
+func runTypedWithIndex(ctx context.Context, args []string, path string) (*sdk.CallToolResult, bool, workspace.Report, error) {
+	_, report, err := runTyped[workspace.Report](ctx, args)
+	if err != nil {
+		return nil, false, report, err
+	}
+	statusArgs := []string{"index", "status", "--json"}
+	if path != "" {
+		statusArgs = append(statusArgs, path)
+	}
+	if _, state, indexErr := runTyped[index.State](ctx, statusArgs); indexErr == nil {
+		report.IndexGeneration = state.Generation
+		report.IndexFresh = state.Fresh
+	}
+	return nil, true, report, nil
 }
 
 // runTyped uses the CLI composition so MCP and CLI share all service and

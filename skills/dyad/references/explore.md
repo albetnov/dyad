@@ -37,7 +37,9 @@ anything. For managed document references or updates, read the
 
 The request permits investigation and a recommendation. It does not silently
 authorize production code changes, a task backlog, or an accepted decision.
-Create a task only when requested. Record a decision only through the
+Create a task only when requested — or when the findings must persist beyond
+this session for later work to act on; prefer linking findings from an
+existing task over creating a new one for them. Record a decision only through the
 `decide` workflow and with the required human authority. Preserve privacy and
 do not store raw transcripts or secrets.
 

@@ -53,10 +53,12 @@ func TestWorkspaceProtocol(t *testing.T) {
 	if !ok {
 		t.Fatalf("unexpected content: %#v", got.Content)
 	}
-	var report struct {
-		Valid bool `json:"valid"`
+	var envelope struct {
+		Output struct {
+			Valid bool `json:"valid"`
+		} `json:"output"`
 	}
-	if err := json.Unmarshal([]byte(text.Text), &report); err != nil || !report.Valid {
+	if err := json.Unmarshal([]byte(text.Text), &envelope); err != nil || !envelope.Output.Valid {
 		t.Fatalf("report: %q, %v", text.Text, err)
 	}
 	if got := call("workspace", "migrate", root); !got.IsError {

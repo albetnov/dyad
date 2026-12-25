@@ -58,6 +58,12 @@ type Report struct {
 	Documents       int                   `json:"documents"`
 	SealedDocuments int                   `json:"sealed_documents,omitempty"`
 	Diagnostics     []document.Diagnostic `json:"diagnostics"`
+	// IndexGeneration and IndexFresh are set by adapters that also read the
+	// disposable index (the MCP validate_workspace tool), so clients can
+	// detect index staleness in the same call. The plain CLI validate leaves
+	// them zero and omitempty hides them.
+	IndexGeneration int64 `json:"index_generation,omitempty"`
+	IndexFresh      bool  `json:"index_fresh,omitempty"`
 }
 
 // Snapshot is the result of reading one current filesystem view. Documents

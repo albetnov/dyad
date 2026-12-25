@@ -336,11 +336,15 @@ Do not make MCP the architectural foundation of the new Dyad.
 
 ### Dyad Agent Skill
 
-The `dyad` Agent Skill complements the CLI with five semantic commands:
-`init`, `explore`, `plan`, `decide`, and `refine`. It interprets human intent,
-discovers relevant context, and guides authorship of durable Dyad documents.
-It does not replace deterministic CLI operations or create a separate
-document protocol or task lifecycle.
+The `dyad` Agent Skill complements the CLI with six semantic commands:
+`init`, `explore`, `plan`, `decide`, `refine`, and `execute`. It interprets
+human intent, discovers relevant context, and guides authorship of durable
+Dyad documents. `execute` runs the task loop around an implementation
+change — find-or-create and claim the covering task before editing, record
+progress and verified criteria in it, then validate and complete it — so
+plain fixes and wording changes enter the loop without plan mode. It does
+not replace deterministic CLI operations or create a separate document
+protocol or task lifecycle.
 
 `plan` can convert selected existing Markdown plans into canonical Dyad
 records. Conversion preserves source files and provenance, reconciles against
@@ -562,14 +566,25 @@ Do not rebuild working UI infrastructure without justification.
 
 The TUI, CLI, and optional MCP interface operate over the same underlying domain logic.
 
-The optional `dyad mcp` stdio server provides typed `validate_workspace`,
-`resolve_context`, `claim_task`, and `complete_task` tools with structured
-inputs and successful results. The `workspace` and `coordination` command
-gateways remain available for other operations and existing clients. Both use
-the same lease and explicit confirmation requirements as the CLI. The server
-does not access the Classic ledger; clients configure it separately from a
-Classic server. Filesystem authoring remains the interface for creating or
-editing workspace documents.
+The optional `dyad mcp` stdio server provides typed tools with structured
+inputs and successful results covering the full execute loop:
+`prepare_task`, `prepare_decision`, `validate_workspace` (which also reports
+the disposable index generation and freshness), `resolve_context`,
+`search_tasks`, `list_ready_tasks`, `index_status`, `claim_task`,
+`heartbeat_task`, `transition_task`, `release_task`, and `complete_task`,
+plus the typed question tools. Every tool — including the legacy
+`workspace` and `coordination` command gateways kept for remaining CLI
+operations and existing clients — carries an output schema. The server also
+exposes `dyad://workspace`, `dyad://ready`, `dyad://questions/open`, and
+`dyad://tasks/{id}` resources with `resources/subscribe`: a `.dyad/**`
+digest watcher emits debounced `notifications/resources/updated` so a
+subscribed client learns of edits by other agents without re-calling. The
+`dyad plan`, `dyad execute`, and `dyad decide` MCP prompts carry the skill
+playbooks. Progress and criteria edits stay filesystem-authored (DEC
+deferring a typed `update_task`); validation and digest-guarded lifecycle
+operations protect them. All surfaces use the same lease and explicit
+confirmation requirements as the CLI. The server does not access the
+Classic ledger; clients configure it separately from a Classic server.
 
 Do not implement separate coordination semantics for each interface.
 
