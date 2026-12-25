@@ -2,10 +2,12 @@
 [1m╔═[m [1;4;4mT[m[1;4;4mA[m[1;4;4mS[m[1;4;4mK[m[1;4;4mS[m[4m [m[1;4;4m·[m[4m [m[1;4;4mR[m[1;4;4mE[m[1;4;4mA[m[1;4;4mD[m[1;4;4mY[m [1m══════════════╗[m [2m╭─[m [1mShip the preview[m [2m──────────────────────────╮[m
 [1m║[m 1 ready · 1 total            [1m║[m [2m│[m [1;7m READY [m                                     [2m│[m
 [1m║[m [1m╭─[m[2m 0190a219 [m[1m───────────────[m[2m[m[1m╮[m [1m║[m [2m│[m                                             [2m│[m
-[1m║[m [1m│[m  [1;7mShip the preview[m[1;7m READY [m [1m│[m [1m║[m [2m│[m CLAIM     unclaimed                         [2m│[m
-[1m║[m [1m│[m [2munclaimed[m                [1m│[m [1m║[m [2m│[m                                             [2m│[m
-[1m║[m [1m│[m [2mACCEPT 1/1[m[2m · [m[2m1 SCOPES[m    [1m│[m [1m║[m [2m│[m [2m───────────────────────────────────────────[m [2m│[m
+[1m║[m [1m│[m  [1;7mShip the preview[m[1;7m READY [m [1m│[m [1m║[m [2m│[m ID        0190a219-7c00-7000-8000-00000000… [2m│[m
+[1m║[m [1m│[m [2munclaimed[m                [1m│[m [1m║[m [2m│[m PATH      tasks/preview.md                  [2m│[m
+[1m║[m [1m│[m [2mACCEPT 1/1[m[2m · [m[2m1 SCOPES[m    [1m│[m [1m║[m [2m│[m CLAIM     unclaimed                         [2m│[m
 [1m║[m [1m╰──────────────────────────╯[m [1m║[m [2m│[m                                             [2m│[m
+[1m║[m                              [1m║[m [2m│[m [2m───────────────────────────────────────────[m [2m│[m
+[1m║[m                              [1m║[m [2m│[m                                             [2m│[m
 [1m║[m                              [1m║[m [2m│[m [2mDESCRIPTION[m                                 [2m│[m
 [1m║[m                              [1m║[m [2m│[m [1mShip the[m[1m preview[m                            [2m│[m
 [1m║[m                              [1m║[m [2m│[m                                             [2m│[m
@@ -18,7 +20,5 @@
 [1m║[m                              [1m║[m [2m│[m   [x] Single-agent workflow                 [2m│[m
 [1m║[m                              [1m║[m [2m│[m                                             [2m│[m
 [1m║[m                              [1m║[m [2m│[m                                             [2m│[m
-[1m║[m                              [1m║[m [2m│[m                                             [2m│[m
-[1m║[m                              [1m║[m [2m│[m                                             [2m│[m
 [1m╚══════════════════════════════╝[m [2m╰─────────────────────────────────────────────╯[m
-[2mj/k move  space fold  enter inspect  a all  c claim  1 glance  ? keys  q quit   [m
+[2mj/k move  space fold  enter inspect  a all  y copy path  Y copy ID  c claim  1 …[m

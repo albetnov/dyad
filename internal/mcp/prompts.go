@@ -39,7 +39,7 @@ func promptSpecs() []promptSpec {
 			playbook:    "dyad/references/execute.md",
 			arguments: []*sdk.PromptArgument{
 				{Name: "change", Description: "The code or doc change to implement", Required: true},
-				{Name: "task_id", Description: "Existing covering task UUIDv7; omit to find-or-create"},
+				{Name: "task_id", Description: "Existing covering task (UUIDv7 or .dyad/tasks/<slug>.md path); omit to find-or-create"},
 			},
 		},
 		{
@@ -87,8 +87,13 @@ func getWorkflowPrompt(spec promptSpec, req *sdk.GetPromptRequest) (*sdk.GetProm
 	case promptExecute:
 		fmt.Fprintf(&b, "Implement this change under its Dyad task: %s\n", args["change"])
 		if taskID := strings.TrimSpace(args["task_id"]); taskID != "" {
+			// Accept a UUIDv7 or a .dyad/tasks/<slug>.md path; validate the
+			// form here (resolution to UUID happens in the typed tools).
 			if err := checkID(taskID, "task_id"); err != nil {
-				return nil, err
+				candidate := strings.TrimPrefix(taskID, "@")
+				if !strings.HasSuffix(candidate, ".md") {
+					return nil, err
+				}
 			}
 			fmt.Fprintf(&b, "Covering task: %s\n", taskID)
 		} else {

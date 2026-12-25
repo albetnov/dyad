@@ -323,6 +323,17 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	if (key == "y" || key == "Y") && (m.page == pageTask || m.page == pageDocket) {
+		if task, ok := m.selectedTask(); ok {
+			if key == "y" {
+				m.message = "Copied task path @" + task.Document.Path
+				return m, tea.SetClipboard("@" + task.Document.Path)
+			}
+			m.message = "Copied task ID " + task.Document.ID
+			return m, tea.SetClipboard(task.Document.ID)
+		}
+		return m, nil
+	}
 	if key == "a" && m.page == pageTask {
 		m.openActions()
 		return m, nil

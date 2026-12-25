@@ -107,6 +107,14 @@ func (s *Service) Resolve(ctx context.Context, start, taskID string, targetPaths
 
 	var assigned *document.Document
 	if taskID != "" {
+		// Accept a canonical UUIDv7 or a .dyad/tasks/<slug>.md path
+		// (optionally @-prefixed, as pasted from the TUI). The plan always
+		// reports the canonical UUID.
+		resolved, resolveErr := workspace.ResolveTaskRefFromSnapshot(snapshot, taskID)
+		if resolveErr != nil {
+			return plan, fmt.Errorf("%w: %s", ErrTaskNotFound, taskID)
+		}
+		taskID = resolved
 		plan.TaskID = taskID
 		doc, ok := byID[taskID]
 		if !ok || doc.Kind != document.KindTask {

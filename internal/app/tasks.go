@@ -1,16 +1,39 @@
 package app
 
 import (
+	"sort"
 	"strings"
 
 	"github.com/albetnov/dyad/internal/coordination"
 	"github.com/albetnov/dyad/internal/document"
 )
 
+// sortNewestFirst orders sibling tasks newest first by updated_at, then
+// created_at, then canonical ID (all descending where applicable), so the
+// most recently moved or created work surfaces first in every list.
+func sortNewestFirst(tasks []Task) {
+	sort.SliceStable(tasks, func(i, j int) bool {
+		a, b := tasks[i].Document, tasks[j].Document
+		if au, bu := fieldStr(a, "updated_at"), fieldStr(b, "updated_at"); au != bu {
+			return au > bu
+		}
+		if ac, bc := fieldStr(a, "created_at"), fieldStr(b, "created_at"); ac != bc {
+			return ac > bc
+		}
+		return a.ID > b.ID
+	})
+}
+
+func fieldStr(doc document.Document, key string) string {
+	value, _ := doc.Fields[key].(string)
+	return value
+}
+
 // Tasks derives the task view list from Data: documents joined with
 // readiness, live leases, and current digests, ordered as a depth-first
-// tree (missing parents promote to roots). collapsed marks branches the
-// caller has folded; nil means nothing is folded.
+// tree newest-first among siblings (missing parents promote to roots).
+// collapsed marks branches the caller has folded; nil means nothing is
+// folded.
 func Tasks(data Data, collapsed map[string]bool) []Task {
 	readiness := make(map[string]coordination.TaskReadiness)
 	if data.Readiness != nil {
@@ -60,6 +83,15 @@ func Tasks(data Data, collapsed map[string]bool) []Task {
 			}
 		}
 		roots = append(roots, task)
+	}
+	// Newest first among siblings: updated_at is bumped by every guarded
+	// lifecycle transition (coordination.updateTaskFields). Filesystem-only
+	// edits (progress notes, criteria flips) do not bump it, so a task whose
+	// only recent change is a body edit may not rise — created_at is the
+	// documented fallback, then canonical ID for a stable tiebreak.
+	sortNewestFirst(roots)
+	for parent := range children {
+		sortNewestFirst(children[parent])
 	}
 	ordered := make([]Task, 0, len(tasks))
 	visited := make(map[string]bool, len(tasks))

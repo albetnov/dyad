@@ -5,12 +5,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 
 	"github.com/albetnov/dyad/internal/cli"
 	"github.com/albetnov/dyad/internal/contextresolve"
 	"github.com/albetnov/dyad/internal/coordination"
+	"github.com/albetnov/dyad/internal/document"
 	"github.com/albetnov/dyad/internal/index"
 	"github.com/albetnov/dyad/internal/workspace"
 	"github.com/google/uuid"
@@ -23,20 +27,20 @@ type workspaceInput struct {
 
 type contextInput struct {
 	Path        string   `json:"path,omitempty" jsonschema:"repository path; defaults to the server working directory"`
-	TaskID      string   `json:"task_id,omitempty" jsonschema:"canonical task UUID; omit to resolve paths without an assignment"`
+	TaskID      string   `json:"task_id,omitempty" jsonschema:"canonical task UUIDv7 or a .dyad/tasks/<slug>.md path (optionally @-prefixed); omit to resolve paths without an assignment"`
 	TargetPaths []string `json:"target_paths,omitempty" jsonschema:"workspace-relative paths to include in the reading plan"`
 	Limit       int      `json:"limit,omitempty" jsonschema:"maximum references; defaults to 80 and is capped at 500"`
 }
 
 type claimInput struct {
 	Path      string `json:"path,omitempty" jsonschema:"repository path; defaults to the server working directory"`
-	TaskID    string `json:"task_id" jsonschema:"canonical task UUID"`
+	TaskID    string `json:"task_id" jsonschema:"canonical task UUIDv7 or a .dyad/tasks/<slug>.md path (optionally @-prefixed)"`
 	SessionID string `json:"session_id,omitempty" jsonschema:"local session identifier; generated if omitted"`
 }
 
 type completeInput struct {
 	Path           string `json:"path,omitempty" jsonschema:"repository path; defaults to the server working directory"`
-	TaskID         string `json:"task_id" jsonschema:"canonical task UUID"`
+	TaskID         string `json:"task_id" jsonschema:"canonical task UUIDv7 or a .dyad/tasks/<slug>.md path (optionally @-prefixed)"`
 	LeaseID        string `json:"lease_id,omitempty" jsonschema:"current lease token; omit to resolve this worktree's stored lease"`
 	AcceptRevision bool   `json:"accept_revision,omitempty" jsonschema:"rebind to the current task revision instead of failing on digest mismatch (for example after flipping acceptance criteria)"`
 }
@@ -70,7 +74,7 @@ type raiseQuestionInput struct {
 	Question   string   `json:"question" jsonschema:"verbatim open question text"`
 	Context    string   `json:"context" jsonschema:"why this blocks or matters"`
 	Priority   string   `json:"priority,omitempty" jsonschema:"critical, high, medium (default), or low"`
-	TaskID     string   `json:"task_id,omitempty" jsonschema:"anchoring task UUIDv7"`
+	TaskID     string   `json:"task_id,omitempty" jsonschema:"anchoring task (UUIDv7 or .dyad/tasks/<slug>.md path)"`
 	ReleaseID  string   `json:"release_id,omitempty" jsonschema:"anchoring release UUIDv7"`
 	PathScopes []string `json:"path_scopes,omitempty" jsonschema:"workspace-relative path scopes"`
 }
@@ -78,7 +82,7 @@ type raiseQuestionInput struct {
 type listQuestionsInput struct {
 	Path      string `json:"path,omitempty" jsonschema:"repository path; defaults to the server working directory"`
 	Status    string `json:"status,omitempty" jsonschema:"open, resolved, or omit for all"`
-	TaskID    string `json:"task_id,omitempty" jsonschema:"only questions anchored to this task UUIDv7"`
+	TaskID    string `json:"task_id,omitempty" jsonschema:"only questions anchored to this task (UUIDv7 or .dyad/tasks/<slug>.md path)"`
 	ReleaseID string `json:"release_id,omitempty" jsonschema:"only questions anchored to this release UUIDv7"`
 }
 
@@ -117,7 +121,7 @@ type searchTasksInput struct {
 
 type heartbeatInput struct {
 	Path           string `json:"path,omitempty" jsonschema:"repository path; defaults to the server working directory"`
-	TaskID         string `json:"task_id" jsonschema:"canonical task UUID"`
+	TaskID         string `json:"task_id" jsonschema:"canonical task UUIDv7 or a .dyad/tasks/<slug>.md path (optionally @-prefixed)"`
 	LeaseID        string `json:"lease_id,omitempty" jsonschema:"current lease token; omit to resolve this worktree's stored lease"`
 	TTLSeconds     int    `json:"ttl_seconds,omitempty" jsonschema:"lease renewal window in seconds; defaults to the CLI default"`
 	AcceptRevision bool   `json:"accept_revision,omitempty" jsonschema:"rebind to the current task revision after reviewing an external edit, instead of failing on digest mismatch"`
@@ -125,14 +129,14 @@ type heartbeatInput struct {
 
 type releaseInput struct {
 	Path           string `json:"path,omitempty" jsonschema:"repository path; defaults to the server working directory"`
-	TaskID         string `json:"task_id" jsonschema:"canonical task UUID"`
+	TaskID         string `json:"task_id" jsonschema:"canonical task UUIDv7 or a .dyad/tasks/<slug>.md path (optionally @-prefixed)"`
 	LeaseID        string `json:"lease_id,omitempty" jsonschema:"current lease token; omit to resolve this worktree's stored lease"`
 	AcceptRevision bool   `json:"accept_revision,omitempty" jsonschema:"rebind to the current task revision after reviewing an external edit, instead of failing on digest mismatch"`
 }
 
 type transitionInput struct {
 	Path           string `json:"path,omitempty" jsonschema:"repository path; defaults to the server working directory"`
-	TaskID         string `json:"task_id" jsonschema:"canonical task UUID"`
+	TaskID         string `json:"task_id" jsonschema:"canonical task UUIDv7 or a .dyad/tasks/<slug>.md path (optionally @-prefixed)"`
 	Status         string `json:"status" jsonschema:"target lifecycle status (for example in_progress, awaiting_review, blocked); done is complete_task"`
 	LeaseID        string `json:"lease_id,omitempty" jsonschema:"current lease token; omit to resolve this worktree's stored lease"`
 	AcceptRevision bool   `json:"accept_revision,omitempty" jsonschema:"rebind to the current task revision after reviewing an external edit, instead of failing on digest mismatch"`
@@ -167,18 +171,21 @@ func registerTypedTools(server *sdk.Server) {
 				args = append(args, "--limit="+strconv.Itoa(in.Limit))
 			}
 			if in.TaskID != "" {
-				if err := checkID(in.TaskID, "task_id"); err != nil {
+				resolved, err := resolveTaskToolRef(in.Path, in.TaskID, "task_id")
+				if err != nil {
 					return nil, contextresolve.Plan{}, err
 				}
-				args = append(args, "--", in.TaskID)
+				args = append(args, "--", resolved)
 			}
 			return runTyped[contextresolve.Plan](ctx, args)
 		})
 	sdk.AddTool(server, &sdk.Tool{Name: "claim_task", Description: "Claim a ready task in this local coordination domain and return its lease token. Coordinator must already be initialized."},
 		func(ctx context.Context, _ *sdk.CallToolRequest, in claimInput) (*sdk.CallToolResult, coordination.Lease, error) {
-			if err := checkID(in.TaskID, "task_id"); err != nil {
+			resolvedTaskID, err := resolveTaskToolRef(in.Path, in.TaskID, "task_id")
+			if err != nil {
 				return nil, coordination.Lease{}, err
 			}
+			in.TaskID = resolvedTaskID
 			args := []string{"task", "claim", "--json"}
 			if in.Path != "" {
 				args = append(args, "--path="+in.Path)
@@ -199,10 +206,11 @@ func registerTypedTools(server *sdk.Server) {
 				args = append(args, "--priority="+in.Priority)
 			}
 			if in.TaskID != "" {
-				if err := checkID(in.TaskID, "task_id"); err != nil {
+				resolved, err := resolveTaskToolRef(in.Path, in.TaskID, "task_id")
+				if err != nil {
 					return nil, workspace.RaiseResult{}, err
 				}
-				args = append(args, "--task="+in.TaskID)
+				args = append(args, "--task="+resolved)
 			}
 			if in.ReleaseID != "" {
 				if err := checkID(in.ReleaseID, "release_id"); err != nil {
@@ -225,10 +233,11 @@ func registerTypedTools(server *sdk.Server) {
 				args = append(args, "--status="+in.Status)
 			}
 			if in.TaskID != "" {
-				if err := checkID(in.TaskID, "task_id"); err != nil {
+				resolved, err := resolveTaskToolRef(in.Path, in.TaskID, "task_id")
+				if err != nil {
 					return nil, nil, err
 				}
-				args = append(args, "--task="+in.TaskID)
+				args = append(args, "--task="+resolved)
 			}
 			if in.ReleaseID != "" {
 				if err := checkID(in.ReleaseID, "release_id"); err != nil {
@@ -365,9 +374,11 @@ func registerTypedTools(server *sdk.Server) {
 		})
 	sdk.AddTool(server, &sdk.Tool{Name: "complete_task", Description: "Complete a claimed task after workspace validation, revision, dependency and acceptance-criteria checks. The lease resolves from this worktree when lease_id is omitted."},
 		func(ctx context.Context, _ *sdk.CallToolRequest, in completeInput) (*sdk.CallToolResult, completion, error) {
-			if err := checkID(in.TaskID, "task_id"); err != nil {
+			resolvedTaskID, err := resolveTaskToolRef(in.Path, in.TaskID, "task_id")
+			if err != nil {
 				return nil, completion{}, err
 			}
+			in.TaskID = resolvedTaskID
 			if err := checkIDs(in.LeaseID, "lease_id"); err != nil {
 				return nil, completion{}, err
 			}
@@ -423,9 +434,11 @@ func registerTypedTools(server *sdk.Server) {
 		})
 	sdk.AddTool(server, &sdk.Tool{Name: "heartbeat_task", Description: "Renew a claimed task's lease before its deadline and return the fresh lease. The lease resolves from this worktree when lease_id is omitted."},
 		func(ctx context.Context, _ *sdk.CallToolRequest, in heartbeatInput) (*sdk.CallToolResult, coordination.Lease, error) {
-			if err := checkID(in.TaskID, "task_id"); err != nil {
+			resolvedTaskID, err := resolveTaskToolRef(in.Path, in.TaskID, "task_id")
+			if err != nil {
 				return nil, coordination.Lease{}, err
 			}
+			in.TaskID = resolvedTaskID
 			if err := checkIDs(in.LeaseID, "lease_id"); err != nil {
 				return nil, coordination.Lease{}, err
 			}
@@ -450,9 +463,11 @@ func registerTypedTools(server *sdk.Server) {
 		})
 	sdk.AddTool(server, &sdk.Tool{Name: "release_task", Description: "Release a claimed task's lease, returning active work to unassigned, and return the resulting digest. The lease resolves from this worktree when lease_id is omitted."},
 		func(ctx context.Context, _ *sdk.CallToolRequest, in releaseInput) (*sdk.CallToolResult, completion, error) {
-			if err := checkID(in.TaskID, "task_id"); err != nil {
+			resolvedTaskID, err := resolveTaskToolRef(in.Path, in.TaskID, "task_id")
+			if err != nil {
 				return nil, completion{}, err
 			}
+			in.TaskID = resolvedTaskID
 			if err := checkIDs(in.LeaseID, "lease_id"); err != nil {
 				return nil, completion{}, err
 			}
@@ -471,9 +486,11 @@ func registerTypedTools(server *sdk.Server) {
 		})
 	sdk.AddTool(server, &sdk.Tool{Name: "transition_task", Description: "Apply a guarded lifecycle transition to a claimed task (for example blocked, awaiting_review) and return the resulting digest. Completion stays complete_task. The lease resolves from this worktree when lease_id is omitted."},
 		func(ctx context.Context, _ *sdk.CallToolRequest, in transitionInput) (*sdk.CallToolResult, completion, error) {
-			if err := checkID(in.TaskID, "task_id"); err != nil {
+			resolvedTaskID, err := resolveTaskToolRef(in.Path, in.TaskID, "task_id")
+			if err != nil {
 				return nil, completion{}, err
 			}
+			in.TaskID = resolvedTaskID
 			if err := checkIDs(in.LeaseID, "lease_id"); err != nil {
 				return nil, completion{}, err
 			}
@@ -509,6 +526,46 @@ func checkID(value, field string) error {
 		return fmt.Errorf("%s must be a canonical UUIDv7", field)
 	}
 	return nil
+}
+
+// resolveTaskToolRef resolves a task tool's task_id — canonical UUIDv7 or a
+// .dyad/tasks/<slug>.md path (optionally @-prefixed) — to the canonical UUID
+// by reading the task file's frontmatter id. The UUID remains the identity
+// passed downstream. A non-UUID, non-path value fails with a clear error.
+func resolveTaskToolRef(repoPath, ref, field string) (string, error) {
+	if ref == "" {
+		return "", fmt.Errorf("%s is required", field)
+	}
+	if err := checkID(ref, field); err == nil {
+		return ref, nil
+	}
+	candidate := strings.TrimPrefix(ref, "@")
+	if !strings.HasSuffix(candidate, ".md") || strings.Contains(candidate, "\\") || strings.HasPrefix(candidate, "/") || strings.Contains(candidate, "..") {
+		return "", fmt.Errorf("%s %q is not a canonical UUIDv7 or a .dyad/tasks/<slug>.md path", field, ref)
+	}
+	clean := path.Clean(candidate)
+	if path.Dir(clean) != ".dyad/tasks" {
+		return "", fmt.Errorf("%s %q must be a task file under .dyad/tasks/", field, ref)
+	}
+	root := repoPath
+	if root == "" {
+		root = "."
+	}
+	full := filepath.Join(root, filepath.FromSlash(clean))
+	data, err := os.ReadFile(full)
+	if err != nil {
+		return "", fmt.Errorf("%s: no task document at %q (path may have been renamed or archived; use the canonical UUIDv7): %v", field, clean, err)
+	}
+	doc, diags := document.ParseMarkdown(clean, data)
+	for _, d := range diags {
+		if d.Severity == document.SeverityError {
+			return "", fmt.Errorf("%s: task file %q is invalid: %s", field, clean, d.Message)
+		}
+	}
+	if doc.Kind != document.KindTask || doc.ID == "" {
+		return "", fmt.Errorf("%s: %q is not a task document", field, clean)
+	}
+	return doc.ID, nil
 }
 
 // runTypedWithIndex runs the validate command and, on success, best-effort

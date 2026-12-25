@@ -223,6 +223,14 @@ func newCoordinationCommand(git workspace.Git, out, errOut io.Writer) *cobra.Com
 	return root
 }
 
+// resolveTaskRefArg resolves a TASK_ID argument that may be a canonical
+// UUIDv7 or a workspace-relative .dyad/tasks/<slug>.md path (optionally
+// @-prefixed) to the canonical UUID, using the workspace service. The UUID
+// remains the identity every downstream service operates on.
+func resolveTaskRefArg(ctx context.Context, service *workspace.Service, start, ref string) (string, error) {
+	return service.ResolveTaskRef(ctx, start, ref)
+}
+
 func newTaskCoordinationCommand(git workspace.Git, service *workspace.Service, out, errOut io.Writer) *cobra.Command {
 	root := &cobra.Command{Use: "task", Short: "Claim and transition workspace tasks", Args: cobra.NoArgs}
 
@@ -242,7 +250,11 @@ func newTaskCoordinationCommand(git workspace.Git, service *workspace.Service, o
 				return err
 			}
 		}
-		lease, err := handle.service.Claim(cmd.Context(), claimPath, args[0], handle.identity.WorktreeID, claimSession, claimTTL)
+		taskID, err := resolveTaskRefArg(cmd.Context(), service, claimPath, args[0])
+		if err != nil {
+			return reportCoordinationError(out, claimJSON, err)
+		}
+		lease, err := handle.service.Claim(cmd.Context(), claimPath, taskID, handle.identity.WorktreeID, claimSession, claimTTL)
 		if err != nil {
 			return reportCoordinationError(out, claimJSON, err)
 		}
@@ -264,11 +276,15 @@ func newTaskCoordinationCommand(git workspace.Git, service *workspace.Service, o
 			return reportCoordinationError(out, heartbeatJSON, err)
 		}
 		defer handle.store.Close()
-		heartbeatLease, err = resolveLeaseToken(cmd.Context(), handle, args[0], heartbeatLease)
+		taskID, err := resolveTaskRefArg(cmd.Context(), service, heartbeatPath, args[0])
 		if err != nil {
 			return reportCoordinationError(out, heartbeatJSON, err)
 		}
-		lease, err := handle.service.Heartbeat(cmd.Context(), heartbeatPath, args[0], heartbeatLease, heartbeatTTL, revisionOpts(heartbeatAccept)...)
+		heartbeatLease, err = resolveLeaseToken(cmd.Context(), handle, taskID, heartbeatLease)
+		if err != nil {
+			return reportCoordinationError(out, heartbeatJSON, err)
+		}
+		lease, err := handle.service.Heartbeat(cmd.Context(), heartbeatPath, taskID, heartbeatLease, heartbeatTTL, revisionOpts(heartbeatAccept)...)
 		if err != nil {
 			return reportCoordinationError(out, heartbeatJSON, err)
 		}
@@ -290,11 +306,15 @@ func newTaskCoordinationCommand(git workspace.Git, service *workspace.Service, o
 			return reportCoordinationError(out, revisionJSON, err)
 		}
 		defer handle.store.Close()
-		revisionLease, err = resolveLeaseToken(cmd.Context(), handle, args[0], revisionLease)
+		taskID, err := resolveTaskRefArg(cmd.Context(), service, revisionPath, args[0])
 		if err != nil {
 			return reportCoordinationError(out, revisionJSON, err)
 		}
-		lease, err := handle.service.AcceptRevision(cmd.Context(), revisionPath, args[0], revisionLease, revisionDigest, revisionTTL)
+		revisionLease, err = resolveLeaseToken(cmd.Context(), handle, taskID, revisionLease)
+		if err != nil {
+			return reportCoordinationError(out, revisionJSON, err)
+		}
+		lease, err := handle.service.AcceptRevision(cmd.Context(), revisionPath, taskID, revisionLease, revisionDigest, revisionTTL)
 		if err != nil {
 			return reportCoordinationError(out, revisionJSON, err)
 		}
@@ -318,15 +338,19 @@ func newTaskCoordinationCommand(git workspace.Git, service *workspace.Service, o
 			return reportCoordinationError(out, releaseJSON, err)
 		}
 		defer handle.store.Close()
-		releaseLease, err = resolveLeaseToken(cmd.Context(), handle, args[0], releaseLease)
+		taskID, err := resolveTaskRefArg(cmd.Context(), service, releasePath, args[0])
 		if err != nil {
 			return reportCoordinationError(out, releaseJSON, err)
 		}
-		digest, err := handle.service.Release(cmd.Context(), releasePath, args[0], releaseLease, revisionOpts(releaseAccept)...)
+		releaseLease, err = resolveLeaseToken(cmd.Context(), handle, taskID, releaseLease)
 		if err != nil {
 			return reportCoordinationError(out, releaseJSON, err)
 		}
-		return writeOperation(out, releaseJSON, operationResult{TaskID: args[0], Status: "unassigned or awaiting_review", Digest: digest, Done: true}, "Released")
+		digest, err := handle.service.Release(cmd.Context(), releasePath, taskID, releaseLease, revisionOpts(releaseAccept)...)
+		if err != nil {
+			return reportCoordinationError(out, releaseJSON, err)
+		}
+		return writeOperation(out, releaseJSON, operationResult{TaskID: taskID, Status: "unassigned or awaiting_review", Digest: digest, Done: true}, "Released")
 	}
 	release.Flags().StringVar(&releasePath, "path", ".", "repository path containing the task")
 	release.Flags().StringVar(&releaseLease, "lease", "", "lease token (optional; defaults to this worktree's stored lease)")
@@ -343,15 +367,19 @@ func newTaskCoordinationCommand(git workspace.Git, service *workspace.Service, o
 			return reportCoordinationError(out, transitionJSON, err)
 		}
 		defer handle.store.Close()
-		transitionLease, err = resolveLeaseToken(cmd.Context(), handle, args[0], transitionLease)
+		taskID, err := resolveTaskRefArg(cmd.Context(), service, transitionPath, args[0])
 		if err != nil {
 			return reportCoordinationError(out, transitionJSON, err)
 		}
-		digest, err := handle.service.Transition(cmd.Context(), transitionPath, args[0], transitionLease, args[1], revisionOpts(transitionAccept)...)
+		transitionLease, err = resolveLeaseToken(cmd.Context(), handle, taskID, transitionLease)
 		if err != nil {
 			return reportCoordinationError(out, transitionJSON, err)
 		}
-		return writeOperation(out, transitionJSON, operationResult{TaskID: args[0], Status: args[1], Digest: digest, Done: true}, "Updated")
+		digest, err := handle.service.Transition(cmd.Context(), transitionPath, taskID, transitionLease, args[1], revisionOpts(transitionAccept)...)
+		if err != nil {
+			return reportCoordinationError(out, transitionJSON, err)
+		}
+		return writeOperation(out, transitionJSON, operationResult{TaskID: taskID, Status: args[1], Digest: digest, Done: true}, "Updated")
 	}
 	transition.Flags().StringVar(&transitionPath, "path", ".", "repository path containing the task")
 	transition.Flags().StringVar(&transitionLease, "lease", "", "lease token (optional; defaults to this worktree's stored lease)")
@@ -368,15 +396,19 @@ func newTaskCoordinationCommand(git workspace.Git, service *workspace.Service, o
 			return reportCoordinationError(out, completeJSON, err)
 		}
 		defer handle.store.Close()
-		completeLease, err = resolveLeaseToken(cmd.Context(), handle, args[0], completeLease)
+		taskID, err := resolveTaskRefArg(cmd.Context(), service, completePath, args[0])
 		if err != nil {
 			return reportCoordinationError(out, completeJSON, err)
 		}
-		digest, err := handle.service.Transition(cmd.Context(), completePath, args[0], completeLease, "done", revisionOpts(completeAccept)...)
+		completeLease, err = resolveLeaseToken(cmd.Context(), handle, taskID, completeLease)
 		if err != nil {
 			return reportCoordinationError(out, completeJSON, err)
 		}
-		return writeOperation(out, completeJSON, operationResult{TaskID: args[0], Status: "done", Digest: digest, Done: true}, "Completed")
+		digest, err := handle.service.Transition(cmd.Context(), completePath, taskID, completeLease, "done", revisionOpts(completeAccept)...)
+		if err != nil {
+			return reportCoordinationError(out, completeJSON, err)
+		}
+		return writeOperation(out, completeJSON, operationResult{TaskID: taskID, Status: "done", Digest: digest, Done: true}, "Completed")
 	}
 	complete.Flags().StringVar(&completePath, "path", ".", "repository path containing the task")
 	complete.Flags().StringVar(&completeLease, "lease", "", "lease token (optional; defaults to this worktree's stored lease)")
@@ -392,11 +424,15 @@ func newTaskCoordinationCommand(git workspace.Git, service *workspace.Service, o
 			return reportCoordinationError(out, reopenJSON, err)
 		}
 		defer handle.store.Close()
-		digest, err := handle.service.Reopen(cmd.Context(), reopenPath, args[0], reopenDigest)
+		taskID, err := resolveTaskRefArg(cmd.Context(), service, reopenPath, args[0])
 		if err != nil {
 			return reportCoordinationError(out, reopenJSON, err)
 		}
-		return writeOperation(out, reopenJSON, operationResult{TaskID: args[0], Status: "unassigned", Digest: digest, Done: true}, "Reopened")
+		digest, err := handle.service.Reopen(cmd.Context(), reopenPath, taskID, reopenDigest)
+		if err != nil {
+			return reportCoordinationError(out, reopenJSON, err)
+		}
+		return writeOperation(out, reopenJSON, operationResult{TaskID: taskID, Status: "unassigned", Digest: digest, Done: true}, "Reopened")
 	}
 	reopen.Flags().StringVar(&reopenPath, "path", ".", "repository path containing the task")
 	reopen.Flags().StringVar(&reopenDigest, "digest", "", "SHA-256 of the exact terminal task revision you reviewed")
@@ -420,7 +456,11 @@ func newTaskCoordinationCommand(git workspace.Git, service *workspace.Service, o
 			}
 		}
 		acknowledged := confirmOperator(cmd, transferAcknowledge, errOut, "Confirm that the current task owner has stopped. Transfer will revoke its lease token. Continue?")
-		lease, err := handle.service.Transfer(cmd.Context(), transferPath, args[0], transferLease, handle.identity.WorktreeID, transferSession, acknowledged, transferTTL)
+		taskID, err := resolveTaskRefArg(cmd.Context(), service, transferPath, args[0])
+		if err != nil {
+			return reportCoordinationError(out, transferJSON, err)
+		}
+		lease, err := handle.service.Transfer(cmd.Context(), transferPath, taskID, transferLease, handle.identity.WorktreeID, transferSession, acknowledged, transferTTL)
 		if err != nil {
 			return reportCoordinationError(out, transferJSON, err)
 		}
@@ -444,10 +484,14 @@ func newTaskCoordinationCommand(git workspace.Git, service *workspace.Service, o
 		}
 		defer handle.store.Close()
 		acknowledged := confirmOperator(cmd, recoverAcknowledge, errOut, "Confirm that the previous task owner has stopped. Recover this stale lease?")
-		if err := handle.service.Recover(cmd.Context(), recoverPath, args[0], acknowledged, coordination.WithCallerWorktree(handle.identity.WorktreeID)); err != nil {
+		taskID, err := resolveTaskRefArg(cmd.Context(), service, recoverPath, args[0])
+		if err != nil {
 			return reportCoordinationError(out, recoverJSON, err)
 		}
-		return writeOperation(out, recoverJSON, operationResult{TaskID: args[0], Done: true}, "Recovered")
+		if err := handle.service.Recover(cmd.Context(), recoverPath, taskID, acknowledged, coordination.WithCallerWorktree(handle.identity.WorktreeID)); err != nil {
+			return reportCoordinationError(out, recoverJSON, err)
+		}
+		return writeOperation(out, recoverJSON, operationResult{TaskID: taskID, Done: true}, "Recovered")
 	}
 	recover.Flags().StringVar(&recoverPath, "path", ".", "repository path containing the task")
 	recover.Flags().BoolVar(&recoverAcknowledge, "confirm-owner-stopped", false, "confirm recovery when stdin is non-interactive")

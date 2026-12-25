@@ -24,6 +24,13 @@ context. Resolve the task before editing anything:
    Read the task and its linked decisions/questions in full; a criterion
    that depends on an open question or proposed decision names that link.
 
+Reference the task by its canonical UUIDv7 (the stable identity) or by its
+file path (`.dyad/tasks/<slug>.md`, `@…` as pasted from the TUI): CLI task
+commands, typed MCP tools, and `resolve_context` accept either and resolve
+paths to the UUID. Prefer the path when handing the task to a model (it
+attaches the criteria directly); prefer the UUID in scripts, logs, and
+anything that may outlive a rename or archive.
+
 Completion bound for this section: a claimed task ID exists, its criteria
 are measurable, and every planned edit falls inside its scope — or the
 scope is corrected in the task before editing begins.

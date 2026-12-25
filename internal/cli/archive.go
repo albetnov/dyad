@@ -113,12 +113,19 @@ func newTaskUnarchiveCommand(service *workspace.Service, out, errOut io.Writer) 
 	var path string
 	var apply, yes, asJSON bool
 	cmd := &cobra.Command{
-		Use:   "unarchive TASK_ID",
+		Use:   "unarchive [TASK_ID|PATH]",
 		Short: "Restore one sealed task to a hot file (protocol v2)",
-		Long:  "Preview by default. Unarchiving rewrites the pack and manifest, so --apply always requires confirmation, as with sealing.",
+		Long:  "Preview by default. Unarchiving rewrites the pack and manifest, so --apply always requires confirmation, as with sealing. A sealed task has no hot path, so the canonical UUIDv7 is the practical reference; a path is accepted only if it resolves to a hot task.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			id := args[0]
+			// Sealed tasks have no hot file to resolve from, so a path
+			// reference only works for hot tasks; UUID is primary here.
+			id, err := service.ResolveTaskRef(cmd.Context(), path, args[0])
+			if err != nil {
+				// Fall back to the raw argument: for a sealed task the
+				// planner validates the UUID itself and reports clearly.
+				id = args[0]
+			}
 			plan, err := service.PlanUnarchive(cmd.Context(), path, id)
 			if err != nil {
 				return err

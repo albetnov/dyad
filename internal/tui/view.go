@@ -99,15 +99,15 @@ func (m Model) footer() string {
 				hints = strings.Replace(hints, "2 docket", "2 docket  3 releases", 1)
 			}
 		case pageTask:
-			hints = "j/k scroll  a actions  c claim  h renew  u release  x complete  esc back"
+			hints = "j/k scroll  a actions  c claim  h renew  u release  x complete  y copy path  Y copy ID  esc back"
 			if m.width < 80 {
 				hints += "  tab docket"
 			}
 			if task, ok := m.selectedTask(); ok && task.RevisionChanged {
-				hints = "j/k scroll  a actions  e accept reviewed edit  esc back"
+				hints = "j/k scroll  a actions  e accept reviewed edit  y copy path  esc back"
 			}
 		case pageDocket:
-			hints = "j/k move  space fold  enter inspect  c claim  1 glance  ? keys  q quit"
+			hints = "j/k move  space fold  enter inspect  y copy path  Y copy ID  c claim  1 glance  ? keys  q quit"
 			if m.width < 80 {
 				hints = "j/k move  space fold  tab detail  enter inspect  1 glance  / search  ? keys  q quit"
 			}
@@ -1517,6 +1517,7 @@ func (m Model) taskSummaryLines(width int) []string {
 
 	terminal := task.Status == "done" || task.Status == "cancelled"
 	lines = append(lines, "")
+	lines = append(lines, labelLine("ID", task.Document.ID), labelLine("PATH", task.Document.Path))
 	lines = append(lines, labelLine("CLAIM", claimantShort(task)))
 	if task.Lease != nil && !terminal {
 		lines = append(lines, "          "+m.styles.done.Render("[SELF-REPORTED]"))
@@ -2184,7 +2185,7 @@ func (m Model) actionsBody(height int) []string {
 }
 
 func (m Model) helpBody(height int) []string {
-	lines := []string{"1  Glance cover", "2  Task docket", "3  Release records (read-only)", "d  Decision records", "Q  Open questions", "!  Validation and coordination diagnostics", "/  Search workspace: type, Enter to move, Enter to open", "r  Rescan current workspace and refresh index state", "j/k or arrows  Move through lists and documents", "Space  Fold or unfold the selected task branch", "a  Toggle Docket ready-only / all tasks (on Questions: open-only / all)", "Tab  Switch between narrow docket list and detail; on Glance, between ready tasks and attention", "Enter  Inspect the selected record", "a  Open guarded task actions (task detail)", "c  Claim a ready task", "h renew · e accept reviewed edit · u release", "x complete · v review · b block · o reopen", "i  Initialize missing workspace · c initialize coordinator", "R  Recover coordinator after checking prior workers", "?  This help · q quit", "", "Claims and caller identity are self-reported, not authentication."}
+	lines := []string{"1  Glance cover", "2  Task docket", "3  Release records (read-only)", "d  Decision records", "Q  Open questions", "!  Validation and coordination diagnostics", "/  Search workspace: type, Enter to move, Enter to open", "r  Rescan current workspace and refresh index state", "j/k or arrows  Move through lists and documents", "Space  Fold or unfold the selected task branch", "a  Toggle Docket ready-only / all tasks (on Questions: open-only / all)", "Tab  Switch between narrow docket list and detail; on Glance, between ready tasks and attention", "Enter  Inspect the selected record", "y  Copy task path (@.dyad/tasks/… for prompts) · Y copy task ID", "a  Open guarded task actions (task detail)", "c  Claim a ready task", "h renew · e accept reviewed edit · u release", "x complete · v review · b block · o reopen", "i  Initialize missing workspace · c initialize coordinator", "R  Recover coordinator after checking prior workers", "?  This help · q quit", "", "Claims and caller identity are self-reported, not authentication."}
 	lines = window(lines, m.scroll, max(1, height-2))
 	return m.card("KEYS", m.width, height, true, lines)
 }
