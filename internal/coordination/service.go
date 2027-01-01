@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/albetnov/dyad/internal/document"
+	"github.com/albetnov/dyad/internal/pathscope"
 	"github.com/albetnov/dyad/internal/workspace"
 	"github.com/google/uuid"
 )
@@ -574,6 +575,13 @@ type CriterionResult struct {
 	Digest    string `json:"digest"`
 }
 
+// ScopeResult is the outcome of replacing a claimed task's path scopes.
+type ScopeResult struct {
+	TaskID     string   `json:"task_id"`
+	PathScopes []string `json:"path_scopes"`
+	Digest     string   `json:"digest"`
+}
+
 // Cancel moves any non-terminal task to cancelled, ending its lease when one
 // exists. A leased task requires the current lease token; an unassigned task
 // is guarded by the current file digest through the operation journal.
@@ -725,6 +733,86 @@ func (s *Service) VerifyCriterion(ctx context.Context, start, taskID, leaseID, c
 		return CriterionResult{}, err
 	}
 	return CriterionResult{TaskID: taskID, Criterion: criterion, Satisfied: true, Digest: newDigest}, nil
+}
+
+// UpdateScopes replaces a claimed task's path scopes and rebinds the lease to
+// the resulting digest in one journaled operation. Use it when execution
+// reveals a planned edit outside the scopes set at claim time; never hand-edit
+// path_scopes on a claimed task.
+func (s *Service) UpdateScopes(ctx context.Context, start, taskID, leaseID string, scopes []string, opts ...RevisionOption) (ScopeResult, error) {
+	options := revisionOptions{}
+	for _, opt := range opts {
+		opt(&options)
+	}
+	normalized, err := pathscope.Normalize(scopes)
+	if err != nil {
+		return ScopeResult{}, err
+	}
+	if len(normalized) == 0 {
+		return ScopeResult{}, fmt.Errorf("at least one path scope is required")
+	}
+	snapshot, err := s.freshSnapshot(ctx, start)
+	if err != nil {
+		return ScopeResult{}, err
+	}
+	if !snapshot.Report.Valid {
+		return ScopeResult{}, validationError(snapshot.Report.Diagnostics)
+	}
+	doc, file, err := findTask(snapshot, taskID)
+	if err != nil {
+		return ScopeResult{}, err
+	}
+	status := fieldStringValue(doc.Fields["status"])
+	if status == "done" || status == "cancelled" {
+		return ScopeResult{}, fmt.Errorf("%w: cannot change scopes on a %s task", ErrTransition, status)
+	}
+	lease, ok, err := s.repository.Lease(ctx, taskID)
+	if err != nil {
+		return ScopeResult{}, err
+	}
+	if !ok || lease.LeaseID != leaseID {
+		return ScopeResult{}, ErrLeaseRequired
+	}
+	now := s.now()
+	if lease.Stale(now) {
+		return ScopeResult{}, ErrConflict
+	}
+	mismatch := lease.TaskDigest != file.Digest
+	if mismatch && !options.acceptRevision {
+		return ScopeResult{}, digestConflict(lease.TaskDigest, file.Digest)
+	}
+	raw, digest, err := workspace.ReadTaskFile(ctx, snapshot.Report.Root, doc.Path)
+	if err != nil {
+		return ScopeResult{}, err
+	}
+	updated, err := document.SetStringListField(doc.Path, raw, "path_scopes", normalized)
+	if err != nil {
+		return ScopeResult{}, err
+	}
+	updated, err = document.SetScalarField(doc.Path, updated, "updated_at", now.UTC().Format(time.RFC3339Nano))
+	if err != nil {
+		return ScopeResult{}, err
+	}
+	newDigest := digestBytes(updated)
+	opID, err := s.newID()
+	if err != nil {
+		return ScopeResult{}, fmt.Errorf("generate guarded operation ID: %w", err)
+	}
+	lease.TaskDigest = newDigest
+	lease.Heartbeat = now
+	lease.ExpiresAt = now.Add(DefaultLeaseTTL)
+	operation := Operation{
+		ID: opID, TaskID: taskID, Path: doc.Path,
+		BaseDigest: digest, NewDigest: newDigest,
+		ExpectedLeaseID:       leaseID,
+		AllowRevisionMismatch: mismatch && options.acceptRevision,
+		LeaseAfter:            &lease,
+		CreatedAt:             now,
+	}
+	if err := s.applyFileOperation(ctx, snapshot.Report.Root, operation, updated); err != nil {
+		return ScopeResult{}, err
+	}
+	return ScopeResult{TaskID: taskID, PathScopes: normalized, Digest: newDigest}, nil
 }
 
 func criterionIndex(doc document.Document, criterion string) (int, bool, error) {

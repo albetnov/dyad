@@ -93,6 +93,71 @@ func SetScalarField(path string, raw []byte, field, value string) ([]byte, error
 	return result, nil
 }
 
+// SetStringListField replaces one existing top-level block sequence of strings
+// while preserving every other frontmatter line and the complete Markdown
+// body byte-for-byte. Rendered items use the protocol's block layout.
+func SetStringListField(path string, raw []byte, field string, values []string) ([]byte, error) {
+	doc, diagnostics := ParseMarkdown(path, raw)
+	if hasErrors(diagnostics) {
+		return nil, fmt.Errorf("cannot update invalid document %s", path)
+	}
+	if _, ok := doc.Fields[field]; !ok {
+		return nil, fmt.Errorf("document %s has no top-level field %q", path, field)
+	}
+	lines := bytes.SplitAfter(raw, []byte{'\n'})
+	frontmatter := false
+	start, end := -1, -1
+	newline := "\n"
+	for i, line := range lines {
+		content := bytes.TrimSuffix(bytes.TrimSuffix(line, []byte("\n")), []byte("\r"))
+		if !frontmatter {
+			if bytes.Equal(content, []byte("---")) {
+				frontmatter = true
+			}
+			continue
+		}
+		if bytes.Equal(content, []byte("---")) {
+			if start >= 0 && end < 0 {
+				end = i
+			}
+			break
+		}
+		if start < 0 {
+			name, rest, found := strings.Cut(string(content), ":")
+			if found && name == field {
+				start = i
+				if bytes.HasSuffix(line, []byte("\r\n")) {
+					newline = "\r\n"
+				}
+				if strings.TrimSpace(rest) != "" {
+					end = i + 1
+				}
+			}
+			continue
+		}
+		if end < 0 && len(content) > 0 && content[0] != ' ' && content[0] != '\t' {
+			end = i
+		}
+	}
+	if start < 0 || end < 0 {
+		return nil, fmt.Errorf("cannot locate top-level field %q in document %s", field, path)
+	}
+	var replacement bytes.Buffer
+	if len(values) == 0 {
+		replacement.WriteString(field + ": []" + newline)
+	} else {
+		replacement.WriteString(field + ":" + newline)
+		for _, value := range values {
+			replacement.WriteString("  - " + strconv.Quote(value) + newline)
+		}
+	}
+	result := bytes.Join([][]byte{bytes.Join(lines[:start], nil), replacement.Bytes(), bytes.Join(lines[end:], nil)}, nil)
+	if _, diagnostics := ParseMarkdown(path, result); hasErrors(diagnostics) {
+		return nil, fmt.Errorf("updated field %q produced invalid document %s", field, path)
+	}
+	return result, nil
+}
+
 // SetCriterionSatisfied updates the boolean satisfied value of one acceptance
 // criterion in a task document while preserving every other frontmatter byte
 // and the complete Markdown body. Criteria use the block sequence layout shown

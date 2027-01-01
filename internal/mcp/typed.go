@@ -157,6 +157,14 @@ type verifyCriterionInput struct {
 	AcceptRevision bool   `json:"accept_revision,omitempty" jsonschema:"rebind to the current task revision after reviewing an external edit, instead of failing on digest mismatch"`
 }
 
+type updateTaskScopesInput struct {
+	Path           string   `json:"path,omitempty" jsonschema:"repository path; defaults to the server working directory"`
+	TaskID         string   `json:"task_id" jsonschema:"canonical task UUIDv7 or a .dyad/tasks/<slug>.md path (optionally @-prefixed)"`
+	PathScopes     []string `json:"path_scopes" jsonschema:"full replacement list of workspace-relative path scopes or globs covering every planned edit"`
+	LeaseID        string   `json:"lease_id,omitempty" jsonschema:"current lease token; omit to resolve this worktree's stored lease"`
+	AcceptRevision bool     `json:"accept_revision,omitempty" jsonschema:"rebind to the current task revision after reviewing an external edit, instead of failing on digest mismatch"`
+}
+
 type reopenTaskInput struct {
 	Path   string `json:"path,omitempty" jsonschema:"repository path; defaults to the server working directory"`
 	TaskID string `json:"task_id" jsonschema:"canonical task UUIDv7 or a .dyad/tasks/<slug>.md path (optionally @-prefixed)"`
@@ -622,6 +630,35 @@ func registerTypedTools(server *sdk.Server) {
 			}
 			args = append(args, "--", in.TaskID)
 			return runTyped[coordination.CriterionResult](ctx, args)
+		})
+	sdk.AddTool(server, &sdk.Tool{Name: "update_task_scopes", Description: "Replace a claimed task's path_scopes and rebind the lease to the resulting digest in one guarded operation. Include every planned edit path in prepare_task initially; use this tool if execution reveals another path and never hand-edit path_scopes on a claimed task."},
+		func(ctx context.Context, _ *sdk.CallToolRequest, in updateTaskScopesInput) (*sdk.CallToolResult, coordination.ScopeResult, error) {
+			resolvedTaskID, err := resolveTaskToolRef(in.Path, in.TaskID, "task_id")
+			if err != nil {
+				return nil, coordination.ScopeResult{}, err
+			}
+			in.TaskID = resolvedTaskID
+			if err := checkIDs(in.LeaseID, "lease_id"); err != nil {
+				return nil, coordination.ScopeResult{}, err
+			}
+			if len(in.PathScopes) == 0 {
+				return nil, coordination.ScopeResult{}, fmt.Errorf("path_scopes must contain at least one scope")
+			}
+			args := []string{"task", "set-scopes", "--json"}
+			if in.LeaseID != "" {
+				args = append(args, "--lease="+in.LeaseID)
+			}
+			if in.AcceptRevision {
+				args = append(args, "--accept-revision")
+			}
+			if in.Path != "" {
+				args = append(args, "--path="+in.Path)
+			}
+			for _, scope := range in.PathScopes {
+				args = append(args, "--scope="+scope)
+			}
+			args = append(args, "--", in.TaskID)
+			return runTyped[coordination.ScopeResult](ctx, args)
 		})
 	sdk.AddTool(server, &sdk.Tool{Name: "reopen_task", Description: "Reopen a terminal task back to unassigned using its exact current digest. Use this instead of hand-editing status or updated_at; the tool owns lifecycle metadata and timestamps."},
 		func(ctx context.Context, _ *sdk.CallToolRequest, in reopenTaskInput) (*sdk.CallToolResult, completion, error) {

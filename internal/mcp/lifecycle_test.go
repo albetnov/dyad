@@ -77,7 +77,7 @@ func TestTypedLifecycleTools(t *testing.T) {
 			}
 		}
 	}
-	for _, name := range []string{"search_tasks", "list_ready_tasks", "heartbeat_task", "release_task", "transition_task", "index_status", "cancel_task", "verify_task_criterion", "reopen_task", "accept_revision_task", "accept_decision", "reject_decision", "supersede_decision", "cut_release", "archive_tasks", "unarchive_task"} {
+	for _, name := range []string{"search_tasks", "list_ready_tasks", "heartbeat_task", "release_task", "transition_task", "index_status", "cancel_task", "verify_task_criterion", "update_task_scopes", "reopen_task", "accept_revision_task", "accept_decision", "reject_decision", "supersede_decision", "cut_release", "archive_tasks", "unarchive_task"} {
 		found := false
 		for _, tool := range listing.Tools {
 			if tool.Name == name {
@@ -207,6 +207,19 @@ func TestMetadataLifecycleTools(t *testing.T) {
 	decode(result, &prepared)
 	taskID := prepared.Task.ID
 	requireToolOK(t, callTool(t, session, ctx, "claim_task", claimInput{Path: root, TaskID: taskID}))
+	result = callTool(t, session, ctx, "update_task_scopes", updateTaskScopesInput{Path: root, TaskID: taskID, PathScopes: []string{"./integration_test/balance_split_flow_test.dart"}})
+	requireToolOK(t, result)
+	var scoped struct {
+		Digest     string   `json:"digest"`
+		PathScopes []string `json:"path_scopes"`
+	}
+	decode(result, &scoped)
+	if scoped.Digest == "" || len(scoped.PathScopes) != 1 || scoped.PathScopes[0] != "integration_test/balance_split_flow_test.dart" {
+		t.Fatalf("update_task_scopes result = %+v", scoped)
+	}
+	if got := callTool(t, session, ctx, "update_task_scopes", updateTaskScopesInput{Path: root, TaskID: taskID, PathScopes: []string{"../escape"}}); !got.IsError {
+		t.Fatal("update_task_scopes accepted an escaping scope")
+	}
 	result = callTool(t, session, ctx, "verify_task_criterion", verifyCriterionInput{Path: root, TaskID: taskID, Criterion: "Evidence recorded."})
 	requireToolOK(t, result)
 	var verified struct {

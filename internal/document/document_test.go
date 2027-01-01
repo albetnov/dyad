@@ -87,6 +87,35 @@ func TestSetScalarFieldPreservesOtherFrontmatterAndBody(t *testing.T) {
 	}
 }
 
+func TestSetStringListFieldPreservesOtherBytes(t *testing.T) {
+	raw := []byte("---\nschema: dyad/task@1\nid: 0190a219-7c00-7000-8000-000000000005\ntitle: Scope test\nstatus: unassigned\ndepends_on: []\npath_scopes: []\nacceptance_criteria:\n  - text: Keep bytes.\n    satisfied: false\ncreated_at: \"2026-12-06T00:00:00Z\"\nupdated_at: \"2026-12-06T00:00:00Z\"\n---\n\nBody bytes stay.\n")
+	updated, err := SetStringListField(".dyad/tasks/task.md", raw, "path_scopes", []string{"lib/**", "integration_test/flow_test.dart"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Replace(string(raw), "path_scopes: []\n", "path_scopes:\n  - \"lib/**\"\n  - \"integration_test/flow_test.dart\"\n", 1)
+	if string(updated) != want {
+		t.Fatalf("updated bytes = %q, want %q", updated, want)
+	}
+	updatedAgain, err := SetStringListField(".dyad/tasks/task.md", updated, "path_scopes", []string{"internal/cli"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(updatedAgain), "path_scopes:\n  - \"internal/cli\"\nacceptance_criteria:") {
+		t.Fatalf("block sequence was not replaced cleanly: %q", updatedAgain)
+	}
+	empty, err := SetStringListField(".dyad/tasks/task.md", updatedAgain, "path_scopes", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(empty), "path_scopes: []\nacceptance_criteria:") {
+		t.Fatalf("empty list was not rendered as flow empty: %q", empty)
+	}
+	if _, err := SetStringListField(".dyad/tasks/task.md", empty, "missing", []string{"x"}); err == nil {
+		t.Fatal("missing field update succeeded")
+	}
+}
+
 func TestSetCriterionSatisfiedPreservesOtherBytes(t *testing.T) {
 	raw := []byte("---\nschema: dyad/task@1\nid: 0190a219-7c00-7000-8000-000000000004\ntitle: Two criteria\nstatus: unassigned\ndepends_on: []\npath_scopes: []\nacceptance_criteria:\n  - text: First criterion.\n    satisfied: false\n  - text: Second criterion.\n    satisfied: false\n  - text: Third criterion.\n    satisfied: true\ncreated_at: \"2026-12-06T00:00:00Z\"\nupdated_at: \"2026-12-06T00:00:00Z\"\n---\n\nBody bytes stay.\n")
 	updated, err := SetCriterionSatisfied(".dyad/tasks/task.md", raw, 1, true)

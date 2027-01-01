@@ -13,14 +13,20 @@ task yet.
 Read repository instructions, `.dyad/CONTEXT.md`, and the applicable scoped
 context. Resolve the task before editing anything:
 
-1. Find the task covering this change — `dyad search` for the objective,
-   `dyad context resolve --for-path <paths you will touch>` for path
-   coverage, or `dyad ready` for claimable work (typed MCP equivalents:
-   `search_tasks`, `resolve_context`, `list_ready_tasks`).
-2. No covering task: create one with `dyad prepare task` (MCP
-   `prepare_task`) — title, `--scope` for the paths you will touch,
-   measurable `--criteria` — before editing.
-3. Claim it (`dyad task claim`, MCP `claim_task`) and keep the lease token.
+Before any Dyad operation, check whether the typed Dyad MCP tools are
+available (`search_tasks`, `prepare_task`, `claim_task`,
+`update_task_scopes`, `verify_task_criterion`, `complete_task`,
+`validate_workspace`). If they are, use those tools for the whole loop;
+treat the CLI forms below as fallback only.
+
+1. Find the task covering this change — MCP `search_tasks`,
+   `resolve_context`, or `list_ready_tasks` (CLI `dyad search`,
+   `dyad context resolve --for-path <paths you will touch>`, `dyad ready`).
+2. No covering task: create one with MCP `prepare_task` (CLI
+   `dyad prepare task`) — title, `path_scopes` covering every path you will
+   touch (prefer directory or glob scopes and include planned tests), and
+   measurable criteria — before editing.
+3. Claim it (MCP `claim_task`, CLI `dyad task claim`) and keep the lease token.
    Read the task and its linked decisions/questions in full; a criterion
    that depends on an open question or proposed decision names that link.
 
@@ -33,13 +39,17 @@ anything that may outlive a rename or archive.
 
 Completion bound for this section: a claimed task ID exists, its criteria
 are measurable, and every planned edit falls inside its scope — or the
-scope is corrected in the task before editing begins.
+scope is corrected with MCP `update_task_scopes` (CLI `dyad task
+set-scopes`) before editing begins. Never hand-edit `path_scopes` on a
+claimed task.
 
 ## The execute loop
 
 1. **Claim before editing.** Every edit step below runs under the claimed
-   task. If the work drifts outside the task's scope, stop, amend the task
-   (scope/criteria) or create a linked task, and re-check before continuing.
+   task. If the work drifts outside the task's scope, stop and update the
+   scope with MCP `update_task_scopes` (CLI `dyad task set-scopes`) or
+   create a linked task, then re-check before continuing. Do not patch
+   `path_scopes` in frontmatter.
 2. **Record progress in the task body** as you go: what changed, what was
    verified, what remains. The task body — not chat — is where a fresh
    executor resumes.
@@ -75,10 +85,11 @@ scope is corrected in the task before editing begins.
 The request permits the code/doc edits the task's scope covers, plus task
 content/progress edits the loop requires. It does not authorize scope
 expansion beyond the claim, committing or publishing, editing unrelated
-tasks, hand-editing lifecycle metadata or timestamps, or silently superseding
-an accepted decision. Use the lifecycle tools for status, criterion
-satisfaction, cancellation, and reopening. Preserve existing IDs and
-relationships; link related work instead of absorbing it.
+tasks, hand-editing lifecycle metadata, timestamps, or claimed `path_scopes`,
+or silently superseding an accepted decision. Use the lifecycle tools for
+status, criterion satisfaction, scope changes, cancellation, and reopening.
+Preserve existing IDs and relationships; link related work instead of
+absorbing it.
 
 ## Expected output
 

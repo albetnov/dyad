@@ -188,6 +188,16 @@ func TestVerifyCriterionAndCancelCommands(t *testing.T) {
 	if code := run("task", "claim", taskID, "--path", root, "--json"); code != 0 {
 		t.Fatalf("claim exit=%d stderr=%q", code, errOut.String())
 	}
+	if code := run("task", "set-scopes", taskID, "--path", root, "--scope", "./integration_test/balance_split_flow_test.dart", "--scope", "lib/**", "--json"); code != 0 {
+		t.Fatalf("set-scopes exit=%d stdout=%q stderr=%q", code, out.String(), errOut.String())
+	}
+	var scoped coordination.ScopeResult
+	if err := json.Unmarshal(out.Bytes(), &scoped); err != nil || scoped.Digest == "" || len(scoped.PathScopes) != 2 || scoped.PathScopes[0] != "integration_test/balance_split_flow_test.dart" || scoped.PathScopes[1] != "lib/**" {
+		t.Fatalf("set-scopes json = %v %+v %q", err, scoped, out.String())
+	}
+	if code := run("task", "set-scopes", taskID, "--path", root, "--scope", "../escape", "--json"); code == 0 {
+		t.Fatal("set-scopes accepted an escaping scope")
+	}
 	if code := run("task", "verify-criterion", taskID, "--path", root, "--criterion", "Complete the task.", "--json"); code != 0 {
 		t.Fatalf("verify-criterion exit=%d stdout=%q stderr=%q", code, out.String(), errOut.String())
 	}

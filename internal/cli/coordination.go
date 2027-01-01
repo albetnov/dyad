@@ -559,7 +559,42 @@ func newTaskCoordinationCommand(git workspace.Git, service *workspace.Service, o
 	verifyCriterion.Flags().BoolVar(&criterionAccept, "accept-revision", false, "rebind to the current task revision instead of failing on digest mismatch")
 	verifyCriterion.Flags().BoolVar(&criterionJSON, "json", false, "write a machine-readable result")
 
-	root.AddCommand(claim, heartbeat, acceptRevision, release, transition, complete, reopen, cancel, verifyCriterion, transfer, recover)
+	setScopes := &cobra.Command{Use: "set-scopes TASK_ID", Short: "Replace a claimed task's path scopes with tool-owned metadata", Args: cobra.ExactArgs(1)}
+	var scopePath, scopeLease string
+	var scopeValues []string
+	var scopeAccept, scopeJSON bool
+	setScopes.RunE = func(cmd *cobra.Command, args []string) error {
+		handle, err := openCoordination(cmd.Context(), git, scopePath)
+		if err != nil {
+			return reportCoordinationError(out, scopeJSON, err)
+		}
+		defer handle.store.Close()
+		taskID, err := resolveTaskRefArg(cmd.Context(), service, scopePath, args[0])
+		if err != nil {
+			return reportCoordinationError(out, scopeJSON, err)
+		}
+		scopeLease, err = resolveLeaseToken(cmd.Context(), handle, taskID, scopeLease)
+		if err != nil {
+			return reportCoordinationError(out, scopeJSON, err)
+		}
+		result, err := handle.service.UpdateScopes(cmd.Context(), scopePath, taskID, scopeLease, scopeValues, revisionOpts(scopeAccept)...)
+		if err != nil {
+			return reportCoordinationError(out, scopeJSON, err)
+		}
+		if scopeJSON {
+			return writeJSON(out, result)
+		}
+		_, err = fmt.Fprintf(out, "Updated scopes on %s: %s\nDigest: %s\n", result.TaskID, strings.Join(result.PathScopes, ", "), result.Digest)
+		return err
+	}
+	setScopes.Flags().StringVar(&scopePath, "path", ".", "repository path containing the task")
+	setScopes.Flags().StringVar(&scopeLease, "lease", "", "lease token (optional; defaults to this worktree's stored lease)")
+	setScopes.Flags().StringArrayVar(&scopeValues, "scope", nil, "workspace-relative path scope (full replacement; may be repeated)")
+	_ = setScopes.MarkFlagRequired("scope")
+	setScopes.Flags().BoolVar(&scopeAccept, "accept-revision", false, "rebind to the current task revision instead of failing on digest mismatch")
+	setScopes.Flags().BoolVar(&scopeJSON, "json", false, "write a machine-readable result")
+
+	root.AddCommand(claim, heartbeat, acceptRevision, release, transition, complete, reopen, cancel, verifyCriterion, setScopes, transfer, recover)
 	root.AddCommand(newTaskArchiveCommand(service, out, errOut), newTaskUnarchiveCommand(service, out, errOut))
 	return root
 }
