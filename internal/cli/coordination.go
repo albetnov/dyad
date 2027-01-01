@@ -497,9 +497,91 @@ func newTaskCoordinationCommand(git workspace.Git, service *workspace.Service, o
 	recover.Flags().BoolVar(&recoverAcknowledge, "confirm-owner-stopped", false, "confirm recovery when stdin is non-interactive")
 	recover.Flags().BoolVar(&recoverJSON, "json", false, "write a machine-readable result")
 
-	root.AddCommand(claim, heartbeat, acceptRevision, release, transition, complete, reopen, transfer, recover)
+	cancel := &cobra.Command{Use: "cancel TASK_ID", Short: "Cancel a non-terminal task and end any lease", Args: cobra.ExactArgs(1)}
+	var cancelPath, cancelLease string
+	var cancelAccept, cancelJSON bool
+	cancel.RunE = func(cmd *cobra.Command, args []string) error {
+		handle, err := openCoordination(cmd.Context(), git, cancelPath)
+		if err != nil {
+			return reportCoordinationError(out, cancelJSON, err)
+		}
+		defer handle.store.Close()
+		taskID, err := resolveTaskRefArg(cmd.Context(), service, cancelPath, args[0])
+		if err != nil {
+			return reportCoordinationError(out, cancelJSON, err)
+		}
+		cancelLease, err = resolveOptionalLeaseToken(cmd.Context(), handle, taskID, cancelLease)
+		if err != nil {
+			return reportCoordinationError(out, cancelJSON, err)
+		}
+		digest, err := handle.service.Cancel(cmd.Context(), cancelPath, taskID, cancelLease, revisionOpts(cancelAccept)...)
+		if err != nil {
+			return reportCoordinationError(out, cancelJSON, err)
+		}
+		return writeOperation(out, cancelJSON, operationResult{TaskID: taskID, Status: "cancelled", Digest: digest, Done: true}, "Cancelled")
+	}
+	cancel.Flags().StringVar(&cancelPath, "path", ".", "repository path containing the task")
+	cancel.Flags().StringVar(&cancelLease, "lease", "", "lease token (optional for unassigned tasks; defaults to this worktree's stored lease)")
+	cancel.Flags().BoolVar(&cancelAccept, "accept-revision", false, "rebind to the current task revision instead of failing on digest mismatch")
+	cancel.Flags().BoolVar(&cancelJSON, "json", false, "write a machine-readable result")
+
+	verifyCriterion := &cobra.Command{Use: "verify-criterion TASK_ID", Short: "Mark one acceptance criterion satisfied with a tool-owned timestamp", Args: cobra.ExactArgs(1)}
+	var criterionPath, criterionLease, criterionText string
+	var criterionAccept, criterionJSON bool
+	verifyCriterion.RunE = func(cmd *cobra.Command, args []string) error {
+		handle, err := openCoordination(cmd.Context(), git, criterionPath)
+		if err != nil {
+			return reportCoordinationError(out, criterionJSON, err)
+		}
+		defer handle.store.Close()
+		taskID, err := resolveTaskRefArg(cmd.Context(), service, criterionPath, args[0])
+		if err != nil {
+			return reportCoordinationError(out, criterionJSON, err)
+		}
+		criterionLease, err = resolveLeaseToken(cmd.Context(), handle, taskID, criterionLease)
+		if err != nil {
+			return reportCoordinationError(out, criterionJSON, err)
+		}
+		result, err := handle.service.VerifyCriterion(cmd.Context(), criterionPath, taskID, criterionLease, criterionText, revisionOpts(criterionAccept)...)
+		if err != nil {
+			return reportCoordinationError(out, criterionJSON, err)
+		}
+		if criterionJSON {
+			return writeJSON(out, result)
+		}
+		_, err = fmt.Fprintf(out, "Verified criterion on %s: %s\nDigest: %s\n", result.TaskID, result.Criterion, result.Digest)
+		return err
+	}
+	verifyCriterion.Flags().StringVar(&criterionPath, "path", ".", "repository path containing the task")
+	verifyCriterion.Flags().StringVar(&criterionLease, "lease", "", "lease token (optional; defaults to this worktree's stored lease)")
+	verifyCriterion.Flags().StringVar(&criterionText, "criterion", "", "exact acceptance criterion text to mark satisfied (required)")
+	_ = verifyCriterion.MarkFlagRequired("criterion")
+	verifyCriterion.Flags().BoolVar(&criterionAccept, "accept-revision", false, "rebind to the current task revision instead of failing on digest mismatch")
+	verifyCriterion.Flags().BoolVar(&criterionJSON, "json", false, "write a machine-readable result")
+
+	root.AddCommand(claim, heartbeat, acceptRevision, release, transition, complete, reopen, cancel, verifyCriterion, transfer, recover)
 	root.AddCommand(newTaskArchiveCommand(service, out, errOut), newTaskUnarchiveCommand(service, out, errOut))
 	return root
+}
+
+// resolveOptionalLeaseToken returns the explicit token, the stored lease for
+// this worktree, or empty when the task has no lease. A foreign lease still
+// requires an explicit token.
+func resolveOptionalLeaseToken(ctx context.Context, handle *coordinationHandle, taskID, provided string) (string, error) {
+	if provided != "" {
+		return provided, nil
+	}
+	lease, ok, err := handle.store.Lease(ctx, taskID)
+	if err != nil {
+		return "", err
+	}
+	if !ok {
+		return "", nil
+	}
+	if lease.WorktreeID != handle.identity.WorktreeID {
+		return "", fmt.Errorf("%w: stored lease belongs to another worktree; pass --lease explicitly to cancel", coordination.ErrLeaseRequired)
+	}
+	return lease.LeaseID, nil
 }
 
 // resolveLeaseToken returns the explicitly supplied token, or resolves

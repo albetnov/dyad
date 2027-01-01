@@ -175,7 +175,14 @@ func taskDoc(id, title, parent, dependencies, decisions, release, scopes string)
 }
 
 func decisionDoc(id, title, status, predecessor, successor string) string {
-	return "---\nschema: dyad/decision@1\nid: " + id + "\ntitle: " + title + "\nstatus: " + status + "\ncontext: A context.\noptions_considered: []\ndecision: Chosen.\nconsequences: Consequences.\ndecided_at: null\nsuperseded_at: null\nsupersedes_id: " + yamlNull(predecessor) + "\nsuperseded_by_id: " + yamlNull(successor) + "\npath_scopes: []\ncreated_at: \"2026-12-07T00:00:00Z\"\nupdated_at: \"2026-12-07T00:00:00Z\"\n---\n\nDecision details.\n"
+	decidedAt, supersededAt := "null", "null"
+	if status == "accepted" || status == "rejected" {
+		decidedAt = "\"2026-12-07T00:00:00Z\""
+	}
+	if status == "superseded" {
+		supersededAt = "\"2026-12-07T00:00:00Z\""
+	}
+	return "---\nschema: dyad/decision@1\nid: " + id + "\ntitle: " + title + "\nstatus: " + status + "\ncontext: A context.\noptions_considered: []\ndecision: Chosen.\nconsequences: Consequences.\ndecided_at: " + decidedAt + "\nsuperseded_at: " + supersededAt + "\nsupersedes_id: " + yamlNull(predecessor) + "\nsuperseded_by_id: " + yamlNull(successor) + "\npath_scopes: []\ncreated_at: \"2026-12-07T00:00:00Z\"\nupdated_at: \"2026-12-07T00:00:00Z\"\n---\n\nDecision details.\n"
 }
 
 func yamlNull(value string) string {

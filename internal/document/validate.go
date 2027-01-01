@@ -76,7 +76,7 @@ func validateFields(doc Document) []Diagnostic {
 			createdAt, createdErr := time.Parse(time.RFC3339, created)
 			updatedAt, updatedErr := time.Parse(time.RFC3339, updated)
 			if createdErr == nil && updatedErr == nil && updatedAt.Before(createdAt) {
-				diagnostics = append(diagnostics, fieldDiagnostic(doc.Path, doc.FieldLines, "updated_at", "lifecycle_invalid", "updated_at cannot be earlier than created_at", "Set updated_at to the latest document modification time in UTC."))
+				diagnostics = append(diagnostics, fieldDiagnostic(doc.Path, doc.FieldLines, "updated_at", "lifecycle_invalid", "updated_at cannot be earlier than created_at", "Set updated_at to the latest lifecycle or tool mutation time in UTC."))
 			}
 		}
 	}
@@ -151,8 +151,19 @@ func validateFields(doc Document) []Diagnostic {
 			}
 		}
 	}
-	if doc.Kind == KindDecision && !oneOf(asString(fields["status"]), "proposed", "accepted", "rejected", "superseded") {
-		diagnostics = append(diagnostics, fieldDiagnostic(doc.Path, doc.FieldLines, "status", "status_invalid", fmt.Sprintf("unsupported decision status %q", fields["status"]), "Use proposed, accepted, rejected, or superseded."))
+	if doc.Kind == KindDecision {
+		status := asString(fields["status"])
+		if !oneOf(status, "proposed", "accepted", "rejected", "superseded") {
+			diagnostics = append(diagnostics, fieldDiagnostic(doc.Path, doc.FieldLines, "status", "status_invalid", fmt.Sprintf("unsupported decision status %q", fields["status"]), "Use proposed, accepted, rejected, or superseded."))
+		}
+		if !hasLegacyID(fields) {
+			if (status == "accepted" || status == "rejected") && !hasTimestamp(fields["decided_at"]) {
+				diagnostics = append(diagnostics, fieldDiagnostic(doc.Path, doc.FieldLines, "decided_at", "lifecycle_invalid", fmt.Sprintf("a %s decision requires decided_at", status), "Record the decision lifecycle transition with the Dyad lifecycle tool so decided_at is timestamped."))
+			}
+			if status == "superseded" && !hasTimestamp(fields["superseded_at"]) {
+				diagnostics = append(diagnostics, fieldDiagnostic(doc.Path, doc.FieldLines, "superseded_at", "lifecycle_invalid", "a superseded decision requires superseded_at", "Record supersession with the Dyad lifecycle tool so superseded_at is timestamped."))
+			}
+		}
 	}
 	if doc.Kind == KindQuestion {
 		if !oneOf(asString(fields["priority"]), "critical", "high", "medium", "low") {
@@ -169,6 +180,9 @@ func validateFields(doc Document) []Diagnostic {
 		if status == "open" && resolution != nil {
 			diagnostics = append(diagnostics, fieldDiagnostic(doc.Path, doc.FieldLines, "resolution_decision_id", "question_resolution_invalid", "an open question cannot have a resolution decision", "Clear resolution_decision_id or mark the question resolved."))
 		}
+		if status == "resolved" && !hasTimestamp(fields["resolved_at"]) && !hasLegacyID(fields) {
+			diagnostics = append(diagnostics, fieldDiagnostic(doc.Path, doc.FieldLines, "resolved_at", "lifecycle_invalid", "a resolved question requires resolved_at", "Resolve the question with the Dyad lifecycle tool so resolved_at is timestamped."))
+		}
 	}
 	if doc.Kind == KindRelease && !oneOf(asString(fields["status"]), "planned", "cut") {
 		diagnostics = append(diagnostics, fieldDiagnostic(doc.Path, doc.FieldLines, "status", "status_invalid", fmt.Sprintf("unsupported release status %q", fields["status"]), "Use planned or cut."))
@@ -182,6 +196,19 @@ func validateFields(doc Document) []Diagnostic {
 }
 
 var timestampFields = []string{"created_at", "updated_at", "decided_at", "superseded_at", "resolved_at", "cut_at"}
+
+// hasTimestamp reports whether a required event timestamp is populated.
+func hasTimestamp(value any) bool {
+	text, ok := value.(string)
+	return ok && strings.TrimSpace(text) != ""
+}
+
+// hasLegacyID identifies migrated records whose original event timestamp may
+// be unknown; strict tool-generated timestamps apply to native documents.
+func hasLegacyID(fields map[string]any) bool {
+	value, ok := fields["legacy_id"].(string)
+	return ok && strings.TrimSpace(value) != ""
+}
 
 func stringFields(kind Kind) []string {
 	switch kind {

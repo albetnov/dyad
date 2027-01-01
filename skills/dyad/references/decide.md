@@ -27,8 +27,12 @@ recording of an already authorized choice.
    approval authority is ambiguous.
 4. Record the decision with the canonical type and lifecycle. Use `proposed`
    when the human has not accepted it; use `accepted` only when the human's
-   agreement is explicit. For supersession, preserve the earlier decision and
-   create consistent reciprocal links as required by the protocol.
+   agreement is explicit. Change lifecycle metadata with the tools — `dyad
+   decision accept|reject` (MCP `accept_decision`, `reject_decision`) and
+   `dyad decision supersede` (MCP `supersede_decision`, whose `accepted` flag
+   requires explicit human agreement) — never by hand-editing `status`,
+   `decided_at`, `superseded_at`, or `updated_at`. For supersession, preserve
+   the earlier decision; the tool records reciprocal links and timestamps.
 5. Link relevant evidence and affected specifications. Update a task or
    question only when the relationship is necessary and authorized.
 

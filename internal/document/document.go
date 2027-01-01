@@ -93,6 +93,108 @@ func SetScalarField(path string, raw []byte, field, value string) ([]byte, error
 	return result, nil
 }
 
+// SetCriterionSatisfied updates the boolean satisfied value of one acceptance
+// criterion in a task document while preserving every other frontmatter byte
+// and the complete Markdown body. Criteria use the block sequence layout shown
+// in the protocol; flow-style sequences are rejected rather than reformatted.
+func SetCriterionSatisfied(path string, raw []byte, index int, satisfied bool) ([]byte, error) {
+	doc, diagnostics := ParseMarkdown(path, raw)
+	if hasErrors(diagnostics) {
+		return nil, fmt.Errorf("cannot update invalid document %s", path)
+	}
+	if doc.Kind != KindTask {
+		return nil, fmt.Errorf("document %s is not a task", path)
+	}
+	items, ok := doc.Fields["acceptance_criteria"].([]any)
+	if !ok || index < 0 || index >= len(items) {
+		return nil, fmt.Errorf("document %s has no acceptance criterion %d", path, index+1)
+	}
+	lines := bytes.SplitAfter(raw, []byte{'\n'})
+	frontmatter := false
+	criteriaLine := -1
+	closing := -1
+	for i, line := range lines {
+		content := bytes.TrimSuffix(bytes.TrimSuffix(line, []byte("\n")), []byte("\r"))
+		if !frontmatter {
+			if bytes.Equal(content, []byte("---")) {
+				frontmatter = true
+			}
+			continue
+		}
+		if bytes.Equal(content, []byte("---")) {
+			closing = i
+			break
+		}
+		if criteriaLine < 0 {
+			if name, _, found := strings.Cut(string(content), ":"); found && name == "acceptance_criteria" {
+				criteriaLine = i
+			}
+		}
+	}
+	if criteriaLine < 0 || closing < 0 {
+		return nil, fmt.Errorf("cannot locate acceptance_criteria in document %s", path)
+	}
+	itemIndent := -1
+	var starts []int
+	for i := criteriaLine + 1; i < closing; i++ {
+		content := string(bytes.TrimSuffix(bytes.TrimSuffix(lines[i], []byte("\n")), []byte("\r")))
+		left := strings.TrimLeft(content, " ")
+		if left == content {
+			break
+		}
+		indent := len(content) - len(left)
+		if strings.HasPrefix(left, "- ") || left == "-" {
+			if itemIndent < 0 {
+				itemIndent = indent
+			}
+			if indent == itemIndent {
+				starts = append(starts, i)
+			}
+		}
+	}
+	if index >= len(starts) {
+		return nil, fmt.Errorf("cannot locate block sequence item for acceptance criterion %d in %s", index+1, path)
+	}
+	end := closing
+	if index+1 < len(starts) {
+		end = starts[index+1]
+	}
+	for i := starts[index]; i < end; i++ {
+		line := lines[i]
+		content := string(bytes.TrimSuffix(bytes.TrimSuffix(line, []byte("\n")), []byte("\r")))
+		ending := ""
+		if bytes.HasSuffix(line, []byte("\n")) {
+			ending = "\n"
+			if bytes.HasSuffix(line, []byte("\r\n")) {
+				ending = "\r\n"
+			}
+		}
+		left := strings.TrimLeft(content, " ")
+		indent := len(content) - len(left)
+		prefix := strings.Repeat(" ", indent)
+		body := left
+		if i == starts[index] {
+			if strings.HasPrefix(body, "- ") {
+				prefix += "- "
+				body = strings.TrimPrefix(body, "- ")
+			} else if body == "-" {
+				continue
+			}
+		}
+		name, _, found := strings.Cut(body, ":")
+		if !found || strings.TrimSpace(name) != "satisfied" {
+			continue
+		}
+		lines[i] = []byte(prefix + "satisfied: " + strconv.FormatBool(satisfied) + ending)
+		result := bytes.Join(lines, nil)
+		if _, diagnostics := ParseMarkdown(path, result); hasErrors(diagnostics) {
+			return nil, fmt.Errorf("updated criterion produced invalid document %s", path)
+		}
+		return result, nil
+	}
+	return nil, fmt.Errorf("acceptance criterion %d in %s has no satisfied field", index+1, path)
+}
+
 // Document is a parsed Markdown document. RawHeader and Body preserve the exact
 // source bytes; readers never rewrite them as a side effect of parsing.
 type Document struct {

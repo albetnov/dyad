@@ -369,9 +369,20 @@ clobbering an existing document. A prepared task starts `unassigned` with
 every acceptance criterion unsatisfied; a prepared decision starts
 `proposed` unless a human has explicitly agreed, in which case `accepted`
 records that agreement. Similar existing task titles are reported at
-creation. Direct Markdown authoring remains a supported open operation,
-and the protocol copy in the skill remains the fallback when no binary is
-available.
+creation. Direct Markdown authoring remains a supported open operation for
+content and titles, and the protocol copy in the skill remains the fallback
+when no binary is available.
+
+Lifecycle metadata is tool-owned. Guarded tools change task status and
+criterion satisfaction (`dyad task transition|cancel|complete|reopen|
+verify-criterion`), decision status and supersession (`dyad decision
+accept|reject|supersede`), release cuts (`dyad release cut`), and question
+resolution (`dyad question resolve`). They generate `updated_at` and event
+timestamps from the service clock and validate the resulting document.
+`updated_at` means the last lifecycle or tool mutation, not every raw content
+edit; Git carries content history. Agents and humans edit titles, bodies, and
+prose directly, and validation rejects statuses whose required event timestamp
+or lifecycle link is missing.
 
 Open questions are tracked as first-class documents under
 `.dyad/questions/`. The CLI (`dyad question raise|list|show|resolve|
@@ -571,8 +582,11 @@ inputs and successful results covering the full execute loop:
 `prepare_task`, `prepare_decision`, `validate_workspace` (which also reports
 the disposable index generation and freshness), `resolve_context`,
 `search_tasks`, `list_ready_tasks`, `index_status`, `claim_task`,
-`heartbeat_task`, `transition_task`, `release_task`, and `complete_task`,
-plus the typed question tools. Every tool — including the legacy
+`heartbeat_task`, `transition_task`, `accept_revision_task`, `release_task`,
+`cancel_task`, `verify_task_criterion`, `complete_task`, `reopen_task`,
+`accept_decision`, `reject_decision`, `supersede_decision`, `cut_release`,
+`archive_tasks`, `unarchive_task`, and the typed question tools. Every tool —
+including the legacy
 `workspace` and `coordination` command gateways kept for remaining CLI
 operations and existing clients — carries an output schema. The server also
 exposes `dyad://workspace`, `dyad://ready`, `dyad://questions/open`, and
@@ -580,8 +594,9 @@ exposes `dyad://workspace`, `dyad://ready`, `dyad://questions/open`, and
 digest watcher emits debounced `notifications/resources/updated` so a
 subscribed client learns of edits by other agents without re-calling. The
 `dyad plan`, `dyad execute`, and `dyad decide` MCP prompts carry the skill
-playbooks. Progress and criteria edits stay filesystem-authored (DEC
-deferring a typed `update_task`); validation and digest-guarded lifecycle
+playbooks. Titles, progress, and prose stay filesystem-authored (DEC
+deferring a typed `update_task`); lifecycle metadata and criterion
+satisfaction use the typed tools, and validation plus digest-guarded lifecycle
 operations protect them. All surfaces use the same lease and explicit
 confirmation requirements as the CLI. The server does not access the
 Classic ledger; clients configure it separately from a Classic server.
@@ -688,7 +703,7 @@ The Phase 2 exit scenarios cover edits, renames, deletions, invalid external edi
 
 Implemented and integrated into `main` on 2026-12-07. `internal/coordination` provides dependency-aware readiness, digest-bound task leases, guarded lifecycle transitions, stale-lease recovery, and operation-journal reconciliation. Its SQLite adapter keeps local coordination state under XDG state, while the repository's task documents remain authoritative. Linked worktrees share one local coordinator; separate clones receive independent local identities.
 
-The CLI exposes `ready`, `coord init/status/recover`, and `task claim`, `heartbeat`, `accept-revision`, `release`, `transfer`, `transition`, `complete`, `reopen`, and `recover`. First bootstrap and coordinator recovery ask for confirmation in an interactive terminal. Non-interactive use must pass `--confirm-no-prior-workers`; stale task transfer or recovery uses `--confirm-owner-stopped`. If all local identity evidence is gone, software cannot verify whether a worker remains, so the operator confirmation is required before creating a new empty local claim set.
+The CLI exposes `ready`, `coord init/status/recover`, and `task claim`, `heartbeat`, `accept-revision`, `release`, `transfer`, `transition`, `cancel`, `verify-criterion`, `complete`, `reopen`, and `recover`, plus guarded `decision accept|reject|supersede` and `release cut`. First bootstrap and coordinator recovery ask for confirmation in an interactive terminal. Non-interactive use must pass `--confirm-no-prior-workers`; stale task transfer or recovery uses `--confirm-owner-stopped`. If all local identity evidence is gone, software cannot verify whether a worker remains, so the operator confirmation is required before creating a new empty local claim set.
 
 Guarded writes record the base and intended digests before atomically replacing task Markdown. Restart reconciliation finalizes a write when the intended digest is present, aborts it when the base digest remains, and blocks on any third digest. Heartbeat expiry never releases a task by itself. Completion may go directly from `in_progress` to `done` under DEC-117 when current validation passes, the task lease and digest match, dependencies are done, and every acceptance criterion is satisfied; `awaiting_review` is optional. Reopening a `done` or `cancelled` task requires its reviewed current digest and moves it back to `unassigned` through the same journal.
 

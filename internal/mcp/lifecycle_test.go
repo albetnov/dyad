@@ -77,7 +77,7 @@ func TestTypedLifecycleTools(t *testing.T) {
 			}
 		}
 	}
-	for _, name := range []string{"search_tasks", "list_ready_tasks", "heartbeat_task", "release_task", "transition_task", "index_status"} {
+	for _, name := range []string{"search_tasks", "list_ready_tasks", "heartbeat_task", "release_task", "transition_task", "index_status", "cancel_task", "verify_task_criterion", "reopen_task", "accept_revision_task", "accept_decision", "reject_decision", "supersede_decision", "cut_release", "archive_tasks", "unarchive_task"} {
 		found := false
 		for _, tool := range listing.Tools {
 			if tool.Name == name {
@@ -181,6 +181,132 @@ func TestTypedLifecycleTools(t *testing.T) {
 	}
 }
 
+func TestMetadataLifecycleTools(t *testing.T) {
+	root := initWorkspace(t)
+	session, ctx := connectServer(t, nil)
+	requireToolOK(t, callTool(t, session, ctx, "workspace", input{Operation: "init", Arguments: []string{root}}))
+	requireToolOK(t, callTool(t, session, ctx, "coordination", input{Operation: "coord init", Arguments: []string{root, "--confirm-no-prior-workers"}}))
+	decode := func(result *sdk.CallToolResult, target any) {
+		t.Helper()
+		encoded, err := json.Marshal(result.StructuredContent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(encoded, target); err != nil {
+			t.Fatalf("decode %s: %v", encoded, err)
+		}
+	}
+
+	result := callTool(t, session, ctx, "prepare_task", prepareTaskInput{Path: root, Title: "Metadata tools", Criteria: []string{"Evidence recorded."}})
+	requireToolOK(t, result)
+	var prepared struct {
+		Task struct {
+			ID string `json:"id"`
+		} `json:"task"`
+	}
+	decode(result, &prepared)
+	taskID := prepared.Task.ID
+	requireToolOK(t, callTool(t, session, ctx, "claim_task", claimInput{Path: root, TaskID: taskID}))
+	result = callTool(t, session, ctx, "verify_task_criterion", verifyCriterionInput{Path: root, TaskID: taskID, Criterion: "Evidence recorded."})
+	requireToolOK(t, result)
+	var verified struct {
+		Satisfied bool   `json:"satisfied"`
+		Digest    string `json:"digest"`
+	}
+	decode(result, &verified)
+	if !verified.Satisfied || verified.Digest == "" {
+		t.Fatalf("verify result = %+v", verified)
+	}
+	result = callTool(t, session, ctx, "complete_task", completeInput{Path: root, TaskID: taskID})
+	requireToolOK(t, result)
+	var completed struct {
+		Digest string `json:"digest"`
+	}
+	decode(result, &completed)
+	requireToolOK(t, callTool(t, session, ctx, "reopen_task", reopenTaskInput{Path: root, TaskID: taskID, Digest: completed.Digest}))
+	result = callTool(t, session, ctx, "cancel_task", cancelTaskInput{Path: root, TaskID: taskID})
+	requireToolOK(t, result)
+	if got := callTool(t, session, ctx, "cancel_task", cancelTaskInput{Path: root, TaskID: taskID}); !got.IsError {
+		t.Fatal("cancelling an already cancelled task should fail")
+	}
+
+	result = callTool(t, session, ctx, "prepare_decision", prepareDecisionInput{Path: root, Title: "First choice", Decision: "Ship it."})
+	requireToolOK(t, result)
+	var first struct {
+		Decision struct {
+			ID string `json:"id"`
+		} `json:"decision"`
+	}
+	decode(result, &first)
+	result = callTool(t, session, ctx, "accept_decision", decisionInput{Path: root, DecisionID: first.Decision.ID})
+	requireToolOK(t, result)
+	var accepted struct {
+		Status    string `json:"status"`
+		DecidedAt string `json:"decided_at"`
+	}
+	decode(result, &accepted)
+	if accepted.Status != "accepted" || accepted.DecidedAt == "" {
+		t.Fatalf("accept_decision result = %+v", accepted)
+	}
+	result = callTool(t, session, ctx, "prepare_decision", prepareDecisionInput{Path: root, Title: "Second choice", Decision: "Ship it differently."})
+	requireToolOK(t, result)
+	var second struct {
+		Decision struct {
+			ID string `json:"id"`
+		} `json:"decision"`
+	}
+	decode(result, &second)
+	if got := callTool(t, session, ctx, "supersede_decision", supersedeDecisionInput{Path: root, DecisionID: first.Decision.ID, SuccessorID: second.Decision.ID}); !got.IsError {
+		t.Fatal("superseding an accepted decision with a proposed successor should fail")
+	}
+	result = callTool(t, session, ctx, "supersede_decision", supersedeDecisionInput{Path: root, DecisionID: first.Decision.ID, SuccessorID: second.Decision.ID, Accepted: true})
+	requireToolOK(t, result)
+	var superseded struct {
+		Previous struct {
+			Status         string `json:"status"`
+			SupersededByID string `json:"superseded_by_id"`
+		} `json:"previous"`
+		Successor struct {
+			Status       string `json:"status"`
+			SupersedesID string `json:"supersedes_id"`
+		} `json:"successor"`
+	}
+	decode(result, &superseded)
+	if superseded.Previous.Status != "superseded" || superseded.Previous.SupersededByID != second.Decision.ID ||
+		superseded.Successor.Status != "accepted" || superseded.Successor.SupersedesID != first.Decision.ID {
+		t.Fatalf("supersede result = %+v", superseded)
+	}
+
+	const releaseID = "0190a219-7c00-7000-8000-0000000000e1"
+	releases := filepath.Join(root, ".dyad", "releases")
+	if err := os.MkdirAll(releases, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	release := "---\nschema: dyad/release@1\nid: " + releaseID + "\nname: Preview\nversion_tag: v1.0.0-preview.1\nstatus: planned\ntask_ids: []\nquestion_ids: []\nforced: false\ncut_at: null\ngit_commit: \"\"\ngit_tag: \"\"\ngit_remote_url: \"\"\ncreated_at: \"2026-12-06T00:00:00Z\"\nupdated_at: \"2026-12-06T00:00:00Z\"\n---\n"
+	if err := os.WriteFile(filepath.Join(releases, "preview.md"), []byte(release), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	requireToolOK(t, callTool(t, session, ctx, "raise_open_question", raiseQuestionInput{Path: root, Question: "Ship without warning?", Context: "Blocks the cut.", Priority: "critical", ReleaseID: releaseID}))
+	if got := callTool(t, session, ctx, "cut_release", cutReleaseInput{Path: root, ReleaseID: releaseID}); !got.IsError {
+		t.Fatal("cut_release should fail while a critical blocker is open")
+	}
+	requireToolOK(t, callTool(t, session, ctx, "check_release_questions", checkReleaseInput{Path: root, ReleaseID: releaseID, Force: true}))
+	result = callTool(t, session, ctx, "cut_release", cutReleaseInput{Path: root, ReleaseID: releaseID, GitCommit: "abc123", GitTag: "v1.0.0-preview.1"})
+	requireToolOK(t, result)
+	var cut struct {
+		Status    string `json:"status"`
+		CutAt     string `json:"cut_at"`
+		GitCommit string `json:"git_commit"`
+	}
+	decode(result, &cut)
+	if cut.Status != "cut" || cut.CutAt == "" || cut.GitCommit != "abc123" {
+		t.Fatalf("cut_release result = %+v", cut)
+	}
+	if got := callTool(t, session, ctx, "archive_tasks", archiveTasksInput{Path: root, AllTerminal: true, Apply: true}); !got.IsError {
+		t.Fatal("archive_tasks with apply but without confirm should fail")
+	}
+	requireToolOK(t, callTool(t, session, ctx, "validate_workspace", workspaceInput{Path: root}))
+}
 func TestWorkflowPrompts(t *testing.T) {
 	root := initWorkspace(t)
 	session, ctx := connectServer(t, nil)

@@ -87,6 +87,54 @@ func TestSetScalarFieldPreservesOtherFrontmatterAndBody(t *testing.T) {
 	}
 }
 
+func TestSetCriterionSatisfiedPreservesOtherBytes(t *testing.T) {
+	raw := []byte("---\nschema: dyad/task@1\nid: 0190a219-7c00-7000-8000-000000000004\ntitle: Two criteria\nstatus: unassigned\ndepends_on: []\npath_scopes: []\nacceptance_criteria:\n  - text: First criterion.\n    satisfied: false\n  - text: Second criterion.\n    satisfied: false\n  - text: Third criterion.\n    satisfied: true\ncreated_at: \"2026-12-06T00:00:00Z\"\nupdated_at: \"2026-12-06T00:00:00Z\"\n---\n\nBody bytes stay.\n")
+	updated, err := SetCriterionSatisfied(".dyad/tasks/task.md", raw, 1, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Replace(string(raw), "  - text: Second criterion.\n    satisfied: false", "  - text: Second criterion.\n    satisfied: true", 1)
+	if string(updated) != want {
+		t.Fatalf("updated bytes = %q, want %q", updated, want)
+	}
+	updated, err = SetCriterionSatisfied(".dyad/tasks/task.md", updated, 2, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(updated), "  - text: Third criterion.\n    satisfied: false") {
+		t.Fatalf("third criterion was not set false: %q", updated)
+	}
+	if _, err := SetCriterionSatisfied(".dyad/tasks/task.md", updated, 3, true); err == nil {
+		t.Fatal("out-of-range criterion index succeeded")
+	}
+	flow := []byte(strings.Replace(string(raw), "acceptance_criteria:\n  - text: First criterion.\n    satisfied: false\n  - text: Second criterion.\n    satisfied: false\n  - text: Third criterion.\n    satisfied: true", "acceptance_criteria: [{text: First criterion., satisfied: false}]", 1))
+	if _, err := SetCriterionSatisfied(".dyad/tasks/task.md", flow, 0, true); err == nil {
+		t.Fatal("flow-style criterion sequence was silently reformatted")
+	}
+}
+
+func TestLifecycleStatusesRequireEventTimestamps(t *testing.T) {
+	decision := []byte("---\nschema: dyad/decision@1\nid: 0190a219-7c00-7000-8000-000000000050\ntitle: Accepted without time\nstatus: accepted\ncontext: Context\noptions_considered: []\ndecision: Chosen.\nconsequences: Consequences.\ndecided_at: null\nsuperseded_at: null\nsupersedes_id: null\nsuperseded_by_id: null\npath_scopes: []\ncreated_at: \"2026-12-06T00:00:00Z\"\nupdated_at: \"2026-12-06T00:00:00Z\"\n---\n")
+	_, diagnostics := ParseMarkdown(".dyad/decisions/example.md", decision)
+	if !hasErrors(diagnostics) || !hasCode(diagnostics, "lifecycle_invalid") {
+		t.Fatalf("accepted decision without decided_at diagnostics = %#v", diagnostics)
+	}
+	question := []byte("---\nschema: dyad/question@1\nid: 0190a219-7c00-7000-8000-000000000051\nquestion: Which behavior?\npriority: medium\nstatus: resolved\ntask_id: null\nrelease_id: null\npath_scopes: []\nresolution_decision_id: 0190a219-7c00-7000-8000-000000000050\nresolved_at: null\ncreated_at: \"2026-12-06T00:00:00Z\"\nupdated_at: \"2026-12-06T00:00:00Z\"\n---\n")
+	_, diagnostics = ParseMarkdown(".dyad/questions/example.md", question)
+	if !hasErrors(diagnostics) || !hasCode(diagnostics, "lifecycle_invalid") {
+		t.Fatalf("resolved question without resolved_at diagnostics = %#v", diagnostics)
+	}
+}
+
+func hasCode(diagnostics []Diagnostic, code string) bool {
+	for _, diagnostic := range diagnostics {
+		if diagnostic.Code == code {
+			return true
+		}
+	}
+	return false
+}
+
 func TestParseMarkdownRejectsInvalidEncodingAndFrontmatter(t *testing.T) {
 	cases := []struct {
 		name string

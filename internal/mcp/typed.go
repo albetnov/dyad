@@ -142,6 +142,70 @@ type transitionInput struct {
 	AcceptRevision bool   `json:"accept_revision,omitempty" jsonschema:"rebind to the current task revision after reviewing an external edit, instead of failing on digest mismatch"`
 }
 
+type cancelTaskInput struct {
+	Path           string `json:"path,omitempty" jsonschema:"repository path; defaults to the server working directory"`
+	TaskID         string `json:"task_id" jsonschema:"canonical task UUIDv7 or a .dyad/tasks/<slug>.md path (optionally @-prefixed)"`
+	LeaseID        string `json:"lease_id,omitempty" jsonschema:"current lease token; omit to resolve this worktree's stored lease when the task is claimed"`
+	AcceptRevision bool   `json:"accept_revision,omitempty" jsonschema:"rebind to the current task revision after reviewing an external edit, instead of failing on digest mismatch"`
+}
+
+type verifyCriterionInput struct {
+	Path           string `json:"path,omitempty" jsonschema:"repository path; defaults to the server working directory"`
+	TaskID         string `json:"task_id" jsonschema:"canonical task UUIDv7 or a .dyad/tasks/<slug>.md path (optionally @-prefixed)"`
+	Criterion      string `json:"criterion" jsonschema:"exact acceptance criterion text to mark satisfied after verification"`
+	LeaseID        string `json:"lease_id,omitempty" jsonschema:"current lease token; omit to resolve this worktree's stored lease"`
+	AcceptRevision bool   `json:"accept_revision,omitempty" jsonschema:"rebind to the current task revision after reviewing an external edit, instead of failing on digest mismatch"`
+}
+
+type reopenTaskInput struct {
+	Path   string `json:"path,omitempty" jsonschema:"repository path; defaults to the server working directory"`
+	TaskID string `json:"task_id" jsonschema:"canonical task UUIDv7 or a .dyad/tasks/<slug>.md path (optionally @-prefixed)"`
+	Digest string `json:"digest" jsonschema:"SHA-256 of the exact terminal task revision reviewed"`
+}
+
+type acceptRevisionTaskInput struct {
+	Path       string `json:"path,omitempty" jsonschema:"repository path; defaults to the server working directory"`
+	TaskID     string `json:"task_id" jsonschema:"canonical task UUIDv7 or a .dyad/tasks/<slug>.md path (optionally @-prefixed)"`
+	LeaseID    string `json:"lease_id,omitempty" jsonschema:"current lease token; omit to resolve this worktree's stored lease"`
+	Digest     string `json:"digest" jsonschema:"SHA-256 of the exact task revision reviewed"`
+	TTLSeconds int    `json:"ttl_seconds,omitempty" jsonschema:"lease renewal window in seconds; defaults to the CLI default"`
+}
+
+type decisionInput struct {
+	Path       string `json:"path,omitempty" jsonschema:"repository path; defaults to the server working directory"`
+	DecisionID string `json:"decision_id" jsonschema:"canonical decision UUIDv7"`
+}
+
+type supersedeDecisionInput struct {
+	Path        string `json:"path,omitempty" jsonschema:"repository path; defaults to the server working directory"`
+	DecisionID  string `json:"decision_id" jsonschema:"decision being superseded (canonical UUIDv7)"`
+	SuccessorID string `json:"successor_id" jsonschema:"replacement decision (canonical UUIDv7)"`
+	Accepted    bool   `json:"accepted,omitempty" jsonschema:"set only when a human explicitly agreed to the successor decision; otherwise an accepted decision requires an already-accepted successor"`
+}
+
+type cutReleaseInput struct {
+	Path         string `json:"path,omitempty" jsonschema:"repository path; defaults to the server working directory"`
+	ReleaseID    string `json:"release_id" jsonschema:"canonical release UUIDv7"`
+	GitCommit    string `json:"git_commit,omitempty" jsonschema:"Git commit SHA recorded for the cut"`
+	GitTag       string `json:"git_tag,omitempty" jsonschema:"Git tag recorded for the cut"`
+	GitRemoteURL string `json:"git_remote_url,omitempty" jsonschema:"Git remote URL recorded for the cut"`
+}
+
+type archiveTasksInput struct {
+	Path        string `json:"path,omitempty" jsonschema:"repository path; defaults to the server working directory"`
+	Release     string `json:"release,omitempty" jsonschema:"release tag naming the pack and selecting its terminal tasks"`
+	AllTerminal bool   `json:"all_terminal,omitempty" jsonschema:"seal every terminal task regardless of release"`
+	Apply       bool   `json:"apply,omitempty" jsonschema:"apply the seal after confirmation; default is preview only"`
+	Confirm     bool   `json:"confirm,omitempty" jsonschema:"explicit operator confirmation required with apply=true"`
+}
+
+type unarchiveTaskInput struct {
+	Path    string `json:"path,omitempty" jsonschema:"repository path; defaults to the server working directory"`
+	TaskID  string `json:"task_id" jsonschema:"sealed task UUIDv7 (or a hot task path)"`
+	Apply   bool   `json:"apply,omitempty" jsonschema:"restore the sealed task after confirmation; default is preview only"`
+	Confirm bool   `json:"confirm,omitempty" jsonschema:"explicit operator confirmation required with apply=true"`
+}
+
 func registerTypedTools(server *sdk.Server) {
 	sdk.AddTool(server, &sdk.Tool{Name: "validate_workspace", Description: "Validate the current workspace documents and relationships; invalid workspaces return diagnostics as a tool error. The result also carries the disposable index generation and freshness so clients can detect staleness in one call."},
 		func(ctx context.Context, _ *sdk.CallToolRequest, in workspaceInput) (*sdk.CallToolResult, workspace.Report, error) {
@@ -509,6 +573,202 @@ func registerTypedTools(server *sdk.Server) {
 			}
 			args = append(args, "--", in.TaskID, in.Status)
 			return runTyped[completion](ctx, args)
+		})
+	sdk.AddTool(server, &sdk.Tool{Name: "cancel_task", Description: "Cancel a non-terminal task and end its lease when present. Use this instead of hand-editing status or updated_at; the tool owns lifecycle metadata and timestamps."},
+		func(ctx context.Context, _ *sdk.CallToolRequest, in cancelTaskInput) (*sdk.CallToolResult, completion, error) {
+			resolvedTaskID, err := resolveTaskToolRef(in.Path, in.TaskID, "task_id")
+			if err != nil {
+				return nil, completion{}, err
+			}
+			in.TaskID = resolvedTaskID
+			if err := checkIDs(in.LeaseID, "lease_id"); err != nil {
+				return nil, completion{}, err
+			}
+			args := []string{"task", "cancel", "--json"}
+			if in.LeaseID != "" {
+				args = append(args, "--lease="+in.LeaseID)
+			}
+			if in.AcceptRevision {
+				args = append(args, "--accept-revision")
+			}
+			if in.Path != "" {
+				args = append(args, "--path="+in.Path)
+			}
+			args = append(args, "--", in.TaskID)
+			return runTyped[completion](ctx, args)
+		})
+	sdk.AddTool(server, &sdk.Tool{Name: "verify_task_criterion", Description: "Mark one acceptance criterion satisfied on a claimed task after running its verification. Use this instead of editing satisfied or updated_at by hand; the tool owns criterion lifecycle metadata, returns the new digest, and keeps the lease bound to the new revision."},
+		func(ctx context.Context, _ *sdk.CallToolRequest, in verifyCriterionInput) (*sdk.CallToolResult, coordination.CriterionResult, error) {
+			resolvedTaskID, err := resolveTaskToolRef(in.Path, in.TaskID, "task_id")
+			if err != nil {
+				return nil, coordination.CriterionResult{}, err
+			}
+			in.TaskID = resolvedTaskID
+			if err := checkIDs(in.LeaseID, "lease_id"); err != nil {
+				return nil, coordination.CriterionResult{}, err
+			}
+			if strings.TrimSpace(in.Criterion) == "" {
+				return nil, coordination.CriterionResult{}, fmt.Errorf("criterion is required")
+			}
+			args := []string{"task", "verify-criterion", "--json", "--criterion=" + in.Criterion}
+			if in.LeaseID != "" {
+				args = append(args, "--lease="+in.LeaseID)
+			}
+			if in.AcceptRevision {
+				args = append(args, "--accept-revision")
+			}
+			if in.Path != "" {
+				args = append(args, "--path="+in.Path)
+			}
+			args = append(args, "--", in.TaskID)
+			return runTyped[coordination.CriterionResult](ctx, args)
+		})
+	sdk.AddTool(server, &sdk.Tool{Name: "reopen_task", Description: "Reopen a terminal task back to unassigned using its exact current digest. Use this instead of hand-editing status or updated_at; the tool owns lifecycle metadata and timestamps."},
+		func(ctx context.Context, _ *sdk.CallToolRequest, in reopenTaskInput) (*sdk.CallToolResult, completion, error) {
+			resolvedTaskID, err := resolveTaskToolRef(in.Path, in.TaskID, "task_id")
+			if err != nil {
+				return nil, completion{}, err
+			}
+			in.TaskID = resolvedTaskID
+			if strings.TrimSpace(in.Digest) == "" {
+				return nil, completion{}, fmt.Errorf("digest is required")
+			}
+			args := []string{"task", "reopen", "--json", "--digest=" + in.Digest}
+			if in.Path != "" {
+				args = append(args, "--path="+in.Path)
+			}
+			args = append(args, "--", in.TaskID)
+			return runTyped[completion](ctx, args)
+		})
+	sdk.AddTool(server, &sdk.Tool{Name: "accept_revision_task", Description: "Rebind the current lease to the exact task revision reviewed after an intentional external edit. Returns the refreshed lease."},
+		func(ctx context.Context, _ *sdk.CallToolRequest, in acceptRevisionTaskInput) (*sdk.CallToolResult, coordination.Lease, error) {
+			resolvedTaskID, err := resolveTaskToolRef(in.Path, in.TaskID, "task_id")
+			if err != nil {
+				return nil, coordination.Lease{}, err
+			}
+			in.TaskID = resolvedTaskID
+			if err := checkIDs(in.LeaseID, "lease_id"); err != nil {
+				return nil, coordination.Lease{}, err
+			}
+			if strings.TrimSpace(in.Digest) == "" {
+				return nil, coordination.Lease{}, fmt.Errorf("digest is required")
+			}
+			if in.TTLSeconds < 0 {
+				return nil, coordination.Lease{}, fmt.Errorf("ttl_seconds must not be negative")
+			}
+			args := []string{"task", "accept-revision", "--json", "--digest=" + in.Digest}
+			if in.LeaseID != "" {
+				args = append(args, "--lease="+in.LeaseID)
+			}
+			if in.TTLSeconds > 0 {
+				args = append(args, fmt.Sprintf("--ttl=%ds", in.TTLSeconds))
+			}
+			if in.Path != "" {
+				args = append(args, "--path="+in.Path)
+			}
+			args = append(args, "--", in.TaskID)
+			return runTyped[coordination.Lease](ctx, args)
+		})
+	sdk.AddTool(server, &sdk.Tool{Name: "accept_decision", Description: "Accept a proposed decision and record decided_at from the tool clock. Use this instead of hand-editing status, decided_at, or updated_at; only set acceptance when the human explicitly agreed."},
+		func(ctx context.Context, _ *sdk.CallToolRequest, in decisionInput) (*sdk.CallToolResult, workspace.DecisionRecord, error) {
+			if err := checkID(in.DecisionID, "decision_id"); err != nil {
+				return nil, workspace.DecisionRecord{}, err
+			}
+			args := []string{"decision", "accept", "--json"}
+			if in.Path != "" {
+				args = append(args, "--path="+in.Path)
+			}
+			args = append(args, "--", in.DecisionID)
+			return runTyped[workspace.DecisionRecord](ctx, args)
+		})
+	sdk.AddTool(server, &sdk.Tool{Name: "reject_decision", Description: "Reject a proposed decision and record decided_at from the tool clock. Use this instead of hand-editing status, decided_at, or updated_at."},
+		func(ctx context.Context, _ *sdk.CallToolRequest, in decisionInput) (*sdk.CallToolResult, workspace.DecisionRecord, error) {
+			if err := checkID(in.DecisionID, "decision_id"); err != nil {
+				return nil, workspace.DecisionRecord{}, err
+			}
+			args := []string{"decision", "reject", "--json"}
+			if in.Path != "" {
+				args = append(args, "--path="+in.Path)
+			}
+			args = append(args, "--", in.DecisionID)
+			return runTyped[workspace.DecisionRecord](ctx, args)
+		})
+	sdk.AddTool(server, &sdk.Tool{Name: "supersede_decision", Description: "Supersede an active decision with its successor, recording reciprocal links and tool-generated timestamps. Accepted must only be set when a human explicitly agreed to the successor; replacing an accepted decision requires an accepted successor."},
+		func(ctx context.Context, _ *sdk.CallToolRequest, in supersedeDecisionInput) (*sdk.CallToolResult, workspace.SupersedeResult, error) {
+			if err := checkID(in.DecisionID, "decision_id"); err != nil {
+				return nil, workspace.SupersedeResult{}, err
+			}
+			if err := checkID(in.SuccessorID, "successor_id"); err != nil {
+				return nil, workspace.SupersedeResult{}, err
+			}
+			args := []string{"decision", "supersede", "--json"}
+			if in.Path != "" {
+				args = append(args, "--path="+in.Path)
+			}
+			if in.Accepted {
+				args = append(args, "--accepted")
+			}
+			args = append(args, "--", in.DecisionID, in.SuccessorID)
+			return runTyped[workspace.SupersedeResult](ctx, args)
+		})
+	sdk.AddTool(server, &sdk.Tool{Name: "cut_release", Description: "Cut a planned release, recording status, cut_at, Git metadata, and updated_at from the tool. Open critical question blockers require a previously recorded forced override. Use this instead of hand-editing lifecycle metadata."},
+		func(ctx context.Context, _ *sdk.CallToolRequest, in cutReleaseInput) (*sdk.CallToolResult, workspace.ReleaseRecord, error) {
+			if err := checkID(in.ReleaseID, "release_id"); err != nil {
+				return nil, workspace.ReleaseRecord{}, err
+			}
+			args := []string{"release", "cut", "--json"}
+			if in.Path != "" {
+				args = append(args, "--path="+in.Path)
+			}
+			if in.GitCommit != "" {
+				args = append(args, "--git-commit="+in.GitCommit)
+			}
+			if in.GitTag != "" {
+				args = append(args, "--git-tag="+in.GitTag)
+			}
+			if in.GitRemoteURL != "" {
+				args = append(args, "--git-remote="+in.GitRemoteURL)
+			}
+			args = append(args, "--", in.ReleaseID)
+			return runTyped[workspace.ReleaseRecord](ctx, args)
+		})
+	sdk.AddTool(server, &sdk.Tool{Name: "archive_tasks", Description: "Preview or apply sealing terminal tasks into an archive pack (protocol v2). Preview is the default; apply requires confirm=true as the explicit operator acknowledgement."},
+		func(ctx context.Context, _ *sdk.CallToolRequest, in archiveTasksInput) (*sdk.CallToolResult, workspace.SealPlan, error) {
+			if in.Apply && !in.Confirm {
+				return nil, workspace.SealPlan{}, fmt.Errorf("confirm=true is required to apply a seal")
+			}
+			args := []string{"task", "archive", "--json"}
+			if in.Path != "" {
+				args = append(args, "--path="+in.Path)
+			}
+			if in.Release != "" {
+				args = append(args, "--release="+in.Release)
+			}
+			if in.AllTerminal {
+				args = append(args, "--all-terminal")
+			}
+			if in.Apply {
+				args = append(args, "--apply", "--yes")
+			}
+			return runTyped[workspace.SealPlan](ctx, args)
+		})
+	sdk.AddTool(server, &sdk.Tool{Name: "unarchive_task", Description: "Preview or apply restoring one sealed task to a hot file (protocol v2). Preview is the default; apply requires confirm=true as the explicit operator acknowledgement."},
+		func(ctx context.Context, _ *sdk.CallToolRequest, in unarchiveTaskInput) (*sdk.CallToolResult, workspace.UnpackPlan, error) {
+			if strings.TrimSpace(in.TaskID) == "" {
+				return nil, workspace.UnpackPlan{}, fmt.Errorf("task_id is required")
+			}
+			if in.Apply && !in.Confirm {
+				return nil, workspace.UnpackPlan{}, fmt.Errorf("confirm=true is required to apply an unarchive")
+			}
+			args := []string{"task", "unarchive", "--json"}
+			if in.Path != "" {
+				args = append(args, "--path="+in.Path)
+			}
+			if in.Apply {
+				args = append(args, "--apply", "--yes")
+			}
+			args = append(args, "--", in.TaskID)
+			return runTyped[workspace.UnpackPlan](ctx, args)
 		})
 }
 

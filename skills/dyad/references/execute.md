@@ -49,28 +49,36 @@ scope is corrected in the task before editing begins.
    this task; routine choices stay in your progress notes. Report every
    filed question in full in your session report per SKILL.md, and resolve
    it in-session when the human answers.
-4. **Verify, then flip criteria.** Run the verification each criterion
-   names (tests, build, rendering, read-back). Flip `satisfied: true` only
-   for criteria with evidence in hand; the progress note records that
-   evidence beside the flip.
+4. **Verify, then record criteria.** Run the verification each criterion
+   names (tests, build, rendering, read-back). Only for criteria with
+   evidence in hand, mark them satisfied with `dyad task verify-criterion
+   TASK_ID --criterion "<exact text>"` (MCP `verify_task_criterion`); the
+   tool owns the boolean and updated_at and keeps the lease bound to the new
+   digest. Record the evidence in the progress note. Do not hand-edit
+   `satisfied` or `updated_at`.
 5. **Validate, then complete.** Ensure validation has run — automatically
    via hooks when wired, otherwise `dyad validate` (MCP
    `validate_workspace`) yourself. Complete the task (`dyad task complete`,
-   MCP `complete_task`); if completion reports a revision conflict because
-   you flipped criteria in the claimed file, retry with `--accept-revision`
-   (or `dyad task accept-revision` first) after reviewing the exact file.
+   MCP `complete_task`). A revision conflict means content changed outside
+   the guarded operations; review the exact file, then use `--accept-revision`
+   (or `dyad task accept-revision`) before retrying.
 6. **Release when blocked.** If a dependency, question, or failure blocks
    completion, record the blocker and progress in the task, then release
    the claim (`dyad task release`, MCP `release_task`) so the work returns
-   to the ready queue instead of holding a stale lease.
+   to the ready queue instead of holding a stale lease. To abandon the task
+   entirely, use `dyad task cancel` (MCP `cancel_task`) instead of editing
+   its status; to revive a terminal task, use `dyad task reopen` (MCP
+   `reopen_task`).
 
 ## Permitted changes and authority
 
-The request permits the code/doc edits the task's scope covers, plus the
-task progress and criteria edits the loop requires. It does not authorize
-scope expansion beyond the claim, committing or publishing, editing
-unrelated tasks, or silently superseding an accepted decision. Preserve
-existing IDs and relationships; link related work instead of absorbing it.
+The request permits the code/doc edits the task's scope covers, plus task
+content/progress edits the loop requires. It does not authorize scope
+expansion beyond the claim, committing or publishing, editing unrelated
+tasks, hand-editing lifecycle metadata or timestamps, or silently superseding
+an accepted decision. Use the lifecycle tools for status, criterion
+satisfaction, cancellation, and reopening. Preserve existing IDs and
+relationships; link related work instead of absorbing it.
 
 ## Expected output
 

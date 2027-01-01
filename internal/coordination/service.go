@@ -565,6 +565,201 @@ func (s *Service) Recover(ctx context.Context, start, taskID string, acknowledge
 	return s.applyFileOperation(ctx, snapshot.Report.Root, operation, updated)
 }
 
+// CriterionResult is the outcome of recording one verified acceptance
+// criterion on a claimed task.
+type CriterionResult struct {
+	TaskID    string `json:"task_id"`
+	Criterion string `json:"criterion"`
+	Satisfied bool   `json:"satisfied"`
+	Digest    string `json:"digest"`
+}
+
+// Cancel moves any non-terminal task to cancelled, ending its lease when one
+// exists. A leased task requires the current lease token; an unassigned task
+// is guarded by the current file digest through the operation journal.
+func (s *Service) Cancel(ctx context.Context, start, taskID, leaseID string, opts ...RevisionOption) (string, error) {
+	options := revisionOptions{}
+	for _, opt := range opts {
+		opt(&options)
+	}
+	snapshot, err := s.freshSnapshot(ctx, start)
+	if err != nil {
+		return "", err
+	}
+	if !snapshot.Report.Valid {
+		return "", validationError(snapshot.Report.Diagnostics)
+	}
+	doc, file, err := findTask(snapshot, taskID)
+	if err != nil {
+		return "", err
+	}
+	status := fieldStringValue(doc.Fields["status"])
+	if status == "done" || status == "cancelled" {
+		return "", fmt.Errorf("%w: %s -> cancelled", ErrTransition, status)
+	}
+	now := s.now()
+	lease, hasLease, err := s.repository.Lease(ctx, taskID)
+	if err != nil {
+		return "", err
+	}
+	mismatch := false
+	if hasLease {
+		if leaseID == "" || lease.LeaseID != leaseID {
+			return "", ErrLeaseRequired
+		}
+		if lease.Stale(now) {
+			return "", ErrConflict
+		}
+		mismatch = lease.TaskDigest != file.Digest
+		if mismatch && !options.acceptRevision {
+			return "", digestConflict(lease.TaskDigest, file.Digest)
+		}
+	} else if leaseID != "" {
+		return "", ErrLeaseRequired
+	}
+	raw, digest, err := workspace.ReadTaskFile(ctx, snapshot.Report.Root, doc.Path)
+	if err != nil {
+		return "", err
+	}
+	updated, err := updateTaskFields(doc.Path, raw, "cancelled", now)
+	if err != nil {
+		return "", err
+	}
+	newDigest := digestBytes(updated)
+	opID, err := s.newID()
+	if err != nil {
+		return "", fmt.Errorf("generate guarded operation ID: %w", err)
+	}
+	operation := Operation{
+		ID: opID, TaskID: taskID, Path: doc.Path,
+		BaseDigest: digest, NewDigest: newDigest,
+		ExpectedLeaseID:       leaseID,
+		AllowRevisionMismatch: hasLease && mismatch && options.acceptRevision,
+		DeleteLeaseAfter:      hasLease,
+		CreatedAt:             now,
+	}
+	if err := s.applyFileOperation(ctx, snapshot.Report.Root, operation, updated); err != nil {
+		return "", err
+	}
+	return newDigest, nil
+}
+
+// VerifyCriterion marks one acceptance criterion satisfied on a claimed task
+// and advances updated_at. The criterion must be identified by its exact text
+// and be unique in the task.
+func (s *Service) VerifyCriterion(ctx context.Context, start, taskID, leaseID, criterion string, opts ...RevisionOption) (CriterionResult, error) {
+	options := revisionOptions{}
+	for _, opt := range opts {
+		opt(&options)
+	}
+	criterion = strings.TrimSpace(criterion)
+	if criterion == "" {
+		return CriterionResult{}, fmt.Errorf("criterion text is required")
+	}
+	snapshot, err := s.freshSnapshot(ctx, start)
+	if err != nil {
+		return CriterionResult{}, err
+	}
+	if !snapshot.Report.Valid {
+		return CriterionResult{}, validationError(snapshot.Report.Diagnostics)
+	}
+	doc, file, err := findTask(snapshot, taskID)
+	if err != nil {
+		return CriterionResult{}, err
+	}
+	status := fieldStringValue(doc.Fields["status"])
+	if status == "done" || status == "cancelled" {
+		return CriterionResult{}, fmt.Errorf("%w: cannot verify a criterion on a %s task", ErrTransition, status)
+	}
+	lease, ok, err := s.repository.Lease(ctx, taskID)
+	if err != nil {
+		return CriterionResult{}, err
+	}
+	if !ok || lease.LeaseID != leaseID {
+		return CriterionResult{}, ErrLeaseRequired
+	}
+	now := s.now()
+	if lease.Stale(now) {
+		return CriterionResult{}, ErrConflict
+	}
+	mismatch := lease.TaskDigest != file.Digest
+	if mismatch && !options.acceptRevision {
+		return CriterionResult{}, digestConflict(lease.TaskDigest, file.Digest)
+	}
+	index, already, err := criterionIndex(doc, criterion)
+	if err != nil {
+		return CriterionResult{}, err
+	}
+	raw, digest, err := workspace.ReadTaskFile(ctx, snapshot.Report.Root, doc.Path)
+	if err != nil {
+		return CriterionResult{}, err
+	}
+	updated := raw
+	if !already {
+		updated, err = document.SetCriterionSatisfied(doc.Path, raw, index, true)
+		if err != nil {
+			return CriterionResult{}, err
+		}
+	}
+	updated, err = document.SetScalarField(doc.Path, updated, "updated_at", now.UTC().Format(time.RFC3339Nano))
+	if err != nil {
+		return CriterionResult{}, err
+	}
+	newDigest := digestBytes(updated)
+	opID, err := s.newID()
+	if err != nil {
+		return CriterionResult{}, fmt.Errorf("generate guarded operation ID: %w", err)
+	}
+	lease.TaskDigest = newDigest
+	lease.Heartbeat = now
+	lease.ExpiresAt = now.Add(DefaultLeaseTTL)
+	operation := Operation{
+		ID: opID, TaskID: taskID, Path: doc.Path,
+		BaseDigest: digest, NewDigest: newDigest,
+		ExpectedLeaseID:       leaseID,
+		AllowRevisionMismatch: mismatch && options.acceptRevision,
+		LeaseAfter:            &lease,
+		CreatedAt:             now,
+	}
+	if err := s.applyFileOperation(ctx, snapshot.Report.Root, operation, updated); err != nil {
+		return CriterionResult{}, err
+	}
+	return CriterionResult{TaskID: taskID, Criterion: criterion, Satisfied: true, Digest: newDigest}, nil
+}
+
+func criterionIndex(doc document.Document, criterion string) (int, bool, error) {
+	items, ok := doc.Fields["acceptance_criteria"].([]any)
+	if !ok {
+		return 0, false, fmt.Errorf("%w: task has no acceptance criteria", ErrInvalidTask)
+	}
+	found := -1
+	satisfied := false
+	for index, item := range items {
+		criterionMap, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		text, _ := criterionMap["text"].(string)
+		if strings.TrimSpace(text) != criterion {
+			continue
+		}
+		if found >= 0 {
+			return 0, false, fmt.Errorf("acceptance criterion %q is ambiguous; make the texts unique before verifying", criterion)
+		}
+		found = index
+		satisfied, _ = criterionMap["satisfied"].(bool)
+	}
+	if found < 0 {
+		return 0, false, fmt.Errorf("task has no acceptance criterion %q", criterion)
+	}
+	return found, satisfied, nil
+}
+
+func fieldStringValue(value any) string {
+	text, _ := value.(string)
+	return text
+}
+
 func (s *Service) freshSnapshot(ctx context.Context, start string) (workspace.Snapshot, error) {
 	snapshot, err := s.workspace.Read(ctx, start)
 	if err != nil {

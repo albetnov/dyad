@@ -168,6 +168,74 @@ func TestPreviewCoordinationBootstrapClaimAcceptRevisionAndComplete(t *testing.T
 	}
 }
 
+func TestVerifyCriterionAndCancelCommands(t *testing.T) {
+	root := initGitRepo(t)
+	t.Setenv("XDG_STATE_HOME", filepath.Join(t.TempDir(), "xdg-state"))
+	var out, errOut bytes.Buffer
+	run := func(args ...string) int {
+		out.Reset()
+		errOut.Reset()
+		return Execute(t.Context(), args, &out, &errOut)
+	}
+	if code := run("init", root); code != 0 {
+		t.Fatalf("init exit=%d stderr=%q", code, errOut.String())
+	}
+	if code := run("coord", "init", root, "--confirm-no-prior-workers"); code != 0 {
+		t.Fatalf("coord init exit=%d stderr=%q", code, errOut.String())
+	}
+	const taskID = "0190a219-7c00-7000-8000-0000000000d1"
+	taskPath := writeCLITask(t, root, "verified.md", taskID, "Verify before completion", "Body.")
+	if code := run("task", "claim", taskID, "--path", root, "--json"); code != 0 {
+		t.Fatalf("claim exit=%d stderr=%q", code, errOut.String())
+	}
+	if code := run("task", "verify-criterion", taskID, "--path", root, "--criterion", "Complete the task.", "--json"); code != 0 {
+		t.Fatalf("verify-criterion exit=%d stdout=%q stderr=%q", code, out.String(), errOut.String())
+	}
+	var verified coordination.CriterionResult
+	if err := json.Unmarshal(out.Bytes(), &verified); err != nil || !verified.Satisfied || verified.Digest == "" || verified.Criterion != "Complete the task." {
+		t.Fatalf("verify-criterion json = %v %+v %q", err, verified, out.String())
+	}
+	contents, err := os.ReadFile(taskPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(contents), "satisfied: true") {
+		t.Fatalf("criterion was not persisted: %s", contents)
+	}
+	if strings.Contains(string(contents), `updated_at: "2026-12-06T00:00:00Z"`) {
+		t.Fatalf("updated_at was not advanced by the tool: %s", contents)
+	}
+	if code := run("task", "complete", taskID, "--path", root, "--json"); code != 0 {
+		t.Fatalf("complete after verify exit=%d stdout=%q stderr=%q", code, out.String(), errOut.String())
+	}
+
+	// Cancel works for an unassigned task and for a claimed task (ending the lease).
+	const unassignedID = "0190a219-7c00-7000-8000-0000000000d2"
+	writeCLITask(t, root, "unassigned-cancel.md", unassignedID, "Cancel unassigned", "Body.")
+	if code := run("task", "cancel", unassignedID, "--path", root, "--json"); code != 0 {
+		t.Fatalf("cancel unassigned exit=%d stdout=%q stderr=%q", code, out.String(), errOut.String())
+	}
+	var cancelled operationResult
+	if err := json.Unmarshal(out.Bytes(), &cancelled); err != nil || cancelled.Status != "cancelled" || !cancelled.Done {
+		t.Fatalf("cancel unassigned json = %v %+v %q", err, cancelled, out.String())
+	}
+	if code := run("task", "cancel", unassignedID, "--path", root); code == 0 {
+		t.Fatal("cancelling a cancelled task succeeded")
+	}
+
+	const claimedID = "0190a219-7c00-7000-8000-0000000000d3"
+	writeCLITask(t, root, "claimed-cancel.md", claimedID, "Cancel claimed", "Body.")
+	if code := run("task", "claim", claimedID, "--path", root); code != 0 {
+		t.Fatalf("second claim exit=%d stderr=%q", code, errOut.String())
+	}
+	if code := run("task", "cancel", claimedID, "--path", root, "--json"); code != 0 {
+		t.Fatalf("cancel claimed exit=%d stdout=%q stderr=%q", code, out.String(), errOut.String())
+	}
+	if code := run("validate", root); code != 0 {
+		t.Fatalf("validate exit=%d stdout=%q stderr=%q", code, out.String(), errOut.String())
+	}
+}
+
 func TestLinkedWorktreeProcessesShareOneTaskClaim(t *testing.T) {
 	root := initGitRepo(t)
 	state := filepath.Join(t.TempDir(), "xdg-state")

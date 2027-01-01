@@ -433,23 +433,6 @@ type RaiseResult struct {
 	Warnings []string         `json:"warnings,omitempty"`
 }
 
-// DecisionRecord is the resolved view of a decision created by resolving a
-// question or by preparing one directly.
-type DecisionRecord struct {
-	ID                string   `json:"id"`
-	Path              string   `json:"path"`
-	Title             string   `json:"title"`
-	Status            string   `json:"status"`
-	Context           string   `json:"context,omitempty"`
-	OptionsConsidered []string `json:"options_considered,omitempty"`
-	Decision          string   `json:"decision"`
-	Consequences      string   `json:"consequences,omitempty"`
-	PathScopes        []string `json:"path_scopes,omitempty"`
-	DecidedAt         string   `json:"decided_at,omitempty"`
-	CreatedAt         string   `json:"created_at,omitempty"`
-	UpdatedAt         string   `json:"updated_at,omitempty"`
-}
-
 // ResolveQuestionInput describes how a question is resolved. Accepted must
 // only be set when a human has explicitly agreed to the decision.
 type ResolveQuestionInput struct {
@@ -746,7 +729,12 @@ func (s *Service) CheckRelease(ctx context.Context, start, releaseID string, for
 	if err != nil {
 		return result, fmt.Errorf("read release document: %w", err)
 	}
+	now := s.now().UTC().Format(time.RFC3339Nano)
 	updated, err := setOrInsertScalar(raw, releaseDoc.Path, "forced", "true")
+	if err != nil {
+		return result, err
+	}
+	updated, err = setOrInsertScalar(updated, releaseDoc.Path, "updated_at", strconv.Quote(now))
 	if err != nil {
 		return result, err
 	}
