@@ -20,6 +20,7 @@ type fakeBackend struct {
 	mu        sync.Mutex
 	data      app.Data
 	acted     []string
+	actedCh   chan string
 	searched  string
 	bootstrap bool
 }
@@ -50,9 +51,14 @@ func (f *fakeBackend) Search(_ context.Context, query string) (index.SearchResul
 	}, nil
 }
 func (f *fakeBackend) Act(_ context.Context, action app.Action, taskID string) error {
+	entry := string(action) + ":" + taskID
 	f.mu.Lock()
-	f.acted = append(f.acted, string(action)+":"+taskID)
+	f.acted = append(f.acted, entry)
+	ch := f.actedCh
 	f.mu.Unlock()
+	if ch != nil {
+		ch <- entry
+	}
 	return nil
 }
 func (f *fakeBackend) BootstrapCoordinator(context.Context) error {
@@ -182,6 +188,24 @@ func TestFilteredViews(t *testing.T) {
 	}
 }
 
+func waitForAction(t *testing.T, tt *ui.Tester, f *fakeBackend, want string) {
+	t.Helper()
+	timer := time.NewTimer(2 * time.Second)
+	defer timer.Stop()
+	for {
+		select {
+		case got := <-f.actedCh:
+			if got != want {
+				continue
+			}
+			tt.Advance(50 * time.Millisecond)
+			return
+		case <-timer.C:
+			t.Fatalf("acted = %v, want %s", f.actedList(), want)
+		}
+	}
+}
+
 func waitForText(t *testing.T, tt *ui.Tester, text string) {
 	t.Helper()
 	for i := 0; i < 100; i++ {
@@ -194,7 +218,7 @@ func waitForText(t *testing.T, tt *ui.Tester, text string) {
 }
 
 func TestViewFlow(t *testing.T) {
-	f := &fakeBackend{data: sampleData()}
+	f := &fakeBackend{data: sampleData(), actedCh: make(chan string, 4)}
 	m := newTestModel(f)
 	tt := ui.NewTester(m.view, 1220, 800)
 
@@ -205,12 +229,11 @@ func TestViewFlow(t *testing.T) {
 	if err := tt.Click("Claim"); err != nil {
 		t.Fatalf("click Claim: %v", err)
 	}
-	for i := 0; i < 100 && len(f.actedList()) == 0; i++ {
-		tt.Advance(50 * time.Millisecond)
+	waitForAction(t, tt, f, "claim:"+alphaID)
+	if got := f.actedList(); len(got) == 0 || got[0] != "claim:"+alphaID {
+		t.Fatalf("acted = %v, want claim of alpha", got)
 	}
-	if len(f.actedList()) == 0 || f.actedList()[0] != "claim:"+alphaID {
-		t.Fatalf("acted = %v, want claim of alpha", f.actedList())
-	}
+	waitForText(t, tt, "Claim done")
 
 	// Open the in-flight task: detail shows its body and guarded actions.
 	if err := tt.Click("Gamma task"); err != nil {
@@ -224,9 +247,8 @@ func TestViewFlow(t *testing.T) {
 	if err := tt.Click("Confirm"); err != nil {
 		t.Fatalf("click Confirm: %v", err)
 	}
-	for i := 0; i < 100 && len(f.actedList()) < 2; i++ {
-		tt.Advance(50 * time.Millisecond)
-	}
+	waitForAction(t, tt, f, "complete:"+gammaID)
+	waitForText(t, tt, "Complete done")
 	found := false
 	for _, acted := range f.actedList() {
 		if acted == "complete:"+gammaID {
